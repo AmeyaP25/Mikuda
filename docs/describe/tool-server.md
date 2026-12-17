@@ -1,0 +1,45 @@
+# The tool server
+
+Phase N4. Lets Claude Code, Codex and others see and use the screen through Mikuda. It speaks MCP, an open standard, under the name `mikuda`, started with `mikuda mcp`.
+
+## 1. Tools, with our own names
+
+| Tool | What it does | Gives back |
+|---|---|---|
+| `look` | Takes a picture of one monitor or all | The picture, its number, monitors, pointer, front window, open windows |
+| `act` | Does **one** action from [action-loop.md](action-loop.md) | Done, refused and why, or waiting for the user |
+| `draw` | Shows circles, boxes, arrows or words, or clears them | Done |
+| `status` | Reads the state | The state, and whether a question is waiting |
+| `stop` | Stops everything | Done |
+
+- **No tool can confirm or resume.** Both need the user. The old version let a tool resume; that is closed now.
+- `act` names the picture it was decided on. An old one is refused.
+
+## 2. Rules of the pipe
+
+- One message per line, as JSON, in on standard input and out on standard output.
+- **Nothing else may ever be written to standard output.** One stray line breaks the connection. Notes go to standard error.
+- `stop` must get through while an action runs. So keep reading while working, with up to 32 messages waiting. Waiting messages do not run after a stop.
+- A message that wants no answer gets none, and never does an action.
+- A broken line gets an error and does not spoil the next one.
+- Answer with the newest protocol version both sides know.
+- When the pipe closes, stop and let go of everything.
+
+## 3. Lessons
+
+- **Codex throws the picture away** if the same answer also has structured data. With a picture, send the facts as text.
+- Some models refuse tool descriptions that say "one of these shapes". Describe the actions as plain optional parts, and check in our code that exactly one was given.
+- A wrong monitor name must be an **error**. Never fall back to showing all screens.
+- Refuse unknown parts of a request. Silently ignoring them hides mistakes.
+- Full-size pictures are slow. Allow a size limit.
+
+## 4. Errors the model can use
+
+Say what happened and what to do next, in one sentence. For example: "The user took over. Stop and tell them." · "Waiting for the user to confirm on the screen." · "The screen changed. Look again." · "This screen can only be looked at."
+
+## 5. How to test
+
+- Start, list the tools, look, act and draw, all against the pretend desktop.
+- Delete asks, and no tool can say yes. A stop arrives during a long action. Broken lines, a wrong monitor, an old picture.
+- Read everything on standard output and check that each line is a proper message.
+- By hand: a simple task from Claude Code and from Codex.

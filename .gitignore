@@ -1,0 +1,11 @@
+/target
+
+# Never commit keys, task history, models or personal files.
+.env
+.env.*
+*.key
+*.gguf
+*.onnx
+task-times.csv
+timers.txt
+settings.toml

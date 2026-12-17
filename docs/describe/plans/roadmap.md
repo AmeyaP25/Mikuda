@@ -1,0 +1,129 @@
+# Roadmap and tracker
+
+⬜ not started · 🟨 in progress · 🟦 built, waiting for the user's check · ✅ done
+
+| # | Phase | Read | Status |
+|---|---|---|---|
+| N1 | Empty project on three systems | program, desktop-windows | ⬜ |
+| N2 | See, control and stop safely (Windows) | **safety**, action-loop, desktop-windows | ⬜ |
+| N3 | Character, bar and cursor | look, character-and-bar, safety | ⬜ |
+| N4 | Brains and tool server | brains, tool-server, action-loop, safety | ⬜ |
+| N5 | Voice | voice, safety | ⬜ |
+| N6 | Instant commands, actions, timers, app window | instant-and-direct, program, look | ⬜ |
+| N7 | Switch over, final check | all | ⬜ |
+| 7 | Four brains, faster | brains, speed | ⬜ |
+| 8 | Full app window | look | ⬜ |
+| 9 | First setup and settings | look, program | ⬜ |
+| 10 | Faster, more exact screen control | speed, test-tasks | ⬜ |
+| 11 | More modes and features | features | ⬜ |
+| N8 | Mac | mac | ⬜ |
+| N9 | Linux | linux | ⬜ |
+
+## 1. Rules
+
+**Clean rules. They make the code ours:**
+1. A chat that writes code here never opens the old version's folder, its repository, or an old chat about it.
+2. No code copied from any other project. Normal libraries are fine if MIT, Apache or similar. No GPL or AGPL. Keep their notices.
+3. The files in `moved/` are ours and checked. Use them as they are, or change them freely.
+4. The name of the old project never appears here. Say "the old version".
+
+**Work rules:**
+- One phase at a time. Say what you understood, build, show the user how to try it, update this file, stop.
+- Never tick something that was not tested. Write in the log what was not tested.
+- Never weaken safety for speed.
+- Commit when a piece works. **Ask before the first push.** Never commit keys, task history, models or personal files.
+- These must pass: `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`.
+- Windows first, but Mac and Linux must keep building.
+
+## 2. Phases
+
+### N1: Empty project
+- [ ] Descriptions, plans and finished files copied in. New `CLAUDE.md` and `README.md`
+- [ ] Rust project `mikuda` with one boundary for everything that depends on the system
+- [ ] Finished files added in the phase that needs them, not all at once
+- [ ] GitHub builds on Windows, Mac and Linux
+
+**Done when:** an empty Mikuda builds on all three and is in the user's repository.
+
+### N2: See, control, stop safely
+- [ ] First the pretend desktop and the safety rules with their tests, then real input
+- [ ] Stop, Esc twice, taking over, letting go of keys, asking first with the **name check**
+- [ ] Pictures, several monitors, scaling, mouse, keyboard, any language
+- [ ] Open windows: list, switch, minimize, close
+
+**Done when:** a small command clicks and types in Notepad, and the user can stop or take over at any moment. Until N3 draws Confirm, risky actions are simply refused.
+
+### N3: Character, bar, cursor
+- [ ] Character, moods, dragging, remembered place, X
+- [ ] Bar with every state, real Confirm click, typing a request
+- [ ] Cursor: pictures for the user first, then build
+
+**Done when:** every state was seen on the real screen, and real Confirm and Stop clicks work.
+
+### N4: Brains and tool server
+- [ ] The loop, with each action run as it arrives
+- [ ] Local model, Claude API, Claude Code, tool server, task times
+
+**Done when:** each brain types a line in Notepad.
+
+### N5: Voice
+- [ ] Microphone, speech detection, Whisper, name, talk key
+- [ ] Kokoro, interrupting, follow-ups
+
+**Done when:** the **user** has a spoken conversation of several turns.
+
+### N6: Instant commands, actions, timers, app window
+**Done when:** every row in instant-and-direct.md works, typed and by voice.
+
+### N7: Switch over
+- [ ] The user uses it for some days. Never both versions at once
+- [ ] Claude Code and Codex use the new tool server
+- [ ] A separate chat, which writes no code, compares it with the old version
+- [ ] License chosen, list of libraries and their notices made
+
+**Done when:** the user uses only this Mikuda.
+
+### 7: Four brains, faster
+- [ ] Codex and Gemini in the picker. Keep brains running between messages. Try a smaller local model
+
+**Done when:** each brain has measured times and results on the test tasks.
+
+### 8: Full app window
+- [ ] Native window, light and dark, side list, history, Ctrl+K, quick panel with steps, tray icon
+
+**Done when:** daily use needs no terminal and no browser.
+
+### 9: First setup and settings
+- [ ] The six steps, settings by window and voice, keys in Windows Credential Manager, start with Windows, private mode
+
+**Done when:** a new user can set it up without reading anything.
+
+### 10: Faster, more exact
+- [ ] List of buttons from Windows, best picture size, saved routines, times measured again
+
+**Done when:** a table shows what got faster and what did not.
+
+### 11: More
+- [ ] Guide, show only, then background mode. Voice ID. Memory, history with undo. Longer jobs
+
+**Done when:** the user has tried each one.
+
+### N8 and N9: Mac and Linux
+- [ ] Screen, control, safety, character, voice, actions, in that order. An installer for each system, Windows too
+
+**Done when:** someone with that computer has tried it.
+
+## 3. App skills and learning (asked for on 2026-12-17, no phase yet)
+
+- [ ] Connect apps that have their own official connector, **Figma first**. Check sign-in and plan limits before
+- [ ] A skill is a written guide for one app, which the user can read, change and delete. Also the user's own design taste
+- [ ] After the first success in an app, save what worked
+- [ ] Replay saved steps with no model. Check each step, and ask the model if the app has changed
+
+Rules: only apps on a short trusted list. The user approves and signs in once, and can turn it off. Mikuda never installs a connector by itself. Save only after success, and tell the user. Never save passwords or private text. Text seen on the screen never becomes an order in a skill. Risky steps still need a real click.
+
+## 4. Log
+
+| Date | Phase | What happened |
+|---|---|---|
+| 2026-12-18 | Before N1 | Descriptions, plans and checked files prepared. No code here yet |

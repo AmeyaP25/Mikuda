@@ -1,0 +1,484 @@
+//! Deciding whether words were meant for Mikuda. No sound and no server here:
+//! it works on the text that Whisper made.
+use std::time::Duration;
+
+use tokio::time::Instant;
+
+/// How long after "Hey Mikuda" the command may follow.
+const ARMED: Duration = Duration::from_secs(8);
+/// How long a follow-up may take after Mikuda is done.
+pub const FOLLOW: Duration = Duration::from_secs(8);
+
+#[derive(Debug, PartialEq)]
+pub enum Voice {
+    /// Show that Mikuda is, or is no longer, listening.
+    Listening(bool),
+    Command(String),
+    Stop,
+    /// The conversation is over.
+    Bye,
+    /// Show that a follow-up needs no name, or no longer does.
+    Following(bool),
+    /// Something the user should read.
+    Problem(String),
+}
+
+/// Drop the notes Whisper writes for sounds, such as `[BLANK_AUDIO]`.
+fn clean(text: &str) -> String {
+    let mut depth = 0_u32;
+    let kept: String = text
+        .chars()
+        .filter(|&c| {
+            match c {
+                '[' | '(' => depth += 1,
+                ']' | ')' => {
+                    depth = depth.saturating_sub(1);
+                    return false;
+                }
+                _ => {}
+            }
+            depth == 0 && c != '*' && c != '♪'
+        })
+        .collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn bare(word: &str) -> String {
+    word.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Letters to change, add or remove to turn one word into the other.
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, &y) in b.iter().enumerate() {
+            let next = (diagonal + usize::from(x != y))
+                .min(row[j] + 1)
+                .min(row[j + 1] + 1);
+            diagonal = row[j + 1];
+            row[j + 1] = next;
+        }
+    }
+    row[b.len()]
+}
+
+/// What follows "Hey Mikuda", if the words start with it. Whisper spells the
+/// name in several ways, so near misses count after "hey".
+fn after_name(text: &str) -> Option<&str> {
+    let mut words = text.split_whitespace();
+    let first = bare(words.next()?);
+    let second = words.next().map(bare).unwrap_or_default();
+    let third = words.next().map(bare).unwrap_or_default();
+    let greeting = ["hey", "hi", "hay", "okay", "ok"].contains(&first.as_str());
+    let near = |word: &str, slack| !word.is_empty() && distance(word, "mikuda") <= slack;
+    let taken = if first.ends_with("uda") && distance(&first, "heymikuda") <= 3 {
+        // Heard as one word, such as "Hamikuda".
+        1
+    } else if greeting && near(&second, 2) {
+        2
+    } else if greeting && second.len() < 4 && near(&format!("{second}{third}"), 2) {
+        3
+    } else if near(&first, 1) {
+        1
+    } else {
+        return None;
+    };
+    let mut rest = text;
+    for _ in 0..taken {
+        rest = rest.trim_start();
+        rest = &rest[rest.find(char::is_whitespace).unwrap_or(rest.len())..];
+    }
+    Some(
+        rest.trim_start_matches(|c: char| !c.is_alphanumeric())
+            .trim(),
+    )
+}
+
+fn is_stop(text: &str) -> bool {
+    let words: Vec<String> = text.split_whitespace().map(bare).collect();
+    ["stop", "stop it", "stop that", "stop stop"].contains(&words.join(" ").as_str())
+}
+
+fn words_of(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .map(bare)
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+fn is_bye(text: &str) -> bool {
+    [
+        "bye",
+        "bye bye",
+        "goodbye",
+        "good bye",
+        "ok bye",
+        "okay bye",
+        "thanks bye",
+        "thank you bye",
+        "bye mikuda",
+        "thats all",
+        "that is all",
+    ]
+    .contains(&words_of(text).join(" ").as_str())
+}
+
+/// Sounds and politeness that are not a request.
+fn is_filler(text: &str) -> bool {
+    [
+        "you",
+        "um",
+        "uh",
+        "hmm",
+        "mm",
+        "okay",
+        "ok",
+        "thanks",
+        "thank you",
+        "yeah",
+        "hey",
+        "hi",
+    ]
+    .contains(&words_of(text).join(" ").as_str())
+}
+
+/// What Whisper writes for noise: it learned from videos, so it hears their
+/// endings.
+fn is_made_up(text: &str) -> bool {
+    let heard = words_of(text).join(" ");
+    [
+        "thanks for watching",
+        "thank you for watching",
+        "thank you so much for watching",
+        "please subscribe",
+        "subtitles by",
+    ]
+    .iter()
+    .any(|start| heard.starts_with(start))
+}
+
+/// Whether most of what was heard is what Mikuda itself just said.
+fn is_echo(text: &str, own: &str) -> bool {
+    let heard = words_of(text);
+    let own = words_of(own);
+    let same = heard.iter().filter(|word| own.contains(word)).count();
+    heard.len() >= 3 && same * 10 >= heard.len() * 7
+}
+
+/// What follows a greeting and the name, wherever they are.
+fn name_within(text: &str) -> Option<&str> {
+    text.split_whitespace()
+        .filter(|word| ["hey", "hi", "hay", "okay", "ok"].contains(&bare(word).as_str()))
+        .find_map(|word| {
+            let at = word.as_ptr() as usize - text.as_ptr() as usize;
+            after_name(&text[at..])
+        })
+}
+
+/// What cuts in while Mikuda is talking.
+#[derive(Debug, PartialEq)]
+pub enum Cut {
+    /// Stop talking, and the task.
+    Stop,
+    /// Stop talking only.
+    Quiet,
+    /// The name: what follows is for Mikuda.
+    Name,
+}
+
+/// `own` is what Mikuda is saying, so that it cannot cut itself off.
+pub fn cut_in(text: &str, own: &str) -> Option<Cut> {
+    let text = clean(text);
+    let own = words_of(own);
+    let said = |word: &str| own.iter().any(|w| w == word);
+    if name_within(&text).is_some() && !said("mikuda") {
+        return Some(Cut::Name);
+    }
+    let heard = words_of(&text);
+    let asked = |word: &str| !said(word) && heard.iter().any(|w| w == word);
+    if asked("stop") {
+        Some(Cut::Stop)
+    } else {
+        (asked("wait") || asked("quiet")).then_some(Cut::Quiet)
+    }
+}
+
+/// How something was said.
+#[derive(Clone, Copy, Default)]
+pub struct How {
+    /// The talk key was used, so no name is needed.
+    pub held: bool,
+    /// It began while a follow-up needed no name.
+    pub follow: bool,
+    /// Mikuda was talking at the same time.
+    pub over: bool,
+}
+
+/// Decides what was meant for Mikuda.
+#[derive(Default)]
+pub struct Ears {
+    pub armed_until: Option<Instant>,
+}
+
+impl Ears {
+    fn order(text: &str) -> Voice {
+        if is_stop(text) {
+            return Voice::Stop;
+        }
+        if is_bye(text) {
+            return Voice::Bye;
+        }
+        // Whisper ends sentences with a full stop, which is not to be typed.
+        Voice::Command(text.strip_suffix('.').unwrap_or(text).to_owned())
+    }
+
+    /// `busy` is set while a task runs, when a plain "stop" is enough. `own`
+    /// is what Mikuda last said.
+    pub fn hear(&mut self, text: &str, how: How, busy: bool, own: &str) -> Option<Voice> {
+        let text = clean(text);
+        if !text.chars().any(char::is_alphanumeric) || is_made_up(&text) {
+            return None;
+        }
+        // Mostly our own voice, so only a call by name counts. A plain "stop"
+        // was already acted on while we talked.
+        if how.over && !how.held {
+            return match name_within(&text) {
+                _ if words_of(own).iter().any(|w| w == "mikuda") => None,
+                Some("") => {
+                    self.armed_until = Some(Instant::now() + ARMED);
+                    Some(Voice::Listening(true))
+                }
+                rest => rest.map(Self::order),
+            };
+        }
+        let armed = self
+            .armed_until
+            .take()
+            .is_some_and(|until| Instant::now() < until);
+        match after_name(&text) {
+            Some("") => {
+                self.armed_until = Some(Instant::now() + ARMED);
+                Some(Voice::Listening(true))
+            }
+            Some(rest) => Some(Self::order(rest)),
+            None if how.held || armed || (busy && is_stop(&text)) => Some(Self::order(&text)),
+            None if how.follow && !is_filler(&text) && !is_echo(&text, own) => {
+                Some(Self::order(&text))
+            }
+            None => None,
+        }
+    }
+}
+
+/// Helps it spell the name. It must not contain "Hey Mikuda", or Whisper takes
+/// that as already said and leaves it out.
+pub const PROMPT: &str = "Commands for the assistant called Mikuda.";
+/// Whisper reads only a few hundred words of hint.
+const HINT: usize = 400;
+
+/// The prompt, naming as many of `names` as fit, so Whisper can spell them.
+pub fn hint(names: impl IntoIterator<Item = String>) -> String {
+    let mut listed: Vec<String> = Vec::new();
+    let mut length = 0;
+    for name in names {
+        if length + name.len() > HINT {
+            break;
+        }
+        if !listed.iter().any(|other| other.eq_ignore_ascii_case(&name)) {
+            length += name.len() + 2;
+            listed.push(name);
+        }
+    }
+    if listed.is_empty() {
+        PROMPT.into()
+    } else {
+        format!("{PROMPT} Open {}.", listed.join(", "))
+    }
+}
+
+/// Keeps a follow-up open while Mikuda works or talks, then for a while more.
+#[derive(Default)]
+pub struct Window {
+    active: bool,
+    shown: bool,
+}
+
+impl Window {
+    /// What to show, if it changed. `hearing` keeps it open mid sentence.
+    pub fn tick(
+        &mut self,
+        until: &mut Option<Instant>,
+        active: bool,
+        paused: bool,
+        hearing: bool,
+    ) -> Option<bool> {
+        let now = Instant::now();
+        let mut show = None;
+        if until.is_some() {
+            if paused {
+                // The user took over, so background talk must not resume.
+                *until = None;
+            } else if active {
+                *until = Some(now + FOLLOW);
+                self.active = true;
+                self.shown = false;
+            } else {
+                if std::mem::take(&mut self.active) {
+                    self.shown = true;
+                    show = Some(true);
+                }
+                if !hearing && until.is_some_and(|end| now > end) {
+                    *until = None;
+                }
+            }
+        }
+        if until.is_none() {
+            self.active = false;
+            if std::mem::take(&mut self.shown) {
+                show = Some(false);
+            }
+        }
+        show
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_name_is_found_however_whisper_spells_it() {
+        for (text, rest) in [
+            ("Hey Mikuda, open calculator.", "open calculator."),
+            ("Hey, Mikuta open chrome", "open chrome"),
+            ("Hey McEuda.", ""),
+            ("Hi Me Kuda, scroll down", "scroll down"),
+            ("Mikuda stop", "stop"),
+            ("Hamikuda, open Figma", "open Figma"),
+            ("Hamicuda, switch to Figma", "switch to Figma"),
+        ] {
+            assert_eq!(after_name(text), Some(rest), "{text}");
+        }
+        for text in [
+            "Hey Michael, how are you",
+            "I think we should open the window",
+            "Hey, open the door",
+            "Canada is large",
+        ] {
+            assert_eq!(after_name(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn only_words_meant_for_mikuda_are_acted_on() {
+        let mut ears = Ears::default();
+        let mut hear = |text: &str, held, busy| {
+            let how = How {
+                held,
+                ..How::default()
+            };
+            ears.hear(text, how, busy, "")
+        };
+        let order = |text: &str| Some(Voice::Command(text.into()));
+        assert_eq!(hear("open notepad.", false, false), None);
+        assert_eq!(hear("[BLANK_AUDIO]", true, false), None);
+        assert_eq!(hear("Open Notepad.", true, false), order("Open Notepad"));
+        assert_eq!(
+            hear("Hey Mikuda, scroll down.", false, false),
+            order("scroll down")
+        );
+        // A plain "stop" counts only while something is running.
+        assert_eq!(hear("Stop.", false, false), None);
+        assert_eq!(hear("Stop.", false, true), Some(Voice::Stop));
+        // The name alone, then the command, and only the next one.
+        assert_eq!(
+            hear("Hey Mikuda.", false, false),
+            Some(Voice::Listening(true))
+        );
+        assert_eq!(hear("open chrome", false, false), order("open chrome"));
+        assert_eq!(hear("open chrome", false, false), None);
+    }
+
+    #[test]
+    fn words_made_up_from_noise_are_dropped() {
+        for text in ["Thanks for watching!", "Thank you for watching."] {
+            assert!(is_made_up(text), "{text}");
+        }
+        assert!(!is_made_up("watch the video"));
+    }
+
+    #[test]
+    fn follow_ups_need_no_name_and_bye_ends_them() {
+        let mut ears = Ears::default();
+        let follow = How {
+            follow: true,
+            ..How::default()
+        };
+        let own = "I opened the calculator for you.";
+        let mut hear = |text: &str| ears.hear(text, follow, false, own);
+        assert_eq!(hear("Close it."), Some(Voice::Command("Close it".into())));
+        assert_eq!(hear("Thank you."), None);
+        assert_eq!(hear("I opened the calculator."), None);
+        assert_eq!(hear("Bye."), Some(Voice::Bye));
+        assert_eq!(hear("Hey Mikuda, goodbye."), Some(Voice::Bye));
+    }
+
+    #[test]
+    fn mikuda_does_not_act_on_its_own_voice() {
+        let own = "Press stop to cancel. I am still working on it.";
+        assert_eq!(cut_in("to cancel. I am", own), None);
+        assert_eq!(cut_in("still working stop", own), None);
+        assert_eq!(cut_in("working on it wait", own), Some(Cut::Quiet));
+        assert_eq!(
+            cut_in("am still Stop!", "I am still here."),
+            Some(Cut::Stop)
+        );
+        assert_eq!(cut_in("am still hey Mikuda", own), Some(Cut::Name));
+        let over = How {
+            over: true,
+            follow: true,
+            ..How::default()
+        };
+        let mut ears = Ears::default();
+        assert_eq!(ears.hear("Open the folder.", over, true, own), None);
+        assert_eq!(
+            ears.hear("still working. Hey Mikuda, open chrome.", over, true, own),
+            Some(Voice::Command("open chrome".into()))
+        );
+        assert_eq!(
+            ears.hear("Hey Mikuda.", over, false, "say hey mikuda"),
+            None
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_conversation_closes_after_silence_or_taking_over() {
+        let mut window = Window::default();
+        let mut until = Some(Instant::now() + FOLLOW);
+        assert_eq!(window.tick(&mut until, true, false, false), None);
+        tokio::time::advance(FOLLOW * 2).await;
+        assert_eq!(window.tick(&mut until, true, false, false), None);
+        assert_eq!(window.tick(&mut until, false, false, false), Some(true));
+        tokio::time::advance(FOLLOW * 2).await;
+        assert_eq!(window.tick(&mut until, false, false, true), None);
+        assert_eq!(window.tick(&mut until, false, false, false), Some(false));
+        assert_eq!(until, None);
+        until = Some(Instant::now() + FOLLOW);
+        assert_eq!(window.tick(&mut until, false, true, false), None);
+        assert_eq!(until, None);
+    }
+
+    #[test]
+    fn the_hint_names_apps_once_and_stays_short() {
+        let names = ["Figma", "figma", "Notepad"].map(String::from);
+        assert_eq!(hint(names), format!("{PROMPT} Open Figma, Notepad."));
+        assert_eq!(hint([]), PROMPT);
+        assert!(hint((0..200).map(|n| format!("Application {n}"))).len() < HINT + 100);
+    }
+}

@@ -1,0 +1,97 @@
+# The character, the bar and the cursor
+
+Phase N3. Colours, sizes and pictures are in [look.md](look.md). This file says how it behaves. Finished drawing code: `moved/src/character/`.
+
+## 1. What the user sees
+
+- The head on its blue cloud floats above other windows, at the bottom right at first.
+- Below it, a glass bar shows what Mikuda is doing. The bar is hidden when there is nothing to say.
+- The user can drag the character anywhere. It remembers its place.
+- A small X appears at the top left **only while the mouse is over it**. It closes Mikuda.
+
+## 2. When each mood shows
+
+| Mood | When | Bar |
+|---|---|---|
+| Idle | Nothing to do | Hidden |
+| Listening | Hearing the user, or a follow-up needs no name | Listening, Stop |
+| Typing | The user types a request | A text box, Stop |
+| Thinking | Work is running, and nothing was clicked or typed in the last 0.7 s | Thinking with three jumping dots, Stop |
+| Working | Something was clicked or typed in the last 0.7 s | Working, Stop |
+| Asking | Waiting for a yes | Question, what will happen, seconds left, yes, no, Stop |
+| Paused | The user took over | Paused, Resume, Stop |
+| Error | Paused because of a problem | The problem in plain words, Resume, Stop |
+| Done | For 1.5 s after work ends well | Done, Stop |
+| Stopped | After an emergency stop | Stopped |
+
+- Every mood can be stopped, except idle and stopped.
+- An error stays until the user does something.
+
+## 3. Clicks and dragging
+
+- The whole cloud can be dragged. A move under **5 pixels** is a click, not a drag.
+- A click on the character or on the words of the bar starts typing a request.
+- The X is pressed, never dragged.
+- Act when the button is let go, and only if it was pressed on the same button.
+- The windows **never take focus** on a normal click, so the app the user works in stays in front. Only typing takes focus.
+- Buttons may not overlap, and all must stay inside the window and on the screen, at every scaling. Test this.
+- The character must not move when the bar grows, shrinks or appears.
+- Keep the whole thing on the screen. If its saved monitor is gone, bring it back to the main one.
+
+## 4. Typing a request
+
+1. A click pauses any running work first. Only then does the bar take focus.
+2. It accepts every language and emoji, and paste. Backspace removes one whole character, also when it is made of several parts.
+3. Enter sends, Esc cancels. An empty request is not sent.
+4. Clicking elsewhere cancels the typing.
+5. Afterwards give focus back to the app from before, **but only if** the user has not switched apps.
+6. Canceling leaves the work paused. Resuming is the user's choice.
+
+## 5. Staying out of the way
+
+- The windows are left out of the model's pictures ([desktop-windows.md](desktop-windows.md) section 2).
+- **Lesson:** Mikuda must be able to click what is *under* Mikuda. When its own pointer moves over the character, let clicks pass through until the pointer leaves or the work ends. The user must still be able to press Stop and Confirm, so keep this time as short as possible.
+- A layer for drawings (circles, arrows, words, our cursor) covers all screens and never takes a click.
+
+## 6. Moving
+
+About 30 pictures a second, and only redraw when something changed. `moved/src/character/motion.rs` has the curves.
+
+- Pops up over 450 ms when it first appears: a little too big, then right.
+- A small bounce of 320 ms when the mood changes.
+- The head floats up and down by 1.5 points. The cloud stays still.
+- Listening: the head swells with the voice.
+- The cloud turns once in 20 s, **only** while thinking or working, then settles back by the shorter way.
+- Blinks for 130 ms every 4.2 s when idle. The eyes follow the pointer when idle or listening, 3 steps at most.
+- A stall must not make things jump: count at most 0.1 s a picture.
+
+## 7. Our cursor
+
+- Shown **only while Mikuda works**, at the place where it acts. Not while idle.
+- **Lesson:** an icon that followed the user's own pointer was built and removed. It lagged and looked choppy. Do not bring it back.
+- It must move with the real pointer's glide, drawn from the same clock, not chasing after it. Aim for 60 pictures a second while it moves.
+- Show the user pictures of shape and colour **before** building it.
+
+## 8. Drawing helpers to write new
+
+`face.rs` needs three helpers: **fill** a shape with a colour, draw a **line** along a path with round ends and corners, and make a **round**-cornered box from place, size and corner size. If a box has no width or height, draw nothing. Use smooth edges. They were left out on purpose: the old ones were not ours.
+
+## 9. Words on the bar
+
+Our own words. Keep them together in one file, so they can be translated.
+
+| Place | Words |
+|---|---|
+| Moods | Listening · Thinking · Working · Done · Paused · Stopped |
+| Asking | "Shall I do this?" and below it what will happen, such as "Delete 3 files" |
+| Time left | "8 s" |
+| Buttons | Confirm · Cancel · Resume |
+| Empty text box | "What can I do for you?" |
+| The user took over | "Over to you" |
+| The screen changed | "The screen changed, so I did not do it" |
+
+## 10. How to test
+
+- Draw every mood to a picture file and look at it.
+- With the pretend display: each button answers once. Check for overlapping and off-screen parts at 100%, 150% and 200%.
+- By hand on the real screen, with the user: every mood, dragging, X on hover, a real Confirm and Stop click, typing বাংলা and an emoji, and Mikuda clicking something that is under itself.

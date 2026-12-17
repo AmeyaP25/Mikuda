@@ -1,0 +1,88 @@
+# Voice: hearing and speaking
+
+Phase N5. Everything runs on this PC. Finished code: `moved/src/heard.rs`, `hotkey.rs`, `words.rs`, `voice_process.rs`.
+
+## 1. What the user can do
+
+| Say or do | What happens |
+|---|---|
+| "Hey Mikuda, open Figma" | Does it |
+| "Hey Mikuda", then a request within 8 s | Does it |
+| Hold Ctrl+Space, speak, let go | Does it, no name needed |
+| A follow-up within 8 s after Mikuda is done | Does it, no name needed |
+| "Stop" while it works | Stops |
+| "Stop", "wait", "quiet" or "Hey Mikuda" while it talks | It stops talking. "Stop" also ends the work |
+| "Bye", "that's all", or silence | The conversation ends |
+
+Switches: wake word on or off, speak replies on or off, girl or boy voice. Follow-ups need the wake word switched on.
+
+## 2. Microphone
+
+- 16,000 samples a second, one channel, in pieces of 20 ms. Change the sound from whatever the device gives.
+- Open **only** while the wake word is on or the key is held. Windows shows its microphone sign then, and the user must be able to trust it.
+- Never block the sound device. If we are slow, drop a piece.
+- If the device goes away, say so. A short gap is no error.
+
+## 3. When someone starts and stops talking
+
+**Write this new.** The old way of splitting speech came too close to code that is not ours. What it must do:
+
+- Learn how loud the room is and follow it slowly, so a fan does not count as speech.
+- Start when it is clearly louder than the room for about 40 ms. Keep the 200 ms from before, or a soft "h" is lost.
+- Once started, accept quieter sound, so soft ends of words stay.
+- End after **0.8 s** of quiet. With 0.5 s, people were cut off while breathing.
+- After 0.2 s of quiet, already start turning it into text. If the person goes on, throw that away. This saves over half a second.
+- Less than 160 ms of real sound is a knock. Drop it.
+- No more than 15 s at once.
+- Worth trying: Silero, a small speech detector that the voice library can run. It tells speech from noise better than loudness does. Check its license first.
+
+## 4. Speech to text
+
+- The whisper.cpp server with the English `base.en` model, on a random port only this PC can reach, on the processor, up to 8 threads. About 0.3 to 0.4 s a sentence.
+- The bigger `small.en` took 1.3 s and was not clearly better. The user cares more about speed.
+- Give it a hint with every sentence: "Commands for the assistant called Mikuda." and the names of open and installed apps, up to 400 letters. **Never put "Hey Mikuda" in the hint**: Whisper then thinks it was already said and leaves it out.
+- **Whisper makes up words for silence**, such as "Thanks for watching". Do not send silence, and drop those sentences.
+- It writes notes like [BLANK_AUDIO]. Remove them.
+- It wants a sound file: make a plain WAV in memory, 16-bit, one channel. Write this new.
+- It spells the name in many ways. After "hey", up to 2 wrong letters are fine.
+
+## 5. Was it meant for Mikuda
+
+`moved/src/heard.rs` has the rules and tests. In short:
+
+- "Stop" alone counts only while work is running.
+- **Voice never says yes** to a risky action.
+- A request while paused resumes first, because the user is asking for something new. A follow-up window opening by itself must not resume.
+- In a follow-up, ignore small words ("um", "thanks").
+- If most words are the same as what Mikuda just said, it is hearing itself. Ignore it.
+- While it talks, look through the last 2.2 s once a second for "stop" or the name. A word that is in its own sentence does not count.
+- If the user takes over, the follow-up window closes, so talk in the room cannot start work.
+
+## 6. Speaking
+
+- Kokoro, 24,000 samples a second. Girl: `af_heart`, number 3. Boy: `am_michael`, number 16, raised by 1.15 to sound younger. Ask for slower speech by the same amount, or he talks too fast.
+- It runs **in its own process**, so a crash in the voice library cannot close Mikuda.
+- Speak sentence by sentence as the reply arrives. Make the next sentence while this one plays, so there is no gap.
+- A full stop ends a sentence only before a space: "3.5" and "github.com" do not. Cut at 200 letters if there is none.
+- Cutting off must be **at once**: drop what is queued, and also what the sound device already holds.
+- Count 300 ms after the last sound as still talking, for the echo in the room.
+- Loading takes about 4 s and 1 GB of memory. One sentence takes 0.3 to 1 s.
+- Speak replies to typed requests too. Do not speak errors and notes.
+
+**Lessons:**
+- Use sherpa-onnx **2.0.4 or newer**. Older ones contain espeak (GPL), which we cannot use. The Kokoro download has a folder for it; do not install it.
+- `voice_process.rs` fits version 2.0.4 exactly. Check it before any upgrade, or it can crash.
+- Without espeak, the voice knows only its word list, and **silently skips other words**. `words.rs` adds endings, reads numbers, splits or spells unknown words, and knows how to say "Mikuda" and "Figma".
+- Windows has its own older copy of a library the voice needs. Load it so that the voice's own folder is searched first.
+
+## 7. The talk key
+
+- Ctrl+Space, can be changed. It needs Ctrl, Alt, Shift or Win, or that key is lost for every other program.
+- Ask Windows for the key, so the app in front does not get it too. If another program has it, say so.
+- Pressing it stops Mikuda talking. While held, the head swells with the voice.
+
+## 8. How to test
+
+- Recordings through the whole path: name, no name, follow-up, noise, silence, echo.
+- The rules need no sound: `heard.rs` tests them with text.
+- **Only the user's real voice can finish this phase**: several turns, cutting in, a follow-up, and "bye". Computer-voice recordings worked in the old version, but names were misheard and words cut off with the user's real voice.

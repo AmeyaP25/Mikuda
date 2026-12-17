@@ -1,0 +1,29 @@
+# Descriptions of Mikuda
+
+Plain words, no code. A new chat builds from these.
+
+**Start with [safety.md](safety.md)**, then [plans/roadmap.md](plans/roadmap.md).
+
+| File | What it describes | Phase |
+|---|---|---|
+| [safety.md](safety.md) | Stop, taking over, asking first, letting go | N2, and always |
+| [action-loop.md](action-loop.md) | From a request to clicks, moving the pointer | N2, N4 |
+| [desktop-windows.md](desktop-windows.md) | Screen, input and windows, and the pretend desktop | N2 |
+| [look.md](look.md) | Colours, sizes, character, cursor, every screen | N3, N6, 8, 9 |
+| [character-and-bar.md](character-and-bar.md) | How the character and bar behave | N3 |
+| [brains.md](brains.md) | Local model, Claude, Codex, Gemini | N4, 7 |
+| [tool-server.md](tool-server.md) | Letting other assistants use Mikuda | N4 |
+| [voice.md](voice.md) | Hearing and speaking | N5 |
+| [instant-and-direct.md](instant-and-direct.md) | Commands with no model, files, timers | N6 |
+| [program.md](program.md) | Starting, app window, settings, health check | N1, N6 |
+| [mac.md](mac.md), [linux.md](linux.md) | The other systems | N8, N9 |
+
+| Plan | What is in it |
+|---|---|
+| [plans/roadmap.md](plans/roadmap.md) | Phases, rules, tracker, log |
+| [plans/features.md](plans/features.md) | What Mikuda can do |
+| [plans/speed.md](plans/speed.md) | How it gets fast |
+| [plans/decisions.md](plans/decisions.md) | What was decided, learned, and is still open |
+| [plans/test-tasks.md](plans/test-tasks.md) | Ten tasks to time |
+
+**[new]** marks an idea that is better than the old version and has not been tried.

@@ -1,0 +1,140 @@
+# The look
+
+Our own design: the Mikuda character with its blue cloud, plus the user's Homeport style. Follow it from the first screen. Pictures to keep open: `moved/assets/mikuda-character.png` (shape of head, ears, bar, stop button, X) and `moved/assets/mikuda.png` (the newest character, with the cloud).
+
+**Decided by the user:** the character and cloud stay exactly as they are. No icon follows the user's pointer. Cursor, quick panel and setup screens are our own new drawings.
+
+**Never use:** an orange drop, orange as the main colour, or a blue-to-orange sky picture. Those belong to others.
+
+## 1. The character
+
+- A cloud of six round lobes, blue, with a soft light edge, some violet below, and a shadow under it.
+- On it a cream head, a rounded square that is nearly a circle, with one upright, rounded ear on each side, not touching the head.
+- Two dark, upright, rounded eyes with a small light in each. No mouth.
+- Light comes from the top left. Blue light comes back from below.
+
+| Part | Colour (red, green, blue) |
+|---|---|
+| Head in the bar's buttons and dots | 238, 240, 226 |
+| Eyes | 16, 26, 40 |
+| Light in the eye | 150, 178, 214 |
+
+**Cloud colour by mood:** blue normally · amber 255, 176, 32 for paused and asking · red 255, 84, 112 for an error · green 46, 208, 130 for done · grey 140, 148, 162 for stopped. What is white stays white.
+
+**Eyes by mood:** idle, listening, typing: tall · working: a little shorter · thinking: looking up · asking: wide · paused, stopped: half closed · error: sad slanted lines · done: happy arches · blink: a thin line.
+
+**Program icon:** the same drawing at 16, 24, 32, 48, 64, 128 and 256 pixels. Under 48, the eyes are 1.25 times bigger.
+
+## 2. Sizes of the character and bar
+
+In points, multiplied by the display scaling.
+
+| Part | Size |
+|---|---|
+| Room for the character | 124 × 116 |
+| Cloud in it | 108 × 108, at 8, 4 |
+| Bar | Starts 102 below the top, tucked under the cloud. Corners 22 |
+| Bar width × height | Stopped 150 × 44 · listening, thinking, working, done 204 × 44 · paused 330 × 44 · typing, error 370 × 44 · asking 370 × 108 |
+| Stop button | Round, 32. Dark circle, cream rounded square of 12 |
+| Resume, Cancel | 78 × 32, corners 14 |
+| Confirm | 92 × 32, corners 14 |
+| X | A 24 circle in a 28 space, top left |
+| First place | 210 from the right and 260 from the bottom of the free screen area |
+
+## 3. The bar
+
+- Dark glass: 46, 47, 50 and 95% solid, with a thin light edge: 190, 192, 196 and about 43% solid, 1.25 wide. A real blur is harder and can come later.
+- A round dot of 9 in the mood's colour, then the words. Same mood colours as the cloud, cream for the normal moods.
+- Words 14, half bold. Small words 13.
+- **New text colours**, as the old ones were not ours: main 247, 248, 242 · quiet 165, 170, 180.
+- Confirm and Resume are cream with dark words. Cancel is dark with light words.
+- Three jumping dots after "Thinking", one after another, one round in 1.1 s.
+
+## 4. Our cursor
+
+Not drawn yet. Show the user two or three pictures before building (N3).
+
+- **Starting idea:** a small rounded arrow in the cloud's blue with a thin white edge and a soft shadow. Make it look related to the cloud: soft and round, with a hint of a lobe at its tail. Not a drop.
+- It must read well on white, black and busy screens, at about 28 points.
+
+| State | What it shows |
+|---|---|
+| Working | Glides to the target. A short, fading blue trail. A small ring spreads out at each click |
+| Thinking | Waits where it is, with a slow soft glow |
+| Asking | Waits beside the target. A thin amber outline around what will be clicked |
+| Paused | Amber, still, with a pause sign |
+| Error | Red, shakes once |
+| Done | Green, a check mark, then fades out |
+| Idle, listening | **Not shown.** The character shows these |
+
+The face, bar and cursor always show the same state.
+
+## 5. Style of all windows
+
+- Like Homeport: light and dark following Windows, neutral black and white, rounded cards, pill-shaped switches, plenty of space.
+- One strong colour only: the cloud's blue, about 14, 120, 255, for the main button, links and the chosen item. Amber, red and green only for states.
+
+| | Light | Dark |
+|---|---|---|
+| Background | 246, 247, 249 | 14, 15, 18 |
+| Card | White | 24, 26, 30 |
+| Lines | 226, 229, 234 | 42, 45, 52 |
+| Words | 18, 20, 24 | 236, 238, 242 |
+| Quiet words | 100, 106, 116 | 148, 154, 164 |
+
+These are a starting point, not taken from Homeport's files. Compare with Homeport before phase 8.
+
+- Segoe UI on Windows, the system's own font elsewhere. Words 14, titles 20 and bold. Cards have corners of 14, buttons 10.
+- Words must be readable: check contrast in both themes. Everything works with the keyboard, and never show a state by colour alone.
+- Motion is short (150 to 250 ms) and off if Windows is set to show no animations.
+
+## 6. App window
+
+**N6, simple:** top row with the small character, its state, brain picker, Resume and Stop. Below it the chat, and beside it the live screen, which can be hidden. At the bottom a text box, microphone and Send. Voice switches in a small row.
+
+**Phase 8, full:**
+
+| Part | What is in it |
+|---|---|
+| Left side | Home, Tasks, History, Routines, Settings, with counts |
+| Bottom of the left side | Mikuda's face and state, light or dark, quit |
+| Top | Search, Ctrl+K for commands, New task |
+| Home | Tasks done today, the brain in use, live screen |
+| Right side | Chat, brain picker, "do it" or "answer only" |
+| Drawer | Everything that happened in one task |
+| Settings | Voice, brain, privacy, talk key, how it works, start with Windows |
+
+"Time saved" only when it can be measured honestly.
+
+## 7. Quick panel (phase 8)
+
+A small card that opens from the character or the tray icon, about 380 wide. From the top:
+
+1. The small character, the state in words, a settings button.
+2. A text box with a microphone, and the talk key written beside it.
+3. The way of working as a switch with three parts: show only, background, use my mouse. One plain sentence below says what the chosen one does.
+4. **Now:** the task in the user's words, a running time, and Stop.
+5. The steps. Done ones have a check and their time. The current one is bold with a moving ring. Later ones are quiet.
+
+**Show only steps Mikuda really knows.** Never invent coming steps. Write steps in plain words: "Clicked the search box", not "click 0.4 0.2".
+
+## 8. First setup (phase 9)
+
+One window, about 900 × 720. At the top a picture band with our cloud, then small marks showing which of 6 steps this is, a big title, one sentence, the content, and Back, Skip and the main button at the bottom. Draw our own scenes with the character; a good idea is the character doing what the step is about.
+
+| Step | It must explain | The user can |
+|---|---|---|
+| 1. Choose a brain | Each card says in one line what it is, what it costs, and **where data goes**. Shows whether you are signed in | Pick one, check again |
+| 2. What is sent | In plain words: what leaves this PC, when, and to whom. For a local model: nothing | Share the whole screen or one app. **Cannot be skipped** before a cloud brain |
+| 3. What Windows allows | Only the microphone needs permission here. On Mac there are more | Open the right settings page, see "allowed" or "not yet" |
+| 4. Voice | Hold the keys and talk. The words stay on this PC | Change the key, speak replies on or off, choose the voice, hear a test |
+| 5. How it works with you | The ways of working, Esc twice to stop, and what it asks about first | Choose one, turn on private mode |
+| 6. Try it | A safe first task that changes nothing | Run it, or finish |
+
+- The answers can be changed later in settings.
+- Write all sentences new, short and friendly.
+
+## 9. How to test
+
+- Draw every mood, screen and theme to a picture and show the user. A look is only done when the user has seen it.
+- Check at 100%, 150% and 200%, in light and dark, and on a white and a black background.
