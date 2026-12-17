@@ -1,0 +1,682 @@
+//! The app window: a page in its own Edge window, served only to that page.
+//! See `docs/describe/program.md` and `look.md`.
+//!
+//! The server listens on 127.0.0.1 only. The first address works once; after
+//! that every address starts with a secret the page keeps. A program on this
+//! PC can still talk to the server if it learns the secret, so nothing it can
+//! send here acts without a real key press or click just before: only Stop
+//! works without one.
+
+pub mod story;
+
+use std::{
+    io::{Read, Write},
+    net::{Shutdown, TcpListener, TcpStream},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc::Sender,
+    },
+    thread,
+    time::Duration,
+};
+
+use serde_json::{Value, json};
+use tiny_skia::{Color, Pixmap};
+
+use crate::{
+    brain::{self, Choice},
+    character::face::{Face, Mood, character},
+    guard::{Guard, State},
+    jpeg, settings,
+    system::System,
+    ui::Panel,
+    voice::{self, Controls},
+};
+use story::{Story, Who};
+
+/// A request bigger than this is refused.
+const BIGGEST: usize = 16 * 1024;
+/// How long one connection may take to send its request.
+const SLOW: Duration = Duration::from_secs(5);
+/// Connections handled at the same time, at most.
+const AT_ONCE: usize = 16;
+/// Without the page asking for this long, the window was closed.
+const QUIET: Duration = Duration::from_secs(120);
+/// The longest side of the screen picture.
+const SCREEN: u32 = 960;
+const PAGE: &str = include_str!("page.html");
+
+pub struct Answer {
+    pub status: u16,
+    pub kind: &'static str,
+    pub body: Vec<u8>,
+    /// Only for the page: what its scripts must carry.
+    pub nonce: Option<String>,
+}
+
+impl Answer {
+    fn text(status: u16, text: &str) -> Self {
+        Self {
+            status,
+            kind: "text/plain; charset=utf-8",
+            body: text.as_bytes().to_vec(),
+            nonce: None,
+        }
+    }
+
+    fn json(value: &Value) -> Self {
+        Self {
+            status: 200,
+            kind: "application/json",
+            body: value.to_string().into_bytes(),
+            nonce: None,
+        }
+    }
+}
+
+/// One request, read from the connection.
+#[derive(Debug, Default)]
+pub struct Asked {
+    pub method: String,
+    pub path: String,
+    pub headers: Vec<(String, String)>,
+    pub body: String,
+}
+
+impl Asked {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+/// Read one request. None when it is broken or too big.
+pub fn read(raw: &[u8]) -> Option<Asked> {
+    let end = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let head = std::str::from_utf8(&raw[..end]).ok()?;
+    let mut lines = head.split("\r\n");
+    let mut first = lines.next()?.split(' ');
+    let (method, path, version) = (first.next()?, first.next()?, first.next()?);
+    if first.next().is_some() || !version.starts_with("HTTP/1.") || !path.starts_with('/') {
+        return None;
+    }
+    let mut headers = Vec::new();
+    for line in lines {
+        let (key, value) = line.split_once(':')?;
+        headers.push((key.trim().to_owned(), value.trim().to_owned()));
+    }
+    let mut asked = Asked {
+        method: method.into(),
+        path: path.into(),
+        headers,
+        body: String::new(),
+    };
+    let length: usize = match asked.header("content-length") {
+        Some(length) => length.parse().ok()?,
+        None => 0,
+    };
+    if asked.header("transfer-encoding").is_some() || end + 4 + length > BIGGEST {
+        return None;
+    }
+    let body = raw.get(end + 4..end + 4 + length)?;
+    asked.body = String::from_utf8(body.to_vec()).ok()?;
+    Some(asked)
+}
+
+/// How long a whole request is, once its head is in.
+fn wanted(raw: &[u8]) -> Option<usize> {
+    let end = raw.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let head = String::from_utf8_lossy(&raw[..end]).to_ascii_lowercase();
+    let length = head
+        .split("\r\n")
+        .find_map(|line| line.strip_prefix("content-length:"))
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .unwrap_or(0);
+    Some(end + 4 + length)
+}
+
+/// Random letters for the secret and for each page's nonce.
+fn random() -> String {
+    let mut bytes = [0u8; 16];
+    // Without randomness there is no safe secret, so nothing would match.
+    if getrandom::fill(&mut bytes).is_err() {
+        return String::new();
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The same, taking the same time whatever the difference.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0, |all, (x, y)| all | (x ^ y))
+            == 0
+}
+
+fn mood(state: State, problem: bool) -> Mood {
+    match state {
+        _ if problem => Mood::Error,
+        State::Ready => Mood::Idle,
+        State::Listening => Mood::Listening,
+        State::Running => Mood::Working,
+        State::Asking => Mood::Asking,
+        State::Paused => Mood::Paused,
+        State::Typing => Mood::Editing,
+        State::Stopped => Mood::Stopped,
+    }
+}
+
+fn mood_name(mood: Mood) -> &'static str {
+    match mood {
+        Mood::Idle => "idle",
+        Mood::Listening => "listening",
+        Mood::Editing => "editing",
+        Mood::Thinking => "thinking",
+        Mood::Working => "working",
+        Mood::Asking => "asking",
+        Mood::Paused => "paused",
+        Mood::Error => "error",
+        Mood::Done => "done",
+        Mood::Stopped => "stopped",
+    }
+}
+
+const MOODS: [Mood; 10] = [
+    Mood::Idle,
+    Mood::Listening,
+    Mood::Editing,
+    Mood::Thinking,
+    Mood::Working,
+    Mood::Asking,
+    Mood::Paused,
+    Mood::Error,
+    Mood::Done,
+    Mood::Stopped,
+];
+
+/// The character alone, as a picture with a clear background.
+fn face(mood: Mood) -> Option<Vec<u8>> {
+    let s = 2.0;
+    let size = (120.0 * s) as u32;
+    let mut pixels = Pixmap::new(size, size)?;
+    pixels.fill(Color::TRANSPARENT);
+    let middle = size as f32 / 2.0;
+    let face = Face {
+        beat: 130,
+        ..Face::default()
+    };
+    character(&mut pixels, (middle, middle), 90.0 * s, mood, face, s);
+    pixels.encode_png().ok()
+}
+
+/// What the page needs from the rest of Mikuda.
+pub struct Parts {
+    pub system: Arc<dyn System>,
+    pub guard: Arc<Guard>,
+    pub panel: Panel,
+    /// Where typed requests go. Let go when Mikuda closes.
+    pub ask: Mutex<Option<Sender<String>>>,
+    pub controls: Option<Arc<Controls>>,
+    /// Whether requests can go to a brain, or only instant commands work.
+    pub brains: bool,
+}
+
+struct Quiet {
+    /// Quiet time, counted in steps of at most a second, so a PC that slept
+    /// does not count as a quiet page.
+    quiet: Duration,
+    last: Duration,
+    /// The page asked at least once.
+    seen: bool,
+}
+
+pub struct Window {
+    parts: Parts,
+    story: Arc<Story>,
+    secret: String,
+    /// The first address, until it was used.
+    once: Mutex<Option<String>>,
+    port: u16,
+    quiet: Mutex<Quiet>,
+    closing: AtomicBool,
+    working: AtomicUsize,
+}
+
+impl Window {
+    /// Listen, and return the first address for the page.
+    pub fn open(parts: Parts) -> Result<(Arc<Self>, String), String> {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .map_err(|_| "The app window could not start its local server.".to_string())?;
+        let port = listener
+            .local_addr()
+            .map_err(|_| "The app window has no address.".to_string())?
+            .port();
+        let window = Arc::new(Self::new(parts, port));
+        let first = window.first_address();
+        let ours = window.clone();
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                if ours.working.load(Ordering::Relaxed) >= AT_ONCE {
+                    continue;
+                }
+                ours.working.fetch_add(1, Ordering::Relaxed);
+                let ours = ours.clone();
+                thread::spawn(move || {
+                    ours.serve(stream);
+                    ours.working.fetch_sub(1, Ordering::Relaxed);
+                });
+            }
+        });
+        Ok((window, first))
+    }
+
+    fn new(parts: Parts, port: u16) -> Self {
+        let now = parts.system.now();
+        Self {
+            story: parts.panel.story().clone(),
+            parts,
+            secret: random(),
+            once: Mutex::new(Some(random())),
+            port,
+            quiet: Mutex::new(Quiet {
+                quiet: Duration::ZERO,
+                last: now,
+                seen: false,
+            }),
+            closing: AtomicBool::new(false),
+            working: AtomicUsize::new(0),
+        }
+    }
+
+    fn first_address(&self) -> String {
+        let once = self.once.lock().unwrap_or_else(|e| e.into_inner());
+        format!(
+            "http://127.0.0.1:{}/{}",
+            self.port,
+            once.as_deref().unwrap_or("")
+        )
+    }
+
+    fn quiet(&self) -> MutexGuard<'_, Quiet> {
+        self.quiet.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Called often by the main loop. True once the page was closed.
+    pub fn gone(&self) -> bool {
+        let now = self.parts.system.now();
+        let mut quiet = self.quiet();
+        let step = now.saturating_sub(quiet.last).min(Duration::from_secs(1));
+        quiet.last = now;
+        quiet.quiet += step;
+        quiet.quiet >= QUIET
+    }
+
+    /// Tell the page Mikuda closes, and give it a moment to show that.
+    pub fn close(&self) {
+        self.closing.store(true, Ordering::Relaxed);
+        self.parts
+            .ask
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if self.quiet().seen {
+            self.parts.system.sleep(Duration::from_millis(800));
+        }
+    }
+
+    fn serve(&self, mut stream: TcpStream) {
+        let _ = stream.set_read_timeout(Some(SLOW));
+        let _ = stream.set_write_timeout(Some(SLOW));
+        let mut raw = Vec::new();
+        let mut piece = [0u8; 4096];
+        loop {
+            if wanted(&raw).is_some_and(|whole| raw.len() >= whole) {
+                break;
+            }
+            match stream.read(&mut piece) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => raw.extend_from_slice(&piece[..n]),
+            }
+            if raw.len() > BIGGEST {
+                break;
+            }
+        }
+        let answer = self.answer(&raw);
+        let _ = stream.write_all(&self.written(&answer));
+        let _ = stream.shutdown(Shutdown::Both);
+    }
+
+    fn written(&self, answer: &Answer) -> Vec<u8> {
+        let reason = match answer.status {
+            200 => "OK",
+            400 => "Bad Request",
+            403 => "Forbidden",
+            404 => "Not Found",
+            409 => "Conflict",
+            413 => "Too Big",
+            _ => "Error",
+        };
+        let mut head = format!(
+            "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\n\
+             Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\
+             X-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n\
+             Cross-Origin-Resource-Policy: same-origin\r\nConnection: close\r\n",
+            answer.status,
+            answer.kind,
+            answer.body.len()
+        );
+        if let Some(nonce) = &answer.nonce {
+            head.push_str(&format!(
+                "Content-Security-Policy: default-src 'none'; script-src 'nonce-{nonce}'; \
+                 style-src 'nonce-{nonce}'; img-src 'self'; connect-src 'self'; \
+                 base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n"
+            ));
+        }
+        head.push_str("\r\n");
+        let mut all = head.into_bytes();
+        all.extend_from_slice(&answer.body);
+        all
+    }
+
+    /// The answer to one raw request. Everything that is not exactly what
+    /// our page sends is refused.
+    pub fn answer(&self, raw: &[u8]) -> Answer {
+        if raw.len() > BIGGEST {
+            return Answer::text(413, "Too big.");
+        }
+        let Some(asked) = read(raw) else {
+            return Answer::text(400, "Broken request.");
+        };
+        let ours = format!("127.0.0.1:{}", self.port);
+        if asked.header("host") != Some(ours.as_str()) {
+            return Answer::text(403, "Wrong host.");
+        }
+        let origin = format!("http://{ours}");
+        match asked.header("origin") {
+            Some(given) if given != origin => return Answer::text(403, "Wrong origin."),
+            None if asked.method != "GET" => return Answer::text(403, "No origin."),
+            _ => {}
+        }
+        if let Some(site) = asked.header("sec-fetch-site")
+            && site != "same-origin"
+            && site != "none"
+        {
+            return Answer::text(403, "Not from our page.");
+        }
+        if self.secret.is_empty() {
+            return Answer::text(403, "No secret.");
+        }
+        let path = asked.path.split('?').next().unwrap_or("");
+        let query = asked.path.split_once('?').map_or("", |(_, q)| q);
+        let path = path.trim_start_matches('/');
+        if asked.method == "GET" && self.first(path) {
+            return self.page();
+        }
+        let (secret, rest) = path.split_once('/').unwrap_or((path, ""));
+        if !same(secret, &self.secret) {
+            return Answer::text(404, "Not here.");
+        }
+        match (asked.method.as_str(), rest) {
+            ("GET", "") => self.page(),
+            ("GET", "state") => self.state(query),
+            ("GET", "screen") => self.screen(),
+            ("GET", face) if face.starts_with("face/") => self.face(&face[5..]),
+            ("POST", what) => self.post(what, asked.body.trim()),
+            _ => Answer::text(404, "Not here."),
+        }
+    }
+
+    /// Whether this is the first address, used now for the only time.
+    fn first(&self, path: &str) -> bool {
+        let mut once = self.once.lock().unwrap_or_else(|e| e.into_inner());
+        if once.as_deref().is_some_and(|once| same(once, path)) {
+            *once = None;
+            return true;
+        }
+        false
+    }
+
+    fn page(&self) -> Answer {
+        let nonce = random();
+        let page = PAGE
+            .replace("{{NONCE}}", &nonce)
+            .replace("{{SECRET}}", &self.secret);
+        Answer {
+            status: 200,
+            kind: "text/html; charset=utf-8",
+            body: page.into_bytes(),
+            nonce: Some(nonce),
+        }
+    }
+
+    fn state(&self, query: &str) -> Answer {
+        {
+            let mut quiet = self.quiet();
+            quiet.quiet = Duration::ZERO;
+            quiet.seen = true;
+        }
+        let after = query
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("after="))
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
+        let Parts {
+            system,
+            guard,
+            panel,
+            controls,
+            ..
+        } = &self.parts;
+        let state = guard.state();
+        let (question, problem, words) = panel.now();
+        let lines: Vec<Value> = self
+            .story
+            .since(after)
+            .iter()
+            .map(|line| {
+                json!({
+                    "number": line.number,
+                    "who": match line.who {
+                        Who::You => "you",
+                        Who::Mikuda => "mikuda",
+                        Who::Note => "note",
+                    },
+                    "text": line.text,
+                    "took": line.took.map(|took| took.as_millis() as u64),
+                })
+            })
+            .collect();
+        let chosen = Choice::saved(&**system);
+        let brains: Vec<Value> = if self.parts.brains {
+            brain::choices(&**system)
+                .into_iter()
+                .map(|(choice, problem)| {
+                    json!({
+                        "name": choice.written(),
+                        "about": choice.about(),
+                        "problem": problem,
+                        "chosen": chosen.as_ref() == Some(&choice),
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let voice = match controls {
+            Some(controls) => json!({
+                "ready": true,
+                "why": null,
+                "wake": controls.wake.load(Ordering::Relaxed),
+                "speak": controls.speak.load(Ordering::Relaxed),
+                "canSpeak": controls.can_speak,
+            }),
+            None => json!({
+                "ready": false,
+                "why": voice::missing(&**system)
+                    .unwrap_or_else(|| "Voice is off in this mode.".into()),
+            }),
+        };
+        let name = match state {
+            State::Ready => "ready",
+            State::Listening => "listening",
+            State::Running => "running",
+            State::Asking => "asking",
+            State::Paused => "paused",
+            State::Typing => "typing",
+            State::Stopped => "stopped",
+        };
+        Answer::json(&json!({
+            "state": name,
+            "mood": mood_name(mood(state, problem.is_some())),
+            "words": words,
+            "question": question,
+            "problem": problem,
+            "lines": lines,
+            "acts": guard.may_act(),
+            "brains": self.parts.brains,
+            "brain": chosen.map(|choice| choice.about()),
+            "choices": brains,
+            "voice": voice,
+            "closing": self.closing.load(Ordering::Relaxed),
+        }))
+    }
+
+    /// A picture of the monitor the front window is on, taken now.
+    fn screen(&self) -> Answer {
+        let system = &self.parts.system;
+        let Ok(monitors) = system.monitors() else {
+            return Answer::text(409, "I cannot see the monitors.");
+        };
+        let front = system.front().map(|front| front.area.middle());
+        let monitor = monitors
+            .iter()
+            .find(|monitor| front.is_some_and(|(x, y)| monitor.area.contains(x, y)))
+            .or(monitors.first());
+        let picture = monitor.and_then(|monitor| system.capture(monitor).ok());
+        match picture.and_then(|picture| jpeg::shrink(&picture, SCREEN)) {
+            Some(body) => Answer {
+                status: 200,
+                kind: "image/jpeg",
+                body,
+                nonce: None,
+            },
+            None => Answer::text(409, "I cannot see the screen now."),
+        }
+    }
+
+    fn face(&self, name: &str) -> Answer {
+        let Some(mood) = MOODS.into_iter().find(|mood| mood_name(*mood) == name) else {
+            return Answer::text(404, "Not here.");
+        };
+        match face(mood) {
+            Some(body) => Answer {
+                status: 200,
+                kind: "image/png",
+                body,
+                nonce: None,
+            },
+            None => Answer::text(409, "It could not be drawn."),
+        }
+    }
+
+    fn post(&self, what: &str, body: &str) -> Answer {
+        let Parts {
+            system,
+            guard,
+            controls,
+            ..
+        } = &self.parts;
+        // Stop always works, and letting go of the talk button too.
+        match (what, body) {
+            ("stop", _) => {
+                guard.stop();
+                return Answer::text(200, "Stopped.");
+            }
+            ("talk", "up") => {
+                if let Some(controls) = controls {
+                    controls.talk(false);
+                }
+                return Answer::text(200, "");
+            }
+            _ => {}
+        }
+        if !guard.pressed_lately() {
+            return Answer::text(403, "Press a key or click in the window first.");
+        }
+        match (what, body) {
+            ("ask", text) => {
+                let text: String = text.chars().filter(|c| !c.is_control()).collect();
+                let text = text.trim();
+                if text.is_empty() || text.chars().count() > 2000 {
+                    return Answer::text(400, "Say it in fewer words.");
+                }
+                if !matches!(guard.state(), State::Ready | State::Stopped) {
+                    return Answer::text(409, "I am busy. Stop me first, or wait.");
+                }
+                if let Some(ask) = &*self.parts.ask.lock().unwrap_or_else(|e| e.into_inner()) {
+                    let _ = ask.send(text.into());
+                }
+                Answer::text(200, "")
+            }
+            ("resume", _) => {
+                guard.resume();
+                Answer::text(200, "")
+            }
+            ("brain", name) if self.parts.brains => {
+                let found = brain::choices(&**system)
+                    .into_iter()
+                    .find(|(choice, _)| choice.written() == name);
+                match found {
+                    Some((choice, None)) => match choice.save(&**system) {
+                        Ok(()) => {
+                            self.story
+                                .add(Who::Note, &format!("Brain: {}", choice.about()), None);
+                            Answer::text(200, "")
+                        }
+                        Err(why) => Answer::text(409, &why),
+                    },
+                    Some((_, Some(problem))) => Answer::text(409, &problem),
+                    None => Answer::text(404, "I do not know that brain."),
+                }
+            }
+            ("switch", line) => {
+                let Some(controls) = controls else {
+                    return Answer::text(409, "Voice is not ready.");
+                };
+                let (name, on) = match line {
+                    "wake on" => ("wake_word", true),
+                    "wake off" => ("wake_word", false),
+                    "speak on" => ("speak", true),
+                    "speak off" => ("speak", false),
+                    _ => return Answer::text(404, "I do not know that switch."),
+                };
+                let switch = if name == "speak" {
+                    &controls.speak
+                } else {
+                    &controls.wake
+                };
+                switch.store(on, Ordering::Relaxed);
+                let word = if on { "on" } else { "off" };
+                match settings::set(&**system, &[(name, Some(word.into()))]) {
+                    Ok(()) => Answer::text(200, ""),
+                    Err(why) => Answer::text(409, &why),
+                }
+            }
+            ("talk", "down") => match controls {
+                Some(controls) => {
+                    controls.talk(true);
+                    Answer::text(200, "")
+                }
+                None => Answer::text(409, "Voice is not ready."),
+            },
+            _ => Answer::text(404, "Not here."),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -69,6 +69,21 @@ fn open(flow: EDataFlow, rate: u32) -> Done<IAudioClient> {
     }
 }
 
+/// Whether Windows has a usual microphone and speakers. Neither is opened.
+pub fn devices() -> (bool, bool) {
+    // SAFETY: COM is started on this thread before it is used on it.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let Ok(devices) =
+            CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        else {
+            return (false, false);
+        };
+        let has = |flow| devices.GetDefaultAudioEndpoint(flow, eConsole).is_ok();
+        (has(eCapture), has(eRender))
+    }
+}
+
 /// Open while this lives.
 struct Microphone(Arc<AtomicBool>);
 

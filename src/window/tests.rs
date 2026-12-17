@@ -1,0 +1,309 @@
+use std::sync::{
+    Mutex,
+    mpsc::{Receiver, channel},
+};
+
+use super::*;
+use crate::{
+    guard::Hand,
+    pretend::{Pretend, ms, rig, user},
+};
+
+const PORT: u16 = 4000;
+
+fn window() -> (Arc<Pretend>, Arc<Guard>, Window, Receiver<String>) {
+    let (desk, _, guard) = rig();
+    let (ask, asked) = channel();
+    let system: Arc<dyn System> = desk.clone();
+    let parts = Parts {
+        panel: Panel::new(system.clone()),
+        system,
+        guard: guard.clone(),
+        ask: Mutex::new(Some(ask)),
+        controls: None,
+        brains: false,
+    };
+    (desk, guard, Window::new(parts, PORT), asked)
+}
+
+fn get(path: &str) -> Vec<u8> {
+    format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nSec-Fetch-Site: same-origin\r\n\r\n")
+        .into_bytes()
+}
+
+fn post(path: &str, body: &str) -> Vec<u8> {
+    format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nOrigin: http://127.0.0.1:{PORT}\r\n\
+         Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes()
+}
+
+fn once(window: &Window) -> String {
+    window.once.lock().unwrap().clone().unwrap()
+}
+
+#[test]
+fn the_first_address_works_once_and_then_only_the_secret() {
+    let (_, _, window, _) = window();
+    let first = format!("/{}", once(&window));
+    let page = window.answer(&get(&first));
+    assert_eq!(page.status, 200);
+    let text = String::from_utf8(page.body).unwrap();
+    assert!(text.contains(&window.secret));
+    assert!(!text.contains("{{"), "every blank is filled");
+    let nonce = page.nonce.expect("the page has a nonce");
+    assert!(text.contains(&format!("nonce=\"{nonce}\"")));
+    let head = String::from_utf8(window.written(&Answer {
+        status: 200,
+        kind: "text/html; charset=utf-8",
+        body: Vec::new(),
+        nonce: Some(nonce.clone()),
+    }))
+    .unwrap();
+    for must in [
+        "Content-Security-Policy: default-src 'none'",
+        &format!("script-src 'nonce-{nonce}'"),
+        "frame-ancestors 'none'",
+        "X-Frame-Options: DENY",
+        "Cache-Control: no-store",
+        "Referrer-Policy: no-referrer",
+    ] {
+        assert!(head.contains(must), "{must}");
+    }
+    // A second time, the first address is unknown.
+    assert_eq!(window.answer(&get(&first)).status, 404);
+    let secret = format!("/{}", window.secret);
+    assert_eq!(window.answer(&get(&format!("{secret}/state"))).status, 200);
+    for wrong in ["/", "/state", "/x/state", &format!("{secret}x/state")] {
+        assert_eq!(window.answer(&get(wrong)).status, 404, "{wrong}");
+    }
+}
+
+#[test]
+fn other_hosts_origins_and_sites_are_refused() {
+    let (_, _, window, _) = window();
+    let path = format!("/{}/state", window.secret);
+    let ask = |host: &str, extra: &str| {
+        let raw = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n{extra}\r\n");
+        window.answer(raw.as_bytes()).status
+    };
+    assert_eq!(ask(&format!("127.0.0.1:{PORT}"), ""), 200);
+    // A website that points its own name at this PC.
+    assert_eq!(ask(&format!("evil.example:{PORT}"), ""), 403);
+    assert_eq!(ask(&format!("localhost:{PORT}"), ""), 403);
+    assert_eq!(ask("127.0.0.1:1", ""), 403);
+    let here = format!("127.0.0.1:{PORT}");
+    assert_eq!(ask(&here, "Origin: http://evil.example\r\n"), 403);
+    assert_eq!(ask(&here, "Sec-Fetch-Site: cross-site\r\n"), 403);
+    assert_eq!(ask(&here, "Sec-Fetch-Site: same-site\r\n"), 403);
+    // A post must say where it comes from.
+    let raw = format!(
+        "POST /{}/stop HTTP/1.1\r\nHost: {here}\r\n\r\n",
+        window.secret
+    );
+    assert_eq!(window.answer(raw.as_bytes()).status, 403);
+}
+
+#[test]
+fn broken_and_big_requests_are_refused() {
+    let (_, _, window, _) = window();
+    let path = format!("/{}/ask", window.secret);
+    let big = "a".repeat(BIGGEST);
+    assert_eq!(window.answer(&post(&path, &big)).status, 413);
+    for broken in [
+        "GET\r\n\r\n",
+        "GET state HTTP/1.1\r\n\r\n",
+        "GET / HTTP/1.1\r\nno colon\r\n\r\n",
+        "GET / HTTP/1.1",
+    ] {
+        assert_eq!(window.answer(broken.as_bytes()).status, 400, "{broken}");
+    }
+    // A body longer than it says it is, or sent in pieces, is not read.
+    let raw = format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nTransfer-Encoding: chunked\r\n\r\n"
+    );
+    assert_eq!(window.answer(raw.as_bytes()).status, 400);
+}
+
+#[test]
+fn nothing_but_stop_works_without_a_real_press() {
+    let (desk, guard, window, asked) = window();
+    let at = |what: &str| format!("/{}/{what}", window.secret);
+    for (what, body) in [
+        ("ask", "delete everything"),
+        ("resume", ""),
+        ("brain", "claude"),
+        ("switch", "wake on"),
+        ("talk", "down"),
+    ] {
+        assert_eq!(window.answer(&post(&at(what), body)).status, 403, "{what}");
+    }
+    assert!(asked.try_recv().is_err());
+
+    // A real key press just before, as when the user types in the window.
+    desk.now_happens(user(Hand::Key));
+    assert_eq!(window.answer(&post(&at("ask"), "open notepad")).status, 200);
+    assert_eq!(asked.try_recv().unwrap(), "open notepad");
+    // Not long after.
+    desk.sleep(ms(2000));
+    assert_eq!(window.answer(&post(&at("ask"), "again")).status, 403);
+
+    // Stop needs nothing.
+    let ticket = guard.begin(crate::guard::Source::User).unwrap();
+    assert_eq!(window.answer(&post(&at("stop"), "")).status, 200);
+    assert!(guard.is_over(ticket));
+    assert_eq!(guard.state(), State::Stopped);
+}
+
+#[test]
+fn the_state_tells_the_page_what_happened() {
+    let (_, _, window, _) = window();
+    window.story.add(Who::You, "hello", None);
+    window.story.add(Who::Mikuda, "hi", Some(ms(1500)));
+    let state = |after: u64| {
+        let path = format!("/{}/state?after={after}", window.secret);
+        let answer = window.answer(&get(&path));
+        serde_json::from_slice::<Value>(&answer.body).unwrap()
+    };
+    let now = state(0);
+    assert_eq!(now["state"], "ready");
+    assert_eq!(now["lines"].as_array().unwrap().len(), 2);
+    assert_eq!(now["lines"][1]["took"], 1500);
+    assert_eq!(now["lines"][0]["who"], "you");
+    assert_eq!(state(1)["lines"].as_array().unwrap().len(), 1);
+    assert_eq!(now["acts"], true, "the pretend desktop may act");
+    assert_eq!(now["voice"]["ready"], false);
+}
+
+#[test]
+fn the_window_counts_as_closed_after_long_quiet_but_not_after_sleep() {
+    let (desk, _, window, _) = window();
+    let path = format!("/{}/state", window.secret);
+    window.answer(&get(&path));
+    // The PC slept for an hour.
+    desk.sleep(Duration::from_secs(3600));
+    assert!(!window.gone(), "the sleep counts as one second");
+    for _ in 0..118 {
+        desk.sleep(Duration::from_secs(1));
+        assert!(!window.gone());
+    }
+    window.answer(&get(&path));
+    for _ in 0..119 {
+        desk.sleep(Duration::from_secs(1));
+        assert!(!window.gone());
+    }
+    desk.sleep(Duration::from_secs(1));
+    assert!(window.gone());
+}
+
+#[test]
+fn every_face_is_drawn() {
+    for mood in MOODS {
+        let png = face(mood).unwrap();
+        assert!(png.starts_with(b"\x89PNG"), "{}", mood_name(mood));
+    }
+}
+
+#[test]
+fn a_real_server_answers_only_on_this_pc() {
+    let (desk, _, guard) = rig();
+    let (ask, _asked) = channel();
+    let system: Arc<dyn System> = desk.clone();
+    let parts = Parts {
+        panel: Panel::new(system.clone()),
+        system,
+        guard,
+        ask: Mutex::new(Some(ask)),
+        controls: None,
+        brains: false,
+    };
+    let (window, first) = Window::open(parts).unwrap();
+    assert!(first.starts_with("http://127.0.0.1:"));
+    let mut stream = TcpStream::connect(
+        first
+            .trim_start_matches("http://")
+            .split('/')
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    let path = format!("/{}/state", window.secret);
+    let raw = format!(
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n",
+        window.port
+    );
+    stream.write_all(raw.as_bytes()).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(answer.contains("\"state\":\"ready\""));
+}
+
+/// Pictures of the page for looking at, made by a browser with no window.
+/// Run with MIKUDA_EDGE set to the browser and MIKUDA_PICTURES to a folder.
+#[test]
+#[ignore = "starts a browser with no window"]
+fn pictures_of_the_page() {
+    let (Some(edge), Some(folder)) = (
+        std::env::var_os("MIKUDA_EDGE"),
+        std::env::var_os("MIKUDA_PICTURES"),
+    ) else {
+        return;
+    };
+    for dark in [false, true] {
+        let (desk, _, guard) = rig();
+        let (ask, _asked) = channel();
+        let system: Arc<dyn System> = desk.clone();
+        let panel = Panel::new(system.clone());
+        let story = panel.story().clone();
+        story.add(Who::You, "open notepad", None);
+        story.add(Who::Mikuda, "Opened Notepad.", Some(ms(420)));
+        story.add(Who::You, "set a timer for 5 minutes", None);
+        story.add(Who::Mikuda, "I will ring in 5 minutes.", Some(ms(30)));
+        story.add(Who::You, "delete these", None);
+        story.add(
+            Who::Note,
+            "Look at Mikuda to confirm: Move 2 things to the Recycle Bin: a.txt, b.txt",
+            None,
+        );
+        let parts = Parts {
+            panel,
+            system,
+            guard,
+            ask: Mutex::new(Some(ask)),
+            controls: None,
+            brains: true,
+        };
+        let (_window, first) = Window::open(parts).unwrap();
+        let profile = tempfile::tempdir().unwrap();
+        let name = if dark {
+            "window-dark.png"
+        } else {
+            "window-light.png"
+        };
+        let picture = std::path::Path::new(&folder).join(name);
+        let mut command = std::process::Command::new(&edge);
+        command.args([
+            "--headless",
+            "--disable-gpu",
+            "--no-first-run",
+            "--disable-extensions",
+            "--hide-scrollbars",
+            "--window-size=1080,760",
+            "--virtual-time-budget=3000",
+        ]);
+        command.arg(format!("--user-data-dir={}", profile.path().display()));
+        command.arg(format!("--screenshot={}", picture.display()));
+        // 0 is dark and 1 is light, whatever Windows is set to.
+        command.arg(format!(
+            "--blink-settings=preferredColorScheme={}",
+            if dark { 0 } else { 1 }
+        ));
+        command.arg(&first);
+        let done = command.status().unwrap();
+        assert!(done.success());
+        assert!(picture.exists());
+    }
+}

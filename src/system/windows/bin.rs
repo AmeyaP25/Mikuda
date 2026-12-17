@@ -45,16 +45,23 @@ fn newest(bin: &Path, file: &Path) -> Option<(PathBuf, PathBuf)> {
         .map(|(_, info, kept)| (info, kept))
 }
 
-/// Put `file` back where it was. Never replaces what is there now.
-pub fn restore(file: &Path) -> Result<(), String> {
-    let name = super::names([file.to_owned()].iter());
-    let drive: PathBuf = file.components().take(2).collect();
-    let (info, kept) = newest(&drive.join("$Recycle.Bin"), file)
-        .ok_or_else(|| format!("{name} is not in the Recycle Bin."))?;
+/// Put `file` back where it was, out of the bin of its drive. `move_one`
+/// never replaces what is there now.
+pub fn restore(
+    bin: &Path,
+    file: &Path,
+    move_one: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let name = file
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let failed = |e: std::io::Error| format!("Could not put back {name} ({e}).");
+    let (info, kept) =
+        newest(bin, file).ok_or_else(|| format!("{name} is not in the Recycle Bin."))?;
     if let Some(folder) = file.parent() {
-        fs::create_dir_all(folder).map_err(|e| super::failed("restore", file, e))?;
+        fs::create_dir_all(folder).map_err(failed)?;
     }
-    super::move_one(&kept, file).map_err(|e| super::failed("restore", file, e))?;
+    move_one(&kept, file).map_err(failed)?;
     // The note about a file that is no longer in the bin.
     let _ = fs::remove_file(info);
     Ok(())
@@ -83,5 +90,21 @@ mod tests {
         let found = newest(dir.path(), Path::new("c:\\work\\a.txt")).unwrap();
         assert_eq!(found.1, user.join("$RNEW.txt"));
         assert!(newest(dir.path(), Path::new("C:\\Work\\B.txt")).is_none());
+        // Put back into a pretend folder, and never over what is there.
+        let back = dir.path().join("Work").join("A.txt");
+        let found = |from: &Path, to: &Path| -> std::io::Result<()> {
+            assert_eq!(from, user.join("$RNEW.txt"));
+            std::fs::write(to, "x")
+        };
+        let record = user.join("$INEW.txt");
+        let bytes = fs::read(&record).unwrap();
+        let mut moved: Vec<u8> = bytes[..24].to_vec();
+        let path: Vec<u16> = format!("{}\0", back.display()).encode_utf16().collect();
+        moved.extend((path.len() as u32).to_le_bytes());
+        moved.extend(path.iter().flat_map(|c| c.to_le_bytes()));
+        fs::write(&record, moved).unwrap();
+        restore(dir.path(), &back, found).unwrap();
+        assert!(back.exists() && !record.exists());
+        assert!(restore(dir.path(), &back, found).is_err());
     }
 }

@@ -11,7 +11,6 @@ pub mod work;
 mod tests;
 
 use std::{
-    fs,
     path::{Path, PathBuf},
     sync::{Arc, mpsc::Receiver},
     time::Duration,
@@ -19,9 +18,12 @@ use std::{
 
 use crate::{
     door::Service,
-    guard::{Guard, Ticket},
+    guard::{Guard, Ticket, Trouble},
     hands::Hands,
+    instant::{self, Instant, Order},
+    settings,
     system::System,
+    window::story::{Story, Who},
 };
 use claude_code::ClaudeCode;
 use local_model::Llama;
@@ -35,7 +37,6 @@ const CLAUDE_TIME: Duration = Duration::from_secs(60);
 const PICTURE: u32 = 1024;
 /// How much of the conversation goes along with a new request.
 const PAST_AT_MOST: usize = 10;
-const FILE: &str = "brain.txt";
 pub const NO_BRAIN: &str = "Choose a brain first: mikuda brain";
 
 /// What a program's file is called on this system.
@@ -71,7 +72,7 @@ impl Choice {
         }
     }
 
-    fn written(&self) -> String {
+    pub fn written(&self) -> String {
         match self {
             Self::ClaudeCode => "claude-code".into(),
             Self::Claude => "claude".into(),
@@ -80,7 +81,7 @@ impl Choice {
     }
 
     /// Its name, what it costs and where the data goes.
-    fn about(&self) -> String {
+    pub fn about(&self) -> String {
         match self {
             Self::ClaudeCode => "Claude Code. Uses your Claude plan. Your request and pictures \
                                  of your screen go to Anthropic."
@@ -96,14 +97,19 @@ impl Choice {
     }
 
     pub fn saved(system: &dyn System) -> Option<Self> {
-        Self::read(&fs::read_to_string(system.data_folder()?.join(FILE)).ok()?)
+        Self::read(&settings::get(system, "brain")?)
     }
 
-    fn save(&self, system: &dyn System) -> Result<(), String> {
-        const WHY: &str = "I could not remember that choice.";
-        let folder = system.data_folder().ok_or(WHY)?;
-        fs::create_dir_all(&folder).map_err(|_| WHY)?;
-        fs::write(folder.join(FILE), self.written()).map_err(|_| WHY.into())
+    /// A local model also becomes the folder where models are looked for.
+    pub fn save(&self, system: &dyn System) -> Result<(), String> {
+        let mut changes = vec![("brain", Some(self.written()))];
+        if let Self::Local(path) = self
+            && settings::get(system, "models_folder").is_none()
+            && let Some(folder) = path.parent()
+        {
+            changes.push(("models_folder", Some(folder.display().to_string())));
+        }
+        settings::set(system, &changes)
     }
 }
 
@@ -223,6 +229,11 @@ pub struct Worker {
     pub guard: Arc<Guard>,
     pub service: Arc<Service>,
     pub system: Arc<dyn System>,
+    /// Clear commands are done at once, with no brain.
+    pub instant: Option<Arc<Instant>>,
+    /// False in a test that may ask no brain.
+    pub brains: bool,
+    pub story: Arc<Story>,
 }
 
 /// What is kept between requests.
@@ -253,6 +264,17 @@ impl Worker {
 
     fn one(&self, kept: &mut Kept, request: &str) {
         let display = self.service.display();
+        self.story.add(Who::You, request, None);
+        if let Some(instant) = &self.instant
+            && let Some(order) = instant.understand(request)
+        {
+            self.instantly(instant, order, request);
+            return;
+        }
+        if !self.brains {
+            display.problem("That is not a command I know, and this test asks no brain.");
+            return;
+        }
         let Some(choice) = Choice::saved(&*self.system) else {
             display.problem(NO_BRAIN);
             return;
@@ -290,6 +312,15 @@ impl Worker {
                 self.guard.give_up(ticket, &why);
                 Ending::default()
             });
+        if ending.finished {
+            let took = self.system.now().saturating_sub(start);
+            let said = if ending.answer.is_empty() {
+                "Done."
+            } else {
+                &ending.answer
+            };
+            self.story.add(Who::Mikuda, said, Some(took));
+        }
         let how = if ending.finished {
             // Say it before the work ends, so that it stays on the bar.
             if !ending.answer.is_empty() {
@@ -327,6 +358,61 @@ impl Worker {
                 first: hands.first_action().map(|at| at.saturating_sub(start)),
                 all: self.system.now().saturating_sub(start),
                 replies: ending.replies,
+                how,
+            },
+        );
+    }
+
+    /// A clear command, done at once with no brain.
+    fn instantly(&self, instant: &Instant, order: Order, request: &str) {
+        let display = self.service.display();
+        let start = self.system.now();
+        let acts = order.acts();
+        let allowed = !acts || self.guard.may_act();
+        let begun = if acts && allowed {
+            self.guard.begin_talking()
+        } else {
+            self.guard.begin_words()
+        };
+        let ticket = match begun {
+            Ok(ticket) => ticket,
+            Err(why) => {
+                display.problem(&why);
+                return;
+            }
+        };
+        let done = if allowed {
+            instant.run(ticket, order)
+        } else {
+            Ok(instant::NOT_ALLOWED.into())
+        };
+        let how = match done {
+            Ok(answer) => {
+                // Said before the work ends, so that it stays on the bar.
+                display.say(&answer);
+                self.guard.finish(ticket);
+                let took = self.system.now().saturating_sub(start);
+                self.story.add(Who::Mikuda, &answer, Some(took));
+                "finished"
+            }
+            Err(Trouble::Refused(why)) => {
+                self.guard.give_up(ticket, &why);
+                "refused"
+            }
+            Err(Trouble::Ended) => match self.guard.state() {
+                crate::guard::State::Paused | crate::guard::State::Typing => "taken over",
+                crate::guard::State::Stopped => "stopped",
+                _ => "error",
+            },
+        };
+        times::add(
+            &*self.system,
+            &times::Task {
+                brain: "instant",
+                request,
+                first: None,
+                all: self.system.now().saturating_sub(start),
+                replies: 0,
                 how,
             },
         );
@@ -414,4 +500,42 @@ impl Worker {
         // The guard has already said why.
         Err(String::new())
     }
+}
+
+/// The brains that can be chosen in the app window: how each is written,
+/// what it is, and why it cannot be used now.
+pub fn choices(system: &dyn System) -> Vec<(Choice, Option<String>)> {
+    let mut all = vec![
+        (
+            Choice::ClaudeCode,
+            claude_code::find()
+                .is_none()
+                .then(|| "Claude Code is not installed.".to_string()),
+        ),
+        (
+            Choice::Claude,
+            key()
+                .is_none()
+                .then(|| "Set ANTHROPIC_API_KEY first.".to_string()),
+        ),
+    ];
+    let mut local = Vec::new();
+    if let Some(Choice::Local(path)) = Choice::saved(system) {
+        local.push(path);
+    }
+    if let Some(folder) = settings::get(system, "models_folder")
+        && let Ok(entries) = std::fs::read_dir(folder)
+    {
+        for entry in entries.flatten().take(50) {
+            let path = entry.path();
+            if path.is_dir() && local_model::find(&path).is_ok() && !local.contains(&path) {
+                local.push(path);
+            }
+        }
+    }
+    for path in local {
+        let problem = local_model::find(&path).err();
+        all.push((Choice::Local(path), problem));
+    }
+    all
 }

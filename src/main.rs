@@ -2,18 +2,22 @@ mod act;
 mod app;
 mod brain;
 mod character;
+mod doctor;
 mod door;
 mod guard;
 mod hands;
 mod input;
+mod instant;
 mod jpeg;
 mod mcp;
 mod risk;
 mod screen;
+mod settings;
 mod system;
 mod trial;
 mod ui;
 mod voice;
+mod window;
 
 #[cfg(test)]
 mod pretend;
@@ -22,10 +26,11 @@ mod tests;
 
 use std::process::ExitCode;
 
-const HELP: &str = "Use: mikuda [--help | --version | start | demo | pictures <folder> | \
-                    watch | windows | brain [claude-code | claude | local <folder>] | \
-                    voice [wake on|off | speak on|off | girl | boy | key <keys>] | mcp | \
-                    try notepad|long|drag|ask|brain|voice]";
+const HELP: &str = "Use: mikuda [--help | --version | app [--toggle] | start | do \"...\" | \
+                    doctor [--json] | demo | pictures <folder> | watch | windows | \
+                    brain [claude-code | claude | local <folder>] | \
+                    voice [wake on|off | speak on|off | girl | boy | key <keys>] | \
+                    mcp [--print-config] | try notepad|long|drag|ask|brain|voice|instant|app]";
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args_os()
@@ -35,28 +40,38 @@ fn main() -> ExitCode {
     let done = match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["watch"] => trial::watch(),
         ["windows"] => trial::windows(),
-        ["start"] => app::run(app::Mode::Start),
-        ["demo"] => app::run(app::Mode::Demo),
+        ["start"] => app::run(app::Mode::Start, false),
+        ["app"] => app::run(app::Mode::App, false),
+        ["app", "--toggle"] => app::run(app::Mode::App, true),
+        ["do", text] => app::run(app::Mode::Do(text.into()), false),
+        ["demo"] => app::run(app::Mode::Demo, false),
         ["pictures", folder] => ui::demo::pictures(system::current(), folder),
         ["brain", ref rest @ ..] => {
             brain::choose(system::current(), rest).map(|text| println!("{text}"))
         }
+        ["doctor"] => doctor::run(&system::shared(), false),
+        ["doctor", "--json"] => doctor::run(&system::shared(), true),
         ["voice", ref rest @ ..] => {
             voice::settings::choose(system::current(), rest).map(|text| println!("{text}"))
         }
         // Started by Mikuda itself.
         ["voice-process", folder] => system::current().voice_process(folder.as_ref()),
+        ["mcp", "--print-config"] => mcp_config().map(|text| println!("{text}")),
         // Nothing but messages may be written to the output from here on.
         ["mcp"] => door::pass_through(system::current()).and_then(|found| {
             if found {
                 Ok(())
             } else {
-                app::run(app::Mode::Tools)
+                app::run(app::Mode::Tools, false)
             }
         }),
-        ["try", "voice"] => app::run(app::Mode::TryVoice),
-        ["try", "brain"] => app::run(app::Mode::TryBrain),
-        ["try", what] if trial::TASKS.contains(&what) => app::run(app::Mode::Try(what.into())),
+        ["try", "voice"] => app::run(app::Mode::TryVoice, false),
+        ["try", "brain"] => app::run(app::Mode::TryBrain, false),
+        ["try", "app"] => app::run(app::Mode::TryApp, false),
+        ["try", "instant"] => app::run(app::Mode::TryInstant, false),
+        ["try", what] if trial::TASKS.contains(&what) => {
+            app::run(app::Mode::Try(what.into()), false)
+        }
         _ => answer(&words, system::current()).map(|text| println!("{text}")),
     };
     match done {
@@ -66,6 +81,15 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The settings another assistant needs to use Mikuda as a tool server.
+fn mcp_config() -> Result<String, String> {
+    let us = std::env::current_exe().map_err(|_| "I cannot find my own program file.")?;
+    let config = serde_json::json!({
+        "mcpServers": { "mikuda": { "command": us.display().to_string(), "args": ["mcp"] } }
+    });
+    serde_json::to_string_pretty(&config).map_err(|e| e.to_string())
 }
 
 /// What to say for these words. An error is one plain sentence.

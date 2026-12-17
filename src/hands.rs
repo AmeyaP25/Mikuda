@@ -528,6 +528,8 @@ impl Hands {
     fn one(&self, ticket: Ticket, call: Call) -> Result<Answer, Trouble> {
         match call {
             Call::Look { which, size } => {
+                // Never Mikuda's own app window: the brain works on the user's.
+                act::leave_own(&self.guard, ticket)?;
                 if let Some(size) = size {
                     self.size.store(size, Ordering::Relaxed);
                 }
@@ -597,6 +599,7 @@ impl Hands {
         };
         if !matches!(action, Action::Wait(_)) {
             self.guard.hands_off(ticket)?;
+            act::leave_own(&self.guard, ticket)?;
             let now = self.guard.system().now();
             self.first
                 .lock()

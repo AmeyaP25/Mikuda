@@ -53,6 +53,14 @@ pub(super) fn program(window: HWND) -> String {
         .unwrap_or_default()
 }
 
+/// Whether the window belongs to Mikuda: its own app window ends with it.
+pub fn ours(window: HWND) -> bool {
+    let mut process = 0;
+    // SAFETY: only reads from a window handle, which may have gone.
+    unsafe { GetWindowThreadProcessId(window, &mut process) };
+    process != 0 && (process == std::process::id() || super::job::holds(process))
+}
+
 /// Whether the window has a button on the taskbar.
 fn on_taskbar(window: HWND) -> bool {
     // SAFETY: only reads from a window handle, which may have gone.
@@ -83,7 +91,7 @@ unsafe extern "system" fn collect(window: HWND, found: LPARAM) -> i32 {
     // SAFETY: the buffer is as long as the length passed with it.
     let length = unsafe { GetWindowTextW(window, title.as_mut_ptr(), title.len() as i32) };
     let title = String::from_utf16_lossy(&title[..length.max(0) as usize]);
-    if title.is_empty() || title == OWN || title == "Program Manager" {
+    if title.is_empty() || title == OWN || title == "Program Manager" || ours(window) {
         return 1;
     }
     found.push(OpenWindow {
@@ -121,7 +129,7 @@ fn note_front() {
         "Progman" | "WorkerW" => ON_DESKTOP.store(true, Ordering::Relaxed),
         "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => {}
         _ if String::from_utf16_lossy(&title[..title_length.max(0) as usize]) == OWN => {}
-        _ if program(window).to_lowercase().starts_with("mikuda") => {}
+        _ if program(window).to_lowercase().starts_with("mikuda") || ours(window) => {}
         _ => ON_DESKTOP.store(false, Ordering::Relaxed),
     }
 }

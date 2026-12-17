@@ -1,21 +1,9 @@
 //! Spoken file requests, and turning them into plans for the files selected in
 //! File Explorer or on the Desktop.
-use std::{path::PathBuf, process::Stdio};
+use std::path::{Path, PathBuf};
 
-use crate::{
-    actions::{self, Op, Plan},
-    open_windows::OpenWindow,
-};
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Place {
-    Desktop,
-    Documents,
-    Downloads,
-    Pictures,
-    Music,
-    Videos,
-}
+use super::actions::{self, Op, Plan};
+use crate::system::{Files, OpenWindow, Place};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
@@ -80,11 +68,17 @@ fn place(words: &str) -> Option<Place> {
 /// `words` are lowercase with no polite parts. `said` keeps the case, for a
 /// new name. File requests count only while File Explorer or the Desktop is in
 /// front. No window being in front means the Desktop is.
-pub fn parse(words: &str, said: &str, windows: &[OpenWindow], can_undo: bool) -> Option<Ask> {
+pub fn parse(
+    words: &str,
+    said: &str,
+    windows: &[OpenWindow],
+    can_undo: bool,
+    on_desktop: bool,
+) -> Option<Ask> {
     let explorer = windows
         .iter()
         .any(|w| w.front && w.app.eq_ignore_ascii_case("explorer"));
-    let desktop = cfg!(windows) && !windows.iter().any(|w| w.front);
+    let desktop = on_desktop && !windows.iter().any(|w| w.front);
     let undo = [
         "undo",
         "undo that",
@@ -172,71 +166,7 @@ pub fn parse(words: &str, said: &str, windows: &[OpenWindow], can_undo: bool) ->
     Some(ask)
 }
 
-/// The full path of a user folder, which may have been moved to OneDrive.
-async fn folder(place: Place) -> Result<PathBuf, String> {
-    let name = match place {
-        Place::Desktop => "Desktop",
-        Place::Documents => "Personal",
-        Place::Downloads => "{374DE290-123F-4565-9164-39C4925E467B}",
-        Place::Pictures => "My Pictures",
-        Place::Music => "My Music",
-        Place::Videos => "My Video",
-    };
-    let script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
-        (Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders').$env:MIKUDA_NAME";
-    let path = PathBuf::from(powershell(script, "MIKUDA_NAME", name).await?.trim());
-    if path.is_dir() {
-        Ok(path)
-    } else {
-        Err("I cannot find that folder.".into())
-    }
-}
-
-async fn powershell(script: &str, name: &str, value: &str) -> Result<String, String> {
-    let output = tokio::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .env(name, value)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .output()
-        .await
-        .map_err(|_| "I could not ask File Explorer.".to_owned())?;
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-/// What is selected in the Explorer window. Each tab with a selection starts
-/// with an empty line.
-const SELECTION: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
-    (New-Object -ComObject Shell.Application).Windows() | \
-    Where-Object { $_.HWND -eq [int64]$env:MIKUDA_WINDOW } | ForEach-Object { \
-    $items = @($_.Document.SelectedItems() | ForEach-Object { $_.Path }); \
-    if ($items.Count) { ''; $items } }";
-
-const DESKTOP_SELECTION: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
-    $window = 0; (New-Object -ComObject Shell.Application).Windows() \
-    .FindWindowSW(0, 0, 8, [ref]$window, 1).Document.SelectedItems() | \
-    ForEach-Object { $_.Path }";
-
-fn selection(output: &str) -> Result<Vec<PathBuf>, String> {
-    let lines: Vec<&str> = output.lines().map(str::trim_end).collect();
-    if lines.iter().filter(|line| line.is_empty()).count() > 1 {
-        return Err("Several Explorer tabs have files selected. Keep one.".into());
-    }
-    let files: Vec<PathBuf> = lines
-        .iter()
-        .filter(|line| !line.is_empty())
-        .map(PathBuf::from)
-        // This PC and the like are not files.
-        .filter(|path| path.is_absolute() && path.exists())
-        .collect();
-    if files.is_empty() {
-        return Err("Select the files first.".into());
-    }
-    Ok(files)
-}
-
-fn is_image(file: &std::path::Path) -> bool {
+fn is_image(file: &Path) -> bool {
     file.extension().is_some_and(|e| {
         ["png", "jpg", "jpeg", "webp", "gif", "bmp"]
             .iter()
@@ -253,7 +183,7 @@ fn images(files: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     }
 }
 
-fn file_name(file: &std::path::Path) -> String {
+fn file_name(file: &Path) -> String {
     file.file_name()
         .unwrap_or_default()
         .to_string_lossy()
@@ -277,7 +207,7 @@ fn renamed(files: &[PathBuf], name: &str) -> Result<Vec<(PathBuf, PathBuf)>, Str
     if name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) || name.starts_with('.') {
         return Err("A file name cannot have those characters.".into());
     }
-    let asked = std::path::Path::new(name);
+    let asked = Path::new(name);
     let new = |file: &PathBuf| {
         // Keep the old ending unless the new name brings one.
         let ending = asked
@@ -406,28 +336,23 @@ fn plan(ask: &Ask, files: Vec<PathBuf>, folder: Option<PathBuf>) -> Result<Plan,
         }
         Ask::Undo => return Err("There is nothing to undo.".into()),
     };
-    Ok(Plan { op, summary, done })
+    Ok(Plan::new(op, done))
 }
 
-/// Look at the selection and the folders, and plan the work.
-pub async fn prepare(ask: Ask, windows: &[OpenWindow]) -> Result<Plan, String> {
-    if ask == Ask::Undo {
-        return actions::undo().ok_or_else(|| "There is nothing to undo.".into());
-    }
-    let files = if ask.needs_files() {
-        let found = match windows.iter().find(|w| w.front) {
-            Some(window) => powershell(SELECTION, "MIKUDA_WINDOW", &window.id).await?,
-            None => powershell(DESKTOP_SELECTION, "MIKUDA_WINDOW", "").await?,
-        };
-        selection(&found)?
+/// Look at the selection and the folders, and plan the work. Undo is planned
+/// by whoever keeps what was done.
+pub fn prepare(ask: &Ask, windows: &[OpenWindow], files: &dyn Files) -> Result<Plan, String> {
+    let selected = if ask.needs_files() {
+        let front = windows.iter().find(|w| w.front).map(|w| w.id.as_str());
+        files.selected(front)?
     } else {
         Vec::new()
     };
     let to = match ask {
-        Ask::Move(place) | Ask::Copy(place) | Ask::Folder(place) => Some(folder(place).await?),
+        Ask::Move(place) | Ask::Copy(place) | Ask::Folder(place) => Some(files.place(*place)?),
         _ => None,
     };
-    plan(&ask, files, to)
+    plan(ask, selected, to)
 }
 
 #[cfg(test)]
@@ -447,7 +372,7 @@ mod tests {
     #[test]
     fn file_requests_count_only_in_file_explorer() {
         let explorer = front("explorer");
-        let ask = |words: &str| parse(words, words, &explorer, false);
+        let ask = |words: &str| parse(words, words, &explorer, false, true);
         for (words, wanted) in [
             ("zip these files", Ask::Zip),
             ("unzip this", Ask::Unzip),
@@ -472,7 +397,8 @@ mod tests {
                 "rename this to tax 2026",
                 "Rename this to Tax 2026.",
                 &explorer,
-                false
+                false,
+                true
             ),
             Some(Ask::Rename("Tax 2026".into()))
         );
@@ -484,9 +410,21 @@ mod tests {
             assert_eq!(ask(words), None, "{words}");
         }
         let design = front("Figma");
-        assert_eq!(parse("delete this", "delete this", &design, false), None);
-        assert_eq!(parse("undo", "undo", &design, true), None);
-        assert_eq!(parse("undo", "undo", &explorer, true), Some(Ask::Undo));
+        assert_eq!(
+            parse("delete this", "delete this", &design, false, true),
+            None
+        );
+        assert_eq!(parse("undo", "undo", &design, true, true), None);
+        assert_eq!(
+            parse("undo", "undo", &explorer, true, true),
+            Some(Ask::Undo)
+        );
+        // Where file actions are not built, nothing counts as the Desktop.
+        assert_eq!(parse("delete this", "delete this", &[], false, false), None);
+        assert_eq!(
+            parse("delete this", "delete this", &[], false, true),
+            Some(Ask::Trash)
+        );
     }
 
     #[test]
@@ -505,19 +443,5 @@ mod tests {
         assert!(plan(&Ask::Rename("a/b".into()), vec![file("a.png")], None).is_err());
         assert!(plan(&Ask::Unzip, vec![file("b.txt")], None).is_err());
         assert!(plan(&Ask::Convert("png"), vec![file("a.png")], None).is_err());
-    }
-
-    #[test]
-    fn one_tab_with_a_selection_is_used() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("a.txt");
-        std::fs::write(&file, "x").unwrap();
-        let line = file.display();
-        assert_eq!(
-            selection(&format!("\n{line}\n")).unwrap(),
-            std::slice::from_ref(&file)
-        );
-        assert!(selection(&format!("\n{line}\n\n{line}\n")).is_err());
-        assert!(selection("").is_err());
     }
 }

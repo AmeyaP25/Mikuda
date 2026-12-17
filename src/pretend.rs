@@ -2,6 +2,8 @@
 //! touches the real mouse, keyboard, files or screen.
 
 use std::{
+    fs, io,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, mpsc},
     time::Duration,
 };
@@ -11,7 +13,8 @@ use crate::{
     input::Input,
     screen::{Monitor, Picture, Rect},
     system::{
-        Abilities, Caught, Front, Launch, OpenWindow, PIECE, Speaker, System, Touch, WindowAction,
+        Abilities, Caught, Files, Front, Launch, OpenWindow, PIECE, Place, Speaker, System, Touch,
+        WindowAction,
     },
 };
 
@@ -67,6 +70,19 @@ pub struct World {
     /// The open microphone, and how often it was opened.
     pub microphone: Option<mpsc::SyncSender<Caught>>,
     pub opened_microphone: u32,
+    /// Where settings and timers go. None means nowhere.
+    pub folder: Option<PathBuf>,
+    /// Seconds since 1970.
+    pub calendar: u64,
+    /// Seconds since midnight.
+    pub local_time: u32,
+    pub open: Vec<OpenWindow>,
+    pub apps: Vec<(String, Launch)>,
+    pub beeps: u32,
+    /// Files, in a temporary folder of the test.
+    pub drawer: Option<&'static Drawer>,
+    pub ours: Vec<String>,
+    pub abilities: Abilities,
 }
 
 impl World {
@@ -155,6 +171,19 @@ impl Pretend {
             frozen: false,
             microphone: None,
             opened_microphone: 0,
+            folder: None,
+            calendar: 1_800_000_000,
+            local_time: 10 * 3600,
+            open: Vec::new(),
+            apps: Vec::new(),
+            beeps: 0,
+            drawer: None,
+            ours: Vec::new(),
+            abilities: Abilities {
+                see: true,
+                control: true,
+                watch_user: true,
+            },
         })))
     }
 
@@ -235,11 +264,7 @@ impl System for Pretend {
     }
 
     fn abilities(&self) -> Abilities {
-        Abilities {
-            see: true,
-            control: true,
-            watch_user: true,
-        }
+        self.world().abilities
     }
 
     fn now(&self) -> Duration {
@@ -334,7 +359,7 @@ impl System for Pretend {
     }
 
     fn windows(&self) -> Vec<OpenWindow> {
-        Vec::new()
+        self.world().open.clone()
     }
 
     fn window(&self, action: WindowAction, id: &str) -> bool {
@@ -358,6 +383,34 @@ impl System for Pretend {
         self.world().opened.push(launch.clone());
         Ok(())
     }
+
+    fn data_folder(&self) -> Option<PathBuf> {
+        self.world().folder.clone()
+    }
+
+    fn apps(&self) -> Vec<(String, Launch)> {
+        self.world().apps.clone()
+    }
+
+    fn is_ours(&self, front: &Front) -> bool {
+        self.world().ours.contains(&front.id)
+    }
+
+    fn files(&self) -> Option<&dyn Files> {
+        Some(self.world().drawer?)
+    }
+
+    fn local_time(&self) -> Option<u32> {
+        Some(self.world().local_time)
+    }
+
+    fn calendar(&self) -> u64 {
+        self.world().calendar
+    }
+
+    fn beep(&self) {
+        self.world().beeps += 1;
+    }
 }
 
 #[derive(Default)]
@@ -367,6 +420,7 @@ pub struct Screen {
     pub asked: Mutex<Vec<(u64, String)>>,
     pub cleared: Mutex<u32>,
     pub problems: Mutex<Vec<String>>,
+    pub said: Mutex<Vec<String>>,
     pub drawn: Mutex<Vec<Drawing>>,
     /// Runs as soon as a question is shown.
     pub on_ask: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -401,6 +455,10 @@ impl Display for Screen {
     fn problem(&self, what: &str) {
         self.problems.lock().unwrap().push(what.into());
     }
+
+    fn say(&self, words: &str) {
+        self.said.lock().unwrap().push(words.into());
+    }
 }
 
 /// A pretend computer with the watchers running.
@@ -417,4 +475,88 @@ pub fn working() -> (Arc<Pretend>, Arc<Screen>, Arc<Guard>, Ticket) {
     let (desk, screen, guard) = rig();
     let ticket = guard.begin(Source::User).unwrap();
     (desk, screen, guard, ticket)
+}
+
+/// Files in a test's own temporary folder. The Recycle Bin is a folder in it.
+pub struct Drawer {
+    root: PathBuf,
+    pub opened: Mutex<Vec<PathBuf>>,
+    pub selected: Mutex<Result<Vec<PathBuf>, String>>,
+}
+
+impl Drawer {
+    pub fn new(root: &Path) -> Self {
+        Self {
+            root: root.to_owned(),
+            opened: Mutex::default(),
+            selected: Mutex::new(Err("Select the files first.".into())),
+        }
+    }
+
+    /// For a pretend desktop, which keeps it for the whole test.
+    pub fn kept(root: &Path) -> &'static Self {
+        Box::leak(Box::new(Self::new(root)))
+    }
+
+    fn bin(&self) -> PathBuf {
+        self.root.join("$bin")
+    }
+}
+
+impl Files for Drawer {
+    fn selected(&self, _: Option<&str>) -> Result<Vec<PathBuf>, String> {
+        self.selected.lock().unwrap().clone()
+    }
+
+    fn place(&self, place: Place) -> Result<PathBuf, String> {
+        let folder = self.root.join(format!("{place:?}"));
+        fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        Ok(folder)
+    }
+
+    fn move_one(&self, from: &Path, to: &Path) -> io::Result<()> {
+        if fs::symlink_metadata(to).is_ok() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        fs::rename(from, to)
+    }
+
+    fn recycle(&self, files: &[PathBuf]) -> Result<(), String> {
+        for file in files {
+            let kept = self
+                .bin()
+                .join(file.strip_prefix(&self.root).map_err(|_| "outside")?);
+            fs::create_dir_all(kept.parent().unwrap()).map_err(|e| e.to_string())?;
+            self.move_one(file, &kept).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn restore(&self, file: &Path) -> Result<(), String> {
+        let kept = self
+            .bin()
+            .join(file.strip_prefix(&self.root).map_err(|_| "outside")?);
+        self.move_one(&kept, file).map_err(|e| e.to_string())
+    }
+
+    fn open(&self, file: &Path) -> Result<(), String> {
+        self.opened.lock().unwrap().push(file.to_owned());
+        Ok(())
+    }
+
+    fn show(&self, file: &Path) -> Result<(), String> {
+        self.open(file)
+    }
+
+    /// Not a real zip: a list of the names.
+    fn zip(&self, files: &[PathBuf], to: &Path, _: &dyn Fn() -> bool) -> Result<(), String> {
+        let names: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
+        fs::File::create_new(to)
+            .and_then(|mut file| io::Write::write_all(&mut file, names.join("\n").as_bytes()))
+            .map_err(|e| e.to_string())
+    }
+
+    fn unzip(&self, _: &Path, to: &Path, _: &dyn Fn() -> bool) -> Result<(), String> {
+        fs::create_dir(to).map_err(|e| e.to_string())
+    }
 }

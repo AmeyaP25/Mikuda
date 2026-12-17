@@ -5,6 +5,7 @@
 //! phase that builds them.
 
 use std::{
+    io,
     path::{Path, PathBuf},
     process::Child,
     sync::{
@@ -77,14 +78,16 @@ pub enum WindowAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Launch {
     Website(String),
-    /// A name or a Start menu entry. Never a path.
+    /// A name in the Start menu. Never a path.
     App(String),
+    /// The id of a Start menu entry, as Windows lists it.
+    Entry(String),
 }
 
 impl Launch {
     pub fn target(&self) -> &str {
         match self {
-            Self::Website(target) | Self::App(target) => target,
+            Self::Website(target) | Self::App(target) | Self::Entry(target) => target,
         }
     }
 
@@ -111,7 +114,7 @@ impl Launch {
                     return Err("That is not a real website address.".into());
                 }
             }
-            Self::App(name) => {
+            Self::App(name) | Self::Entry(name) => {
                 if name.starts_with('-') || name.contains(['\\', '/', ':', '"']) {
                     return Err("Name an app, not a path or an option.".into());
                 }
@@ -195,6 +198,39 @@ pub trait Speaker: Send + Sync {
     fn cut(&self);
     /// Whether something can still be heard.
     fn playing(&self) -> bool;
+}
+
+/// A folder of the user's that file actions may name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Desktop,
+    Documents,
+    Downloads,
+    Pictures,
+    Music,
+    Videos,
+}
+
+/// True once, each time another start asked this Mikuda to close.
+pub type CloseAsked = Box<dyn Fn() -> bool + Send>;
+
+/// The user's files, for the direct actions. Nothing here ever replaces a file.
+pub trait Files: Send + Sync {
+    /// What is selected in a File Explorer window, or on the Desktop.
+    fn selected(&self, window: Option<&str>) -> Result<Vec<PathBuf>, String>;
+    fn place(&self, place: Place) -> Result<PathBuf, String>;
+    /// Rename or move. Fails if something is there already.
+    fn move_one(&self, from: &Path, to: &Path) -> io::Result<()>;
+    /// Only ever to the Recycle Bin.
+    fn recycle(&self, files: &[PathBuf]) -> Result<(), String>;
+    /// Take the last one of this path back out of the Recycle Bin.
+    fn restore(&self, file: &Path) -> Result<(), String>;
+    /// As a double click would.
+    fn open(&self, file: &Path) -> Result<(), String>;
+    /// Show it in its folder.
+    fn show(&self, file: &Path) -> Result<(), String>;
+    fn zip(&self, files: &[PathBuf], to: &Path, stop: &dyn Fn() -> bool) -> Result<(), String>;
+    fn unzip(&self, file: &Path, to: &Path, stop: &dyn Fn() -> bool) -> Result<(), String>;
 }
 
 pub trait System: Send + Sync {
@@ -284,6 +320,48 @@ pub trait System: Send + Sync {
     /// Where Mikuda keeps its own small files.
     fn data_folder(&self) -> Option<PathBuf> {
         None
+    }
+    /// Apps in the Start menu, by their name in small letters. Slow.
+    fn apps(&self) -> Vec<(String, Launch)> {
+        Vec::new()
+    }
+    /// The key for copy, paste and the like.
+    fn main_key(&self) -> &'static str {
+        "ctrl"
+    }
+    /// Whether this window is Mikuda's own app window.
+    fn is_ours(&self, _front: &Front) -> bool {
+        false
+    }
+    /// `None` where file actions are not built.
+    fn files(&self) -> Option<&dyn Files> {
+        None
+    }
+    /// Seconds since midnight, here.
+    fn local_time(&self) -> Option<u32> {
+        None
+    }
+    /// The seconds since 1970, from the calendar. It goes on while the
+    /// computer sleeps.
+    fn calendar(&self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |time| time.as_secs())
+    }
+    /// A short sound, for a timer.
+    fn beep(&self) {}
+    /// Be the only Mikuda. `None` if one runs already; with `close` it is
+    /// asked to close.
+    fn only_one(&self, _close: bool) -> Option<CloseAsked> {
+        Some(Box::new(|| false))
+    }
+    /// Open the app window at this address.
+    fn app_window(&self, _address: &str) -> Result<(), String> {
+        Err("The app window is not built on this system yet.".into())
+    }
+    /// Whether there is a microphone and speakers. Opens neither.
+    fn sound_devices(&self) -> (bool, bool) {
+        (false, false)
     }
 }
 /// Everything is "no" until it is built and tested.
@@ -392,6 +470,12 @@ mod launch_tests {
         assert!(Launch::App("notepad".into()).check().is_ok());
         for bad in ["", "-x", "C:\\a.exe", "../a", "note\npad", " notepad"] {
             assert!(Launch::App(bad.into()).check().is_err(), "{bad:?}");
+            assert!(Launch::Entry(bad.into()).check().is_err(), "{bad:?}");
         }
+        assert!(
+            Launch::Entry("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App".into())
+                .check()
+                .is_ok()
+        );
     }
 }

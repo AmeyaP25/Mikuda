@@ -207,7 +207,20 @@ pub fn run(guard: &Guard, ticket: Ticket, request: &Request) -> Result<Done, Tro
     let targets = targets(&shot, action)?;
     guard.aim(ticket, &targets)?;
     if let Some(question) = needs_confirm(guard, &shot, request, &targets)? {
-        ask_and_compare(guard, ticket, &shot, &question, &targets)?;
+        // Strict around the target and the front window, not a clock in the
+        // corner.
+        let window = shot.front.as_ref().map_or(shot.monitor.area, |f| f.area);
+        let areas: Vec<Rect> = targets
+            .iter()
+            .map(|(x, y)| Rect {
+                x: x - 40,
+                y: y - 40,
+                width: 80,
+                height: 80,
+            })
+            .chain([window])
+            .collect();
+        ask_and_compare(guard, ticket, &shot, &question, &areas)?;
         guard.aim(ticket, &targets)?;
     }
     perform(guard, ticket, &shot, action, &targets)?;
@@ -345,13 +358,12 @@ fn ask_and_compare(
     ticket: Ticket,
     shot: &Shot,
     question: &str,
-    targets: &[(i32, i32)],
+    areas: &[Rect],
 ) -> Result<(), Trouble> {
     let system = guard.system();
     let before = system.capture(&shot.monitor).or_else(refused)?;
     guard.ask(ticket, question)?;
     let changed = || refused("The screen changed, so I did not do it.");
-    // Strict around the target and the front window, not a clock in the corner.
     let local = |area: Rect| Rect {
         x: area.x - shot.monitor.area.x,
         y: area.y - shot.monitor.area.y,
@@ -369,16 +381,9 @@ fn ask_and_compare(
         if front.as_ref().map(|f| &f.id) != shot.front.as_ref().map(|f| &f.id) {
             return changed();
         }
-        let around = targets.iter().map(|(x, y)| Rect {
-            x: x - 40,
-            y: y - 40,
-            width: 80,
-            height: 80,
-        });
-        let window = front.map_or(shot.monitor.area, |front| front.area);
-        if around
-            .chain([window])
-            .all(|area| same_inside(&before, &after, local(area)))
+        if areas
+            .iter()
+            .all(|area| same_inside(&before, &after, local(*area)))
         {
             return guard.check(ticket);
         }
@@ -529,4 +534,58 @@ fn perform(
             }
         }
     }
+}
+
+/// Mikuda's own app window is in front: go back to the window before it,
+/// or keys would land in the chat box.
+pub fn leave_own(guard: &Guard, ticket: Ticket) -> Result<(), Trouble> {
+    let system = guard.system();
+    if !system.front().is_some_and(|front| system.is_ours(&front)) {
+        return Ok(());
+    }
+    let back = system
+        .windows()
+        .into_iter()
+        .find(|window| window.front)
+        .ok_or_else(|| {
+            Trouble::Refused("Click the window you mean first, then ask again.".into())
+        })?;
+    guard.check(ticket)?;
+    if !system.window(WindowAction::Show, &back.id) {
+        return refused("I could not go back to your window.");
+    }
+    guard.wait(ticket, Duration::from_millis(200))
+}
+
+/// Ask about something that is not done on the screen, such as a file
+/// action, and only go on if a real hand said yes and the screen is the same.
+/// The only part that may change is the row the pointer rested on when the
+/// question came: it was lit up only because the pointer was there.
+pub fn confirm(guard: &Guard, ticket: Ticket, question: &str) -> Result<(), Trouble> {
+    let system = guard.system();
+    let shot = look(guard, ticket)?.shot;
+    let (x, y) = system.pointer();
+    let window = match &shot.front {
+        Some(front) if !system.is_ours(front) => front.area,
+        // The taskbar's clock is left out.
+        _ => system.free_area(&shot.monitor),
+    };
+    let band = (160 * shot.monitor.dpi / 96) as i32;
+    let areas = if window.contains(x, y) {
+        let (top, bottom) = (y - band, y + band);
+        vec![
+            Rect {
+                height: (top - window.y).max(0),
+                ..window
+            },
+            Rect {
+                y: bottom,
+                height: (window.y + window.height - bottom).max(0),
+                ..window
+            },
+        ]
+    } else {
+        vec![window]
+    };
+    ask_and_compare(guard, ticket, &shot, question, &areas)
 }

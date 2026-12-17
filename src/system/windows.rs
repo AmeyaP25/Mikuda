@@ -1,11 +1,15 @@
 //! Windows. Everything works in real pixels.
 
+mod app_window;
+mod bin;
+mod files;
 mod input;
 mod job;
 mod names;
 mod open;
 mod open_windows;
 mod screen;
+mod single;
 mod sound;
 mod stage;
 mod talk_key;
@@ -29,7 +33,8 @@ use windows_sys::Win32::UI::{
 };
 
 use super::{
-    Abilities, Caught, Front, Launch, OpenWindow, Speaker, Stage, System, Touch, WindowAction,
+    Abilities, Caught, CloseAsked, Files, Front, Launch, OpenWindow, Speaker, Stage, System, Touch,
+    WindowAction,
 };
 use crate::{
     guard::Inbox,
@@ -177,5 +182,47 @@ impl System for Windows {
 
     fn data_folder(&self) -> Option<PathBuf> {
         Some(PathBuf::from(env::var_os("APPDATA")?).join("Mikuda"))
+    }
+
+    fn apps(&self) -> Vec<(String, Launch)> {
+        files::apps()
+    }
+
+    fn is_ours(&self, front: &Front) -> bool {
+        front
+            .id
+            .parse::<usize>()
+            .is_ok_and(|window| open_windows::ours(window as _))
+    }
+
+    fn files(&self) -> Option<&dyn Files> {
+        Some(&files::Explorer)
+    }
+
+    fn local_time(&self) -> Option<u32> {
+        let mut now = windows_sys::Win32::Foundation::SYSTEMTIME::default();
+        // SAFETY: fills the structure passed to it.
+        unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now) };
+        Some(u32::from(now.wHour) * 3600 + u32::from(now.wMinute) * 60 + u32::from(now.wSecond))
+    }
+
+    fn beep(&self) {
+        use windows_sys::Win32::{
+            System::Diagnostics::Debug::MessageBeep, UI::WindowsAndMessaging::MB_ICONASTERISK,
+        };
+        // SAFETY: a plain call.
+        unsafe { MessageBeep(MB_ICONASTERISK) };
+    }
+
+    fn only_one(&self, close: bool) -> Option<CloseAsked> {
+        single::claim(close)
+    }
+
+    fn app_window(&self, address: &str) -> Result<(), String> {
+        app_window::open(address)
+    }
+
+    fn sound_devices(&self) -> (bool, bool) {
+        sound::devices()
     }
 }

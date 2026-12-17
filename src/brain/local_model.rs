@@ -68,7 +68,7 @@ pub fn find(path: &Path) -> Result<Files, String> {
 }
 
 /// The one the user named, then Mikuda's folder, then the usual places.
-fn llama(system: &dyn System) -> Result<PathBuf, String> {
+pub fn llama(system: &dyn System) -> Result<PathBuf, String> {
     const NAME: &str = "llama-server";
     std::env::var_os("MIKUDA_LLAMA_SERVER")
         .map(PathBuf::from)

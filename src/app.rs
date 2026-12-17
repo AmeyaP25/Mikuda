@@ -1,8 +1,9 @@
 //! The running program: the character on screen, and work beside it.
 
 use std::{
+    collections::VecDeque,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc::channel,
     },
@@ -14,13 +15,22 @@ use crate::{
     brain::Worker,
     door::{self, Service},
     guard::{Guard, State},
-    mcp, system, trial,
+    instant::{Instant, timers::Timers},
+    mcp, settings,
+    system::{self, System},
+    trial,
     ui::{Panel, Ui, demo, draw::Writer, wording},
+    window::{
+        self, Parts,
+        story::{Story, Who},
+    },
 };
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Mode {
     Start,
+    /// Like `Start`, with the app window.
+    App,
     /// Show every state, and act on nothing.
     Demo,
     /// One of the `try` tasks.
@@ -28,19 +38,100 @@ pub enum Mode {
     /// Like `Start`, but a brain may use the mouse and keyboard although that
     /// was not tested yet.
     TryBrain,
+    /// The same, with the app window.
+    TryApp,
     /// Hear, and say the same words again. No brain is asked.
     TryVoice,
+    /// Only instant commands, and no brain.
+    TryInstant,
+    /// One request from the terminal, then close.
+    Do(String),
     /// Started by another assistant, with no other Mikuda open.
     Tools,
 }
 
-pub fn run(mode: Mode) -> Result<(), String> {
+impl Mode {
+    fn trial(&self) -> bool {
+        matches!(self, Self::Try(_) | Self::TryBrain | Self::TryApp)
+    }
+
+    fn voice(&self) -> bool {
+        matches!(
+            self,
+            Self::Start
+                | Self::App
+                | Self::TryBrain
+                | Self::TryApp
+                | Self::TryVoice
+                | Self::TryInstant
+        )
+    }
+
+    /// Requests go to the instant commands and maybe a brain.
+    fn works(&self) -> bool {
+        matches!(
+            self,
+            Self::Start
+                | Self::App
+                | Self::TryBrain
+                | Self::TryApp
+                | Self::TryInstant
+                | Self::Do(_)
+                | Self::Tools
+        )
+    }
+
+    fn window(&self) -> bool {
+        matches!(self, Self::App | Self::TryApp)
+    }
+}
+
+/// Timers ring only while nothing else is shown, one after the other.
+fn ring(
+    system: &Arc<dyn System>,
+    guard: &Guard,
+    panel: &Panel,
+    timers: &Timers,
+    over: &AtomicBool,
+) {
+    let mut waiting = VecDeque::new();
+    while !over.load(Ordering::Relaxed) {
+        let free = matches!(guard.state(), State::Ready | State::Paused | State::Stopped);
+        if free && !panel.ringing() {
+            if waiting.is_empty() {
+                waiting.extend(timers.due());
+            }
+            if let Some(message) = waiting.pop_front() {
+                system.beep();
+                panel.story().add(Who::Note, &message, None);
+                panel.announce(&message);
+            }
+        }
+        system.sleep(Duration::from_millis(250));
+    }
+}
+
+pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     let system = system::shared();
+    // Two would fight over the mouse.
+    let close_asked = if mode == Mode::Demo {
+        Box::new(|| false)
+    } else {
+        match system.only_one(toggle) {
+            Some(close_asked) => close_asked,
+            None if toggle => return Ok(()),
+            None => return Err("Mikuda is running already.".into()),
+        }
+    };
+    if let Some(trouble) = settings::trouble(&*system) {
+        eprintln!("{trouble}");
+    }
     let panel = Panel::new(system.clone());
     let guard = Guard::new(system.clone(), Arc::new(panel.clone()));
-    let guard = Arc::new(match mode {
-        Mode::Try(_) | Mode::TryBrain => guard.for_trial(),
-        _ => guard,
+    let guard = Arc::new(if mode.trial() {
+        guard.for_trial()
+    } else {
+        guard
     });
     // The demo is for looking at, so it may be in screenshots.
     let stage = system.stage(mode != Mode::Demo)?;
@@ -71,25 +162,42 @@ pub fn run(mode: Mode) -> Result<(), String> {
 
     // Requests go to the brain, and other assistants come in by the door.
     let (ask, requests) = channel();
+    let mut ask = Some(ask);
     let mut requests = Some(requests);
     // Dropped before the rest, so the microphone closes first.
     let mut voice = None;
-    if matches!(mode, Mode::Start | Mode::TryBrain | Mode::TryVoice) {
-        match crate::voice::start(&system, &guard, &panel, ask.clone()) {
+    if mode.voice()
+        && let Some(sender) = &ask
+    {
+        match crate::voice::start(&system, &guard, &panel, sender.clone()) {
             Ok(running) => voice = Some(running),
             Err(why) => eprintln!("{why} Mikuda runs without it."),
         }
     }
     let service = Service::new(guard.clone(), Arc::new(panel.clone()));
+    let story: Arc<Story> = panel.story().clone();
     let mut brain = None;
     let mut _door = None;
-    if matches!(mode, Mode::Start | Mode::TryBrain | Mode::Tools) {
+    let mut ringer = None;
+    if mode.works() {
         _door = Some(door::open(&service, system.data_folder())?);
         ui.answers = true;
+        let timers = Arc::new(Timers::new(system.clone()));
+        let instant = Arc::new(Instant::new(guard.clone(), system.clone(), timers.clone()));
+        {
+            let (system, guard, panel, over) =
+                (system.clone(), guard.clone(), panel.clone(), over.clone());
+            ringer = Some(thread::spawn(move || {
+                ring(&system, &guard, &panel, &timers, &over);
+            }));
+        }
         let worker = Worker {
             guard: guard.clone(),
             service: service.clone(),
             system: system.clone(),
+            instant: Some(instant),
+            brains: mode != Mode::TryInstant,
+            story: story.clone(),
         };
         let requests = requests.take();
         brain = Some(thread::spawn(move || {
@@ -98,16 +206,22 @@ pub fn run(mode: Mode) -> Result<(), String> {
             }
         }));
     }
-    if mode == Mode::TryVoice {
-        ui.answers = true;
-        let (guard, panel) = (guard.clone(), panel.clone());
-        println!("I repeat what I hear. Nothing is sent anywhere.");
-        let requests = requests.take();
-        brain = Some(thread::spawn(move || {
-            if let Some(requests) = requests {
-                trial::repeat(&guard, &panel, &requests);
-            }
-        }));
+    match &mode {
+        Mode::TryVoice => {
+            ui.answers = true;
+            let (guard, panel) = (guard.clone(), panel.clone());
+            println!("I repeat what I hear. Nothing is sent anywhere.");
+            let requests = requests.take();
+            brain = Some(thread::spawn(move || {
+                if let Some(requests) = requests {
+                    trial::repeat(&guard, &panel, &requests);
+                }
+            }));
+        }
+        Mode::TryInstant => {
+            println!("Only instant commands work. No brain is asked.");
+        }
+        _ => {}
     }
     let gone = Arc::new(AtomicBool::new(false));
     if mode == Mode::Tools {
@@ -118,6 +232,28 @@ pub fn run(mode: Mode) -> Result<(), String> {
             gone.store(true, Ordering::Relaxed);
         });
     }
+    let mut window = None;
+    if mode.window()
+        && let Some(sender) = &ask
+    {
+        let parts = Parts {
+            system: system.clone(),
+            guard: guard.clone(),
+            panel: panel.clone(),
+            ask: Mutex::new(Some(sender.clone())),
+            controls: voice.as_ref().map(|voice| voice.controls().clone()),
+            brains: true,
+        };
+        match window::Window::open(parts) {
+            Ok((ours, first)) => {
+                if let Err(why) = system.app_window(&first) {
+                    eprintln!("{why} Mikuda runs without its window.");
+                }
+                window = Some(ours);
+            }
+            Err(why) => eprintln!("{why} Mikuda runs without its window."),
+        }
+    }
 
     let start = system.now();
     let mut work = None;
@@ -126,31 +262,53 @@ pub fn run(mode: Mode) -> Result<(), String> {
             Mode::Demo => demo::frame(&mut ui, system.now().saturating_sub(start)),
             _ => ui.frame(),
         };
-        if !open || gone.load(Ordering::Relaxed) {
+        if !open || gone.load(Ordering::Relaxed) || close_asked() {
             break;
         }
-        if let Some(request) = ui.take_request() {
+        if window.as_ref().is_some_and(|window| window.gone()) {
+            println!("The app window was closed, so Mikuda closes too.");
+            break;
+        }
+        if let Some(request) = ui.take_request()
+            && let Some(sender) = &ask
+        {
             if let Some(voice) = &voice {
                 voice.warm();
             }
-            let _ = ask.send(request);
+            let _ = sender.send(request);
         }
+        let begun = system.now().saturating_sub(start) >= Duration::from_secs(1);
         // A moment for the character to appear first.
         if let Mode::Try(what) = &mode
             && work.is_none()
-            && system.now().saturating_sub(start) >= Duration::from_secs(1)
+            && begun
         {
             let (guard, panel, what) = (guard.clone(), panel.clone(), what.clone());
             println!("Hands off. Touch the mouse or keyboard to pause me. Esc twice stops.");
             work = Some(thread::spawn(move || trial::work(&guard, &panel, &what)));
         }
+        if let Mode::Do(text) = &mode {
+            if begun && let Some(sender) = ask.take() {
+                let _ = sender.send(text.clone());
+                // With nothing else to ask, the worker ends after this one.
+            }
+            if brain.as_ref().is_some_and(|brain| brain.is_finished()) {
+                // A moment for the answer to be seen.
+                system.sleep(Duration::from_millis(1500));
+                break;
+            }
+        }
         // Faster while our cursor moves.
         system.sleep(Duration::from_millis(if ui.busy { 8 } else { 16 }));
+    }
+    if let Some(window) = &window {
+        window.close();
     }
     // Nothing may go on without the window.
     guard.stop();
     drop(voice);
     drop(ask);
+    drop(window);
     over.store(true, Ordering::Relaxed);
     let _ = pump.join();
     if let Some(brain) = brain {
@@ -159,6 +317,18 @@ pub fn run(mode: Mode) -> Result<(), String> {
     }
     if let Some(work) = work {
         let _ = work.join();
+    }
+    if let Some(ringer) = ringer {
+        let _ = ringer.join();
+    }
+    if matches!(mode, Mode::Do(_)) {
+        for line in story.since(0) {
+            match line.who {
+                Who::You => println!("You: {}", line.text),
+                Who::Mikuda => println!("Mikuda: {}", line.text),
+                Who::Note => println!("({})", line.text),
+            }
+        }
     }
     Ok(())
 }

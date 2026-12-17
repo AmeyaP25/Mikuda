@@ -4,9 +4,8 @@
 //! This only says what was asked for. Doing it goes through the same checks,
 //! confirmation and takeover rules as anything a model asks for. A phrase that
 //! is not clearly one of these goes to the model.
-use std::sync::{Arc, OnceLock};
-
-use crate::{actions, file_requests as files, open_windows::OpenWindow};
+use super::files;
+use crate::system::{Launch, OpenWindow, WindowAction};
 
 const SCROLL_STEPS: i32 = 5;
 
@@ -78,47 +77,16 @@ const KEYS: &[&str] = &[
     "backspace",
 ];
 
-/// Installed apps as (lowercase name, launcher id), filled in the background.
-pub type Apps = Arc<OnceLock<Vec<(String, String)>>>;
-
-pub fn load_apps(apps: Apps) {
-    if !cfg!(windows) {
-        return;
-    }
-    tokio::spawn(async move {
-        let script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
-                      Get-StartApps | ForEach-Object { $_.Name + \"`t\" + $_.AppID }";
-        let output = tokio::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", script])
-            .stdin(std::process::Stdio::null())
-            .output()
-            .await;
-        if let Ok(output) = output {
-            let _ = apps.set(app_list(&String::from_utf8_lossy(&output.stdout)));
-        }
-    });
-}
-
-fn app_list(lines: &str) -> Vec<(String, String)> {
-    lines
-        .lines()
-        .filter_map(|line| line.trim().split_once('\t'))
-        // The launcher takes names only, so ids that are file paths are left
-        // for the model.
-        .filter(|(_, id)| !id.contains(['/', '\\']))
-        .map(|(name, id)| (name.to_lowercase(), id.to_owned()))
-        .collect()
-}
-
 #[derive(Debug, PartialEq)]
 pub enum Command {
     /// Positive scrolls up.
     Scroll(i32),
-    Keys(Vec<String>),
+    /// One combination, such as `ctrl+shift+t`.
+    Keys(String),
     Type(String),
     /// Something to do to a window that is already open.
     Window {
-        action: &'static str,
+        action: WindowAction,
         id: String,
         label: String,
         /// It was in front already, so the answer says so.
@@ -132,48 +100,45 @@ pub enum Command {
         ids: Vec<String>,
         label: String,
     },
-    /// A planned action, ready to run.
-    Planned {
-        token: String,
-        /// Wait for a click on Confirm first.
-        asks: bool,
-        done: String,
-    },
     Open {
-        action: &'static str,
-        target: String,
+        launch: Launch,
         label: String,
     },
 }
 
 impl Command {
-    /// Whether this acts on whichever window has focus.
+    /// Whether this acts on whichever window has the keyboard.
     pub fn needs_window(&self) -> bool {
-        !matches!(
-            self,
-            Self::Open { .. }
-                | Self::Window { .. }
-                | Self::Say(_)
-                | Self::File(_)
-                | Self::Quit { .. }
-                | Self::Planned { .. }
-        ) && !matches!(self, Self::Keys(keys) if keys == &["alt", "tab"] || keys == &["win", "d"])
+        match self {
+            Self::Scroll(_) | Self::Type(_) => true,
+            Self::Keys(keys) => keys != "alt+tab" && keys != "win+d",
+            _ => false,
+        }
+    }
+
+    /// Whether this uses the screen, the mouse or the keyboard.
+    pub fn acts(&self) -> bool {
+        !matches!(self, Self::Say(_))
     }
 }
 
-fn keys(chord: &str) -> Vec<String> {
-    let primary = if cfg!(target_os = "macos") {
-        "meta"
-    } else {
-        "ctrl"
-    };
-    chord
-        .split('+')
-        .map(|key| if key == "mod" { primary } else { key }.to_owned())
-        .collect()
+/// What is around when a request is read.
+pub struct Around<'a> {
+    /// Apps in the Start menu, by their name in small letters.
+    pub apps: &'a [(String, Launch)],
+    pub windows: &'a [OpenWindow],
+    /// Ctrl, or Command on a Mac.
+    pub main_key: &'a str,
+    pub can_undo: bool,
+    /// No window in front means the Desktop is, where files can be selected.
+    pub desktop: bool,
 }
 
-fn pressed(chord: &str) -> Option<Vec<String>> {
+fn keys(chord: &str, main: &str) -> String {
+    chord.replace("mod", main)
+}
+
+fn pressed(chord: &str) -> Option<String> {
     let parts: Vec<String> = chord.split('+').map(|k| k.trim().to_owned()).collect();
     let known = |key: &String| {
         KEYS.contains(&key.as_str())
@@ -183,7 +148,7 @@ fn pressed(chord: &str) -> Option<Vec<String>> {
                 .and_then(|n| n.parse::<u8>().ok())
                 .is_some_and(|n| (1..=12).contains(&n))
     };
-    parts.iter().all(known).then_some(parts)
+    parts.iter().all(known).then(|| parts.join("+"))
 }
 
 /// The text to type, unless it reads like a longer request.
@@ -273,7 +238,7 @@ fn distance(a: &str, b: &str) -> usize {
 }
 
 /// The one app or open program that sounds like a misheard `name`.
-fn closest(name: &str, apps: &[(String, String)], open: &[OpenWindow]) -> Option<String> {
+fn closest(name: &str, apps: &[(String, Launch)], open: &[OpenWindow]) -> Option<String> {
     if name.len() < 4 || name.contains('.') {
         return None;
     }
@@ -309,7 +274,7 @@ fn title_case(name: &str) -> String {
 }
 
 /// Switch to it if it is open, and start it if it is not.
-fn open(name: &str, apps: &[(String, String)], windows: &[OpenWindow]) -> Option<Command> {
+fn open(name: &str, apps: &[(String, Launch)], windows: &[OpenWindow]) -> Option<Command> {
     let site = SITES
         .iter()
         .find(|(site, _)| *site == name)
@@ -327,21 +292,18 @@ fn open(name: &str, apps: &[(String, String)], windows: &[OpenWindow]) -> Option
     if let Some(found) = window(&name, windows) {
         // Shown even when in front: the Mikuda window may be covering it.
         return Some(Command::Window {
-            action: "show_window",
+            action: WindowAction::Show,
             id: found.id.clone(),
             label,
             already: found.front && !found.minimized,
         });
     }
-    let command = |action, target| Command::Open {
-        action,
-        target,
-        label: label.clone(),
-    };
-    if let Some((_, id)) = apps.iter().find(|(app, _)| app == alias(&name)) {
-        return Some(command("launch_app", id.clone()));
-    }
-    site.map(|url| command("open_url", url))
+    let launch = apps
+        .iter()
+        .find(|(app, _)| app == alias(&name))
+        .map(|(_, launch)| launch.clone())
+        .or_else(|| site.map(Launch::Website))?;
+    Some(Command::Open { launch, label })
 }
 
 /// Whisper sometimes spells a name out, as in "F-I-G-M-A".
@@ -416,21 +378,31 @@ fn bare_name(name: &str) -> &str {
         .fold(name, |name, word| name.strip_suffix(word).unwrap_or(name))
 }
 
+/// As a web form sends it: letters stay, a space is "+", the rest is "%" and
+/// two digits.
+fn encode(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b' ' => "+".to_owned(),
+            b if b.is_ascii_alphanumeric() || b"*-._".contains(&b) => char::from(b).to_string(),
+            b => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
 fn search_url(site: &str, query: &str) -> Option<Command> {
     let (base, key) = match site {
         "youtube" => ("https://www.youtube.com/results", "search_query"),
         _ => ("https://www.google.com/search", "q"),
     };
-    let url = url::Url::parse_with_params(base, [(key, query)]).ok()?;
     Some(Command::Open {
-        action: "open_url",
-        target: url.into(),
+        launch: Launch::Website(format!("{base}?{key}={}", encode(query))),
         label: format!("a search for {query}"),
     })
 }
 
 /// A web search, unless it is about something already on the screen.
-fn search(words: &str, apps: &[(String, String)], windows: &[OpenWindow]) -> Option<Command> {
+fn search(words: &str, apps: &[(String, Launch)], windows: &[OpenWindow]) -> Option<Command> {
     let mut site = "google";
     let mut rest = words;
     // "open chrome and search cats"
@@ -490,13 +462,13 @@ fn search(words: &str, apps: &[(String, String)], windows: &[OpenWindow]) -> Opt
 fn arrange(words: &str, windows: &[OpenWindow]) -> Option<Command> {
     let (verb, name) = words.split_once(' ')?;
     let action = match verb {
-        "minimize" | "minimise" => "minimize_window",
-        "maximize" | "maximise" => "maximize_window",
-        "close" => "close_window",
+        "minimize" | "minimise" => WindowAction::Minimize,
+        "maximize" | "maximise" => WindowAction::Maximize,
+        "close" => WindowAction::Close,
         _ => return None,
     };
-    if action == "minimize_window" && ["all", "everything", "all windows"].contains(&name) {
-        return Some(Command::Keys(keys("win+d")));
+    if action == WindowAction::Minimize && ["all", "everything", "all windows"].contains(&name) {
+        return Some(Command::Keys("win+d".into()));
     }
     let front = ["it", "this", "that", "this window", "the window", "window"];
     // Only an exact name, so a misheard one cannot close the wrong thing.
@@ -545,7 +517,8 @@ pub fn words(text: &str) -> String {
     bare_request(spoken.trim_end()).to_owned()
 }
 
-pub fn parse(text: &str, apps: &[(String, String)], windows: &[OpenWindow]) -> Option<Command> {
+pub fn parse(text: &str, around: &Around) -> Option<Command> {
+    let (apps, windows) = (around.apps, around.windows);
     let text = text.trim();
     if text.contains(['\n', '\r']) {
         return None;
@@ -559,7 +532,7 @@ pub fn parse(text: &str, apps: &[(String, String)], windows: &[OpenWindow]) -> O
     // Whisper adds commas and full stops where the speaker paused.
     let words = &words(text);
     let words = words.as_str();
-    if let Some(ask) = files::parse(words, text, windows, actions::can_undo()) {
+    if let Some(ask) = files::parse(words, text, windows, around.can_undo, around.desktop) {
         return Some(Command::File(ask));
     }
     if let Some(name) = words.strip_prefix("quit ").map(bare_name) {
@@ -579,7 +552,7 @@ pub fn parse(text: &str, apps: &[(String, String)], windows: &[OpenWindow]) -> O
         _ => {}
     }
     if let Some((_, chord)) = SHORTCUTS.iter().find(|(phrase, _)| *phrase == words) {
-        return Some(Command::Keys(keys(chord)));
+        return Some(Command::Keys(keys(chord, around.main_key)));
     }
     if let Some(chord) = words.strip_prefix("press ") {
         return pressed(chord).map(Command::Keys);
@@ -604,6 +577,8 @@ pub fn parse(text: &str, apps: &[(String, String)], windows: &[OpenWindow]) -> O
         "start ",
         "go to ",
         "switch to ",
+        // How Whisper has been heard to write it.
+        "switched to ",
         "bring up ",
         "show me ",
         "show ",
@@ -617,23 +592,22 @@ pub fn done(command: &Command) -> String {
     match command {
         Command::Scroll(delta) if *delta < 0 => "Scrolled down.".into(),
         Command::Scroll(_) => "Scrolled up.".into(),
-        Command::Keys(chord) => format!("Pressed {}.", chord.join("+")),
+        Command::Keys(chord) => format!("Pressed {chord}."),
         Command::Type(_) => "Typed it.".into(),
         Command::Open { label, .. } => format!("Opened {label}."),
         Command::Say(answer) => answer.clone(),
         Command::File(_) => String::new(),
         Command::Quit { label, .. } => format!("Closed {label}."),
-        Command::Planned { done, .. } => done.clone(),
         Command::Window {
             label,
             already: true,
             ..
         } => format!("{label} is already open."),
-        Command::Window { action, label, .. } => match *action {
-            "minimize_window" => format!("Minimized {label}."),
-            "maximize_window" => format!("Maximized {label}."),
-            "close_window" => format!("Closed {label}."),
-            _ => format!("Switched to {label}."),
+        Command::Window { action, label, .. } => match action {
+            WindowAction::Minimize => format!("Minimized {label}."),
+            WindowAction::Maximize => format!("Maximized {label}."),
+            WindowAction::Close => format!("Closed {label}."),
+            WindowAction::Show => format!("Switched to {label}."),
         },
     }
 }
@@ -642,25 +616,47 @@ pub fn done(command: &Command) -> String {
 mod tests {
     use super::*;
 
-    fn apps() -> Vec<(String, String)> {
-        app_list(
-            "Google Chrome\tChrome\r\nNotepad\tMicrosoft.WindowsNotepad_x!App\r\n\
-             Old Tool\tC:\\tools\\old.exe\r\n",
-        )
+    fn apps() -> Vec<(String, Launch)> {
+        vec![
+            ("google chrome".into(), Launch::Entry("Chrome".into())),
+            (
+                "notepad".into(),
+                Launch::Entry("Microsoft.WindowsNotepad_x!App".into()),
+            ),
+            ("calculator".into(), Launch::App("Calculator".into())),
+        ]
+    }
+
+    fn read(text: &str, windows: &[OpenWindow]) -> Option<Command> {
+        let apps = apps();
+        let around = Around {
+            apps: &apps,
+            windows,
+            main_key: "ctrl",
+            can_undo: false,
+            desktop: false,
+        };
+        parse(text, &around)
+    }
+
+    fn opened(command: Option<Command>) -> String {
+        match command {
+            Some(Command::Open { launch, .. }) => launch.target().into(),
+            other => format!("{other:?}"),
+        }
     }
 
     #[test]
     fn clear_commands_are_instant_and_the_rest_go_to_the_model() {
-        let parse = |text| parse(text, &apps(), &[]);
+        let parse = |text| read(text, &[]);
         assert_eq!(parse("Scroll down."), Some(Command::Scroll(-SCROLL_STEPS)));
-        assert_eq!(parse("please new tab"), Some(Command::Keys(keys("mod+t"))));
+        assert_eq!(
+            parse("please new tab"),
+            Some(Command::Keys("ctrl+t".into()))
+        );
         assert_eq!(
             parse("press ctrl+shift+f5"),
-            Some(Command::Keys(vec![
-                "ctrl".into(),
-                "shift".into(),
-                "f5".into()
-            ]))
+            Some(Command::Keys("ctrl+shift+f5".into()))
         );
         assert_eq!(
             parse("type Hello from Mikuda!"),
@@ -673,13 +669,11 @@ mod tests {
         for (text, target) in [
             ("open chrome", "Chrome"),
             ("Open Notepad", "Microsoft.WindowsNotepad_x!App"),
+            ("open calc", "Calculator"),
             ("open youtube", "https://youtube.com"),
             ("go to wikipedia.org", "https://wikipedia.org"),
         ] {
-            assert!(
-                matches!(parse(text), Some(Command::Open { target: found, .. }) if found == target),
-                "{text}"
-            );
+            assert_eq!(opened(parse(text)), target, "{text}");
         }
         for unclear in [
             "open notepad and type hi",
@@ -695,6 +689,8 @@ mod tests {
         ] {
             assert_eq!(parse(unclear), None, "{unclear}");
         }
+        assert!(parse("press delete").is_some_and(|c| c.needs_window()));
+        assert!(!parse("press win+d").unwrap().needs_window());
     }
 
     fn taskbar() -> Vec<OpenWindow> {
@@ -708,7 +704,7 @@ mod tests {
         vec![
             window(
                 "1",
-                "Figma tips - YouTube - Google Chrome",
+                "Figma tips - YouTube - Google \u{200b}Chrome",
                 "chrome",
                 false,
                 true,
@@ -721,7 +717,7 @@ mod tests {
     #[test]
     fn open_windows_are_switched_to_rather_than_started_again() {
         let windows = taskbar();
-        let parse = |text| parse(text, &apps(), &windows);
+        let parse = |text| read(text, &windows);
         let act = |action, id: &str, label: &str| {
             Some(Command::Window {
                 action,
@@ -736,22 +732,31 @@ mod tests {
             "Okay, let's open FEMA.",
             "open the female",
             "switch to figma please",
+            "Switched to Figma.",
             "Open F-I-G-M-A.",
         ] {
-            assert_eq!(parse(text), act("show_window", "2", "Figma"), "{text}");
+            assert_eq!(parse(text), act(WindowAction::Show, "2", "Figma"), "{text}");
         }
         let chrome = parse("open chrome").unwrap();
         assert_eq!(done(&chrome), "Google Chrome is already open.");
-        assert_eq!(parse("open notpad"), act("show_window", "3", "Notepad"));
+        assert_eq!(
+            parse("open notpad"),
+            act(WindowAction::Show, "3", "Notepad")
+        );
         assert_eq!(
             parse("minimize it"),
-            act("minimize_window", "1", "the window")
+            act(WindowAction::Minimize, "1", "the window")
         );
-        assert_eq!(parse("close notepad"), act("close_window", "3", "Notepad"));
+        assert_eq!(
+            parse("close notepad"),
+            act(WindowAction::Close, "3", "Notepad")
+        );
+        // A misheard name never closes anything.
         assert_eq!(parse("close notpad"), None);
+        assert_eq!(parse("quit notpad"), None);
         assert_eq!(
             parse("minimise everything"),
-            Some(Command::Keys(keys("win+d")))
+            Some(Command::Keys("win+d".into()))
         );
         assert_eq!(
             parse("what is open?"),
@@ -763,22 +768,19 @@ mod tests {
     fn quitting_closes_every_window_of_the_app() {
         let windows = taskbar();
         assert_eq!(
-            parse("quit notepad", &apps(), &windows),
+            read("quit notepad", &windows),
             Some(Command::Quit {
                 ids: vec!["3".into()],
                 label: "Notepad".into()
             })
         );
-        assert_eq!(parse("quit blender", &apps(), &windows), None);
+        assert_eq!(read("quit blender", &windows), None);
     }
 
     #[test]
     fn searches_go_straight_to_the_results() {
         let windows = taskbar();
-        let found = |text| match parse(text, &apps(), &windows) {
-            Some(Command::Open { target, .. }) => target,
-            other => format!("{other:?}"),
-        };
+        let found = |text| opened(read(text, &windows));
         for text in [
             "search logo design",
             "Open Chrome and search for logo design.",
@@ -794,12 +796,16 @@ mod tests {
             found("search cats & dogs on youtube"),
             "https://www.youtube.com/results?search_query=cats+%26+dogs"
         );
+        assert_eq!(
+            found("search bangla বাংলা"),
+            "https://www.google.com/search?q=bangla+%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE"
+        );
         for unclear in [
             "search this page",
             "search for layers in figma",
             "search my files",
         ] {
-            assert_eq!(parse(unclear, &apps(), &windows), None, "{unclear}");
+            assert_eq!(read(unclear, &windows), None, "{unclear}");
         }
     }
 }

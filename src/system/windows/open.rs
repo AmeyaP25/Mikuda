@@ -66,6 +66,8 @@ pub fn open(launch: &Launch) -> Result<(), String> {
             .ok_or("I found no app with that name.")?
             .to_string_lossy()
             .into_owned(),
+        // Checked: no path, no option, no quotes.
+        Launch::Entry(id) => format!("shell:AppsFolder\\{id}"),
     };
     let (verb, file) = (wide("open"), wide(&target));
     // SAFETY: both strings end in zero and live through the call.

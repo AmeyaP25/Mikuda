@@ -112,6 +112,25 @@ struct Speaking {
     early: Option<(u64, Option<Result<String, String>>)>,
 }
 
+/// What the app window can change while Mikuda runs.
+pub struct Controls {
+    pub wake: AtomicBool,
+    pub speak: AtomicBool,
+    /// Down and up, as the talk key does.
+    talk: Mutex<Option<Sender<bool>>>,
+    /// Whether answers can be spoken here at all.
+    pub can_speak: bool,
+}
+
+impl Controls {
+    /// The microphone button of the app window: like holding the talk key.
+    pub fn talk(&self, down: bool) {
+        if let Some(talk) = &*self.talk.lock().unwrap_or_else(|e| e.into_inner()) {
+            let _ = talk.send(down);
+        }
+    }
+}
+
 /// Ids of sound that does not need to become text any more.
 type Unwanted = Arc<Mutex<Vec<u64>>>;
 
@@ -121,6 +140,7 @@ struct Voice {
     panel: Panel,
     mouth: Option<Arc<Mouth>>,
     wake: bool,
+    switches: Arc<Controls>,
     keys: Receiver<bool>,
     ask: Sender<String>,
     jobs: Sender<Job>,
@@ -154,6 +174,7 @@ struct Voice {
 impl Voice {
     fn tick(&mut self) {
         let now = self.system.now();
+        self.switch();
         let audible = self.mouth.as_ref().is_some_and(|mouth| mouth.audible());
         self.watch_state();
         while let Ok(down) = self.keys.try_recv() {
@@ -180,6 +201,23 @@ impl Voice {
         }
     }
 
+    /// Follow the switches of the app window.
+    fn switch(&mut self) {
+        let wake = self.switches.wake.load(Ordering::Relaxed);
+        if wake != self.wake {
+            self.wake = wake;
+            if wake {
+                let _ = self.jobs.send(Job::Warm);
+            } else {
+                // The microphone closes at once.
+                self.forget();
+            }
+        }
+        if let Some(mouth) = &self.mouth {
+            mouth.mute(!self.switches.speak.load(Ordering::Relaxed));
+        }
+    }
+
     fn busy(&self) -> bool {
         matches!(self.guard.state(), State::Running | State::Asking)
     }
@@ -200,8 +238,10 @@ impl Voice {
         if matches!(state, State::Stopped | State::Paused) {
             self.ears.armed_until = None;
             // The last words may arrive a moment after the stop.
+            // A timer that rings now is said all the same.
             if let Some(mouth) = &self.mouth
                 && mouth.busy()
+                && !self.panel.ringing()
             {
                 mouth.cut();
             }
@@ -527,6 +567,7 @@ pub struct Running {
     over: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
     mouth: Option<Arc<Mouth>>,
+    controls: Arc<Controls>,
 }
 
 impl Running {
@@ -535,6 +576,10 @@ impl Running {
         if let Some(mouth) = &self.mouth {
             mouth.warm();
         }
+    }
+
+    pub fn controls(&self) -> &Arc<Controls> {
+        &self.controls
     }
 }
 
@@ -566,11 +611,13 @@ pub fn start(
         .ok_or("Voice is not built on this system yet.")?;
 
     let mut mouth = None;
-    if settings.speak
-        && let Some(speaker) = system.speaker()
+    // Made even when speaking is off, so it can be turned on. It loads the
+    // voice only when it first speaks.
+    if let Some(speaker) = system.speaker()
         && let Ok(us) = std::env::current_exe()
     {
         let ours = Mouth::new(system.clone(), speaker);
+        ours.mute(!settings.speak);
         mouth::start(&ours, Kokoro::new(system.clone(), us, voice, settings.boy));
         panel.speak_with(ours.clone());
         mouth = Some(ours);
@@ -578,7 +625,7 @@ pub fn start(
 
     let (press, keys) = channel();
     let key = TalkKey::read(&settings.key).ok_or("The talk key is not a key I know.")?;
-    if let Err(why) = system.talk_key(key, press) {
+    if let Err(why) = system.talk_key(key, press.clone()) {
         eprintln!("{why} Choose another one: mikuda voice key ctrl+alt+m");
         panel.tell(wording::NO_KEY);
     }
@@ -603,6 +650,13 @@ pub fn start(
         settings.wake,
         (keys, ask, jobs, texts, unwanted),
     );
+    let controls = Arc::new(Controls {
+        wake: AtomicBool::new(settings.wake),
+        speak: AtomicBool::new(settings.speak),
+        talk: Mutex::new(Some(press)),
+        can_speak: mouth.is_some(),
+    });
+    ours.switches = controls.clone();
     let (end, clock) = (over.clone(), system.clone());
     let thread = thread::spawn(move || {
         while !end.load(Ordering::Relaxed) {
@@ -614,6 +668,7 @@ pub fn start(
         over,
         thread: Some(thread),
         mouth,
+        controls,
     })
 }
 
@@ -643,6 +698,12 @@ impl Voice {
             panel,
             mouth,
             wake,
+            switches: Arc::new(Controls {
+                wake: AtomicBool::new(wake),
+                speak: AtomicBool::new(true),
+                talk: Mutex::new(None),
+                can_speak: false,
+            }),
             keys,
             ask,
             jobs,

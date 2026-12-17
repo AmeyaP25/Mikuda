@@ -1,0 +1,292 @@
+//! Commands that need no model: what they mean, and doing them through the
+//! same safety rules as everything else. See
+//! `docs/describe/instant-and-direct.md`.
+
+pub mod actions;
+pub mod files;
+pub mod timers;
+pub mod words;
+
+use std::{
+    sync::{
+        Arc, Mutex, MutexGuard, OnceLock,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{RecvTimeoutError, channel},
+    },
+    thread,
+    time::Duration,
+};
+
+use crate::{
+    act::{self, Action, Request},
+    guard::{Guard, Ticket, Trouble},
+    system::{Launch, System, WindowAction},
+};
+use actions::Kept;
+use files::Ask;
+use timers::Timers;
+use words::{Around, Command};
+
+/// Asked of the user when a clear command may not be done here.
+pub const NOT_ALLOWED: &str = "I understood, but I am not allowed to use this computer yet.";
+/// How long stopped file work may take to finish its current file.
+const FINISHING: Duration = Duration::from_secs(10);
+/// How long a window gets to close before the answer says it may be waiting.
+const CLOSING: Duration = Duration::from_secs(1);
+
+pub enum Order {
+    Timer(timers::Ask),
+    Command(Command),
+}
+
+impl Order {
+    /// Whether this uses the screen, the files, the mouse or the keyboard.
+    pub fn acts(&self) -> bool {
+        matches!(self, Self::Command(command) if command.acts())
+    }
+}
+
+fn refused<T>(why: &str) -> Result<T, Trouble> {
+    Err(Trouble::Refused(why.into()))
+}
+
+pub struct Instant {
+    guard: Arc<Guard>,
+    system: Arc<dyn System>,
+    apps: Arc<OnceLock<Vec<(String, Launch)>>>,
+    kept: Arc<Mutex<Kept>>,
+    timers: Arc<Timers>,
+    /// A file action is still finishing.
+    busy: Arc<AtomicBool>,
+}
+
+impl Instant {
+    /// The list of apps is read beside, as it takes a moment.
+    pub fn new(guard: Arc<Guard>, system: Arc<dyn System>, timers: Arc<Timers>) -> Self {
+        let apps = Arc::new(OnceLock::new());
+        {
+            let (apps, system) = (apps.clone(), system.clone());
+            thread::spawn(move || {
+                let _ = apps.set(system.apps());
+            });
+        }
+        Self {
+            guard,
+            system,
+            apps,
+            kept: Arc::default(),
+            timers,
+            busy: Arc::default(),
+        }
+    }
+
+    fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.kept.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// What the request means, if it is a whole, clear command.
+    pub fn understand(&self, request: &str) -> Option<Order> {
+        if let Some(ask) = timers::parse(&words::words(request)) {
+            return Some(Order::Timer(ask));
+        }
+        let windows = self.system.windows();
+        let around = Around {
+            apps: self.apps.get().map_or(&[], Vec::as_slice),
+            windows: &windows,
+            main_key: self.system.main_key(),
+            can_undo: self.kept().can_undo(self.system.now()),
+            desktop: self.system.files().is_some(),
+        };
+        words::parse(request, &around).map(Order::Command)
+    }
+
+    /// Do it. The answer is what to tell the user.
+    pub fn run(&self, ticket: Ticket, order: Order) -> Result<String, Trouble> {
+        match order {
+            Order::Timer(ask) => Ok(self.timers.handle(ask)),
+            Order::Command(Command::Say(answer)) => Ok(answer),
+            Order::Command(Command::File(ask)) => self.files(ticket, ask),
+            Order::Command(command) => self.act(ticket, command),
+        }
+    }
+
+    /// One action, on the newest picture, with every check.
+    fn one(&self, ticket: Ticket, action: Action, reason: &str) -> Result<(), Trouble> {
+        let seen = act::look(&self.guard, ticket)?;
+        let request = Request {
+            action,
+            shot: seen.shot.id,
+            reason: reason.into(),
+        };
+        act::run(&self.guard, ticket, &request).map(drop)
+    }
+
+    fn act(&self, ticket: Ticket, command: Command) -> Result<String, Trouble> {
+        let guard = &self.guard;
+        let done = words::done(&command);
+        guard.hands_off(ticket)?;
+        if command.needs_window() {
+            act::leave_own(guard, ticket)?;
+        }
+        match command {
+            Command::Scroll(steps) => {
+                let shot = act::look(guard, ticket)?.shot;
+                let area = shot.front.as_ref().map_or(shot.monitor.area, |f| f.area);
+                let (x, y) = area.middle();
+                let (x, y) = shot.monitor.part(x, y);
+                let at = (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+                let request = Request {
+                    action: Action::Scroll { at, steps },
+                    shot: shot.id,
+                    reason: String::new(),
+                };
+                act::run(guard, ticket, &request)?;
+            }
+            Command::Keys(keys) => self.one(ticket, Action::Keys(keys), "")?,
+            Command::Type(text) => self.one(ticket, Action::Type(text), "")?,
+            Command::Open { launch, label } => self.one(ticket, Action::Open(launch), &label)?,
+            Command::Window { action, id, .. } => {
+                self.one(
+                    ticket,
+                    Action::Window {
+                        action,
+                        id: id.clone(),
+                    },
+                    "",
+                )?;
+                if action == WindowAction::Close {
+                    return Ok(self.closed(ticket, &[id], done));
+                }
+            }
+            Command::Quit { ids, .. } => {
+                for id in &ids {
+                    let action = Action::Window {
+                        action: WindowAction::Close,
+                        id: id.clone(),
+                    };
+                    self.one(ticket, action, "")?;
+                }
+                return Ok(self.closed(ticket, &ids, done));
+            }
+            Command::Say(_) | Command::File(_) => {}
+        }
+        Ok(done)
+    }
+
+    /// The app may ask about unsaved work first, so look whether it closed.
+    fn closed(&self, ticket: Ticket, ids: &[String], done: String) -> String {
+        let open = || {
+            self.system
+                .windows()
+                .iter()
+                .any(|window| ids.contains(&window.id))
+        };
+        let until = self.system.now() + CLOSING;
+        while open() && self.system.now() < until {
+            if self.guard.wait(ticket, Duration::from_millis(100)).is_err() {
+                break;
+            }
+        }
+        if open() {
+            "I asked it to close. It may be waiting for you, to save first.".into()
+        } else {
+            done
+        }
+    }
+
+    /// Run `work` beside, and keep listening to the guard. When the work ends
+    /// early, `finish` waits for it to stop at a safe place.
+    fn beside<T: Send + 'static>(
+        &self,
+        ticket: Ticket,
+        finish: bool,
+        work: impl FnOnce(&AtomicBool) -> T + Send + 'static,
+    ) -> Result<T, Trouble> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (send, result) = channel();
+        {
+            let stop = stop.clone();
+            thread::spawn(move || {
+                let _ = send.send(work(&stop));
+            });
+        }
+        loop {
+            match result.recv_timeout(Duration::from_millis(10)) {
+                Ok(value) => return Ok(value),
+                Err(RecvTimeoutError::Timeout) if self.guard.is_over(ticket) => {
+                    stop.store(true, Ordering::Relaxed);
+                    if finish {
+                        let _ = result.recv_timeout(FINISHING);
+                    }
+                    return Err(Trouble::Ended);
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return refused("That went wrong."),
+            }
+        }
+    }
+
+    fn files(&self, ticket: Ticket, ask: Ask) -> Result<String, Trouble> {
+        if self.system.files().is_none() {
+            return refused("File actions are not built on this system yet.");
+        }
+        if self.busy.load(Ordering::Relaxed) {
+            return refused("I am still finishing the last file action.");
+        }
+        let plan = if ask == Ask::Undo {
+            match self.kept().undo(self.system.now()) {
+                Some(plan) => plan,
+                None => return refused("There is nothing to undo."),
+            }
+        } else {
+            let system = self.system.clone();
+            let found = self.beside(ticket, false, move |_| {
+                let windows = system.windows();
+                let files = system.files().ok_or("File actions are not built here.")?;
+                files::prepare(&ask, &windows, files)
+            })?;
+            found.map_err(Trouble::Refused)?
+        };
+        let touched = plan.touches();
+        let before = actions::look(&touched);
+        let (question, asks, undoes) = (plan.question(), plan.asks(), plan.undoes);
+        let done = plan.done.clone();
+        let number = self.kept().keep(plan);
+        if asks {
+            act::confirm(&self.guard, ticket, &question)?;
+        }
+        // Exactly what was shown runs, and only on the files as they were.
+        if actions::look(&touched) != before {
+            return refused("The files changed, so I did not do it.");
+        }
+        let Some(plan) = self.kept().take(&number) else {
+            return refused("That action is no longer waiting.");
+        };
+        self.guard.check(ticket)?;
+        self.busy.store(true, Ordering::Relaxed);
+        let (system, kept, busy) = (self.system.clone(), self.kept.clone(), self.busy.clone());
+        let result = self.beside(ticket, true, move |stop| {
+            let mut outcome = match system.files() {
+                Some(files) => actions::perform(plan.op, files, &|| stop.load(Ordering::Relaxed)),
+                None => actions::Outcome {
+                    undo: None,
+                    result: Err("File actions are not built here.".into()),
+                },
+            };
+            kept.lock().unwrap_or_else(|e| e.into_inner()).record(
+                system.now(),
+                undoes,
+                &mut outcome,
+            );
+            busy.store(false, Ordering::Relaxed);
+            outcome.result
+        })?;
+        match result {
+            Ok(note) => Ok(format!("{done}{note}")),
+            Err(why) => Err(Trouble::Refused(why)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

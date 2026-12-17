@@ -6,7 +6,10 @@ use std::{
     io::{BufReader, Read, Write},
     path::PathBuf,
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
-    sync::{Arc, Condvar, Mutex, MutexGuard},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::Duration,
 };
@@ -60,6 +63,8 @@ impl Inner {
 pub struct Mouth {
     system: Arc<dyn System>,
     speaker: Arc<dyn Speaker>,
+    /// Answers are only shown, not said.
+    muted: AtomicBool,
     inner: Mutex<Inner>,
     more: Condvar,
 }
@@ -69,6 +74,7 @@ impl Mouth {
         Arc::new(Self {
             system,
             speaker,
+            muted: AtomicBool::new(false),
             inner: Mutex::default(),
             more: Condvar::new(),
         })
@@ -80,6 +86,9 @@ impl Mouth {
 
     /// The answer as far as it has come. Only what is new in it is said.
     pub fn say(&self, words: &str) {
+        if self.muted.load(Ordering::Relaxed) {
+            return;
+        }
         let mut inner = self.lock();
         if std::mem::take(&mut inner.fresh) {
             inner.own.clear();
@@ -124,8 +133,19 @@ impl Mouth {
         self.speaker.cut();
     }
 
+    /// Say nothing from now on, or speak again.
+    pub fn mute(&self, muted: bool) {
+        self.muted.store(muted, Ordering::Relaxed);
+        if muted {
+            self.cut();
+        }
+    }
+
     /// Load the voice: an answer is on its way.
     pub fn warm(&self) {
+        if self.muted.load(Ordering::Relaxed) {
+            return;
+        }
         self.lock().warm = true;
         self.more.notify_one();
     }

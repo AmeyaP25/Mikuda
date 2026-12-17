@@ -1,10 +1,6 @@
 //! What the user chose about voice, kept in a small file.
 
-use std::fs;
-
-use crate::system::System;
-
-const FILE: &str = "voice.txt";
+use crate::{settings as saved, system::System};
 
 const ALT: u32 = 1;
 const CONTROL: u32 = 2;
@@ -84,31 +80,32 @@ impl Settings {
         true
     }
 
-    fn read(text: &str) -> Self {
+    pub fn saved(system: &dyn System) -> Self {
         let mut settings = Self::default();
-        for line in text.lines() {
-            settings.set(&line.split_whitespace().collect::<Vec<_>>());
+        if let Some(wake) = saved::on(system, "wake_word") {
+            settings.wake = wake;
+        }
+        if let Some(speak) = saved::on(system, "speak") {
+            settings.speak = speak;
+        }
+        settings.boy = saved::get(system, "voice").as_deref() == Some("boy");
+        if let Some(key) = saved::get(system, "talk_key").filter(|key| TalkKey::read(key).is_some())
+        {
+            settings.key = key.to_ascii_lowercase();
         }
         settings
     }
 
-    fn written(&self) -> String {
-        let on = |on| if on { "on" } else { "off" };
-        format!(
-            "wake {}\nspeak {}\n{}\nkey {}\n",
-            on(self.wake),
-            on(self.speak),
-            if self.boy { "boy" } else { "girl" },
-            self.key
+    pub fn save(&self, system: &dyn System) -> Result<(), String> {
+        saved::set(
+            system,
+            &[
+                ("wake_word", Some(self.wake.to_string())),
+                ("speak", Some(self.speak.to_string())),
+                ("voice", Some(if self.boy { "boy" } else { "girl" }.into())),
+                ("talk_key", Some(self.key.clone())),
+            ],
         )
-    }
-
-    pub fn saved(system: &dyn System) -> Self {
-        system
-            .data_folder()
-            .and_then(|folder| fs::read_to_string(folder.join(FILE)).ok())
-            .map(|text| Self::read(&text))
-            .unwrap_or_default()
     }
 
     fn in_words(&self) -> String {
@@ -141,10 +138,7 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
     if !settings.set(words) {
         return Err(format!("Use: {USE}"));
     }
-    const WHY: &str = "I could not remember that choice.";
-    let folder = system.data_folder().ok_or(WHY)?;
-    fs::create_dir_all(&folder).map_err(|_| WHY)?;
-    fs::write(folder.join(FILE), settings.written()).map_err(|_| WHY)?;
+    settings.save(system)?;
     Ok(format!(
         "{}\nIt counts from the next time Mikuda starts.",
         settings.in_words()
@@ -168,7 +162,8 @@ mod tests {
     #[test]
     fn the_microphone_stays_closed_until_the_user_asks() {
         assert!(!Settings::default().wake);
-        assert!(!Settings::read("wake maybe\nnonsense").wake);
+        let desk = crate::pretend::Pretend::new();
+        assert!(!Settings::saved(&desk).wake);
     }
 
     #[test]
@@ -183,7 +178,11 @@ mod tests {
             assert!(settings.set(words), "{words:?}");
         }
         assert!(!settings.set(&["key", "m"]));
-        assert_eq!(Settings::read(&settings.written()), settings);
+        let dir = tempfile::tempdir().unwrap();
+        let desk = crate::pretend::Pretend::new();
+        desk.world().folder = Some(dir.path().to_owned());
+        settings.save(&desk).unwrap();
+        assert_eq!(Settings::saved(&desk), settings);
         assert_eq!(settings.key, "alt+m");
     }
 }

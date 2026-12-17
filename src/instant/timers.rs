@@ -2,11 +2,11 @@
 //! one that came due while it was closed is told at the next start.
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
 };
 
-use tokio::{task::JoinHandle, time::Instant};
+use crate::system::System;
 
 /// A time on the clock, as said.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -200,20 +200,6 @@ fn until(clock: Clock, now: u32) -> (Duration, String) {
     (Duration::from_secs(wait.into()), said)
 }
 
-/// Seconds since midnight here.
-#[cfg(windows)]
-fn local_time() -> Option<u32> {
-    let mut now = windows_sys::Win32::Foundation::SYSTEMTIME::default();
-    // SAFETY: fills the structure passed to it.
-    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now) };
-    Some(u32::from(now.wHour) * 3600 + u32::from(now.wMinute) * 60 + u32::from(now.wSecond))
-}
-
-#[cfg(not(windows))]
-fn local_time() -> Option<u32> {
-    None
-}
-
 /// `words` are lowercase with no polite parts.
 pub fn parse(words: &str) -> Option<Ask> {
     let set = |after, about: &str| {
@@ -293,19 +279,19 @@ pub fn spoken(time: Duration) -> String {
     .join(" ")
 }
 
+/// A ring this much late was missed: the computer slept or Mikuda was closed.
+const LATE: u64 = 60;
+const FILE: &str = "timers.txt";
+
 struct Timer {
-    id: u64,
-    end: Instant,
-    /// The same moment on the calendar, for the saved copy.
+    /// Seconds since 1970, from the calendar, so sleep does not stop it.
     due: u64,
     message: String,
-    task: JoinHandle<()>,
 }
 
 #[derive(Default)]
 struct List {
     timers: Vec<Timer>,
-    next: u64,
     file: Option<PathBuf>,
 }
 
@@ -316,17 +302,17 @@ impl List {
         let lines: String = self
             .timers
             .iter()
-            .map(|t| format!("{}\t{}\n", t.due, t.message))
+            .map(|t| {
+                format!(
+                    "{}\t{}\n",
+                    t.due,
+                    t.message.replace(['\t', '\n', '\r'], " ")
+                )
+            })
             .collect();
         // Not saved only means it is lost if Mikuda closes.
-        let _ = std::fs::write(file, lines);
+        let _ = crate::settings::write_safely(file, &lines);
     }
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 fn saved(file: &Path) -> Vec<(u64, String)> {
@@ -340,50 +326,63 @@ fn saved(file: &Path) -> Vec<(u64, String)> {
         .collect()
 }
 
-#[derive(Default)]
-pub struct Timers(Arc<Mutex<List>>);
+/// Timers ring only while Mikuda runs. Ask [`Timers::due`] often.
+pub struct Timers {
+    system: Arc<dyn System>,
+    list: Mutex<List>,
+}
 
 impl Timers {
-    /// Start the saved ones again. `ring` is told at once about any that came
-    /// due while Mikuda was closed.
-    pub fn restore(&self, file: PathBuf, ring: impl Fn(String) + Clone + Send + 'static) {
-        let found = saved(&file);
-        self.0.lock().unwrap().file = Some(file);
-        for (due, message) in found {
-            match due.checked_sub(now()).filter(|left| *left > 0) {
-                Some(left) => self.start(Duration::from_secs(left), message, ring.clone()),
-                None => ring(format!("While I was closed: {message}")),
-            }
+    /// With the saved ones, if the system has a place for them.
+    pub fn new(system: Arc<dyn System>) -> Self {
+        let file = system.data_folder().map(|folder| folder.join(FILE));
+        let timers = file
+            .as_deref()
+            .map(saved)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(due, message)| Timer { due, message })
+            .collect();
+        Self {
+            system,
+            list: Mutex::new(List { timers, file }),
         }
-        self.0.lock().unwrap().save();
     }
 
-    fn start(&self, after: Duration, message: String, ring: impl FnOnce(String) + Send + 'static) {
-        let mut list = self.0.lock().unwrap();
-        list.next += 1;
-        let (id, shared, text) = (list.next, self.0.clone(), message.clone());
-        let task = tokio::spawn(async move {
-            tokio::time::sleep(after).await;
-            {
-                let mut list = shared.lock().unwrap();
-                list.timers.retain(|t| t.id != id);
-                list.save();
-            }
-            ring(text);
-        });
-        list.timers.push(Timer {
-            id,
-            end: Instant::now() + after,
-            due: now() + after.as_secs(),
-            message,
-            task,
-        });
+    fn lock(&self) -> MutexGuard<'_, List> {
+        self.list.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The messages of the timers that ended, once each.
+    pub fn due(&self) -> Vec<String> {
+        let now = self.system.calendar();
+        let mut list = self.lock();
+        let (rung, kept): (Vec<Timer>, Vec<Timer>) =
+            list.timers.drain(..).partition(|t| t.due <= now);
+        list.timers = kept;
+        if !rung.is_empty() {
+            list.save();
+        }
+        rung.into_iter()
+            .map(|t| {
+                if now - t.due > LATE {
+                    format!("This is late, I was closed or the PC slept. {}", t.message)
+                } else {
+                    t.message
+                }
+            })
+            .collect()
+    }
+
+    fn start(&self, after: Duration, message: String) {
+        let due = self.system.calendar() + after.as_secs();
+        let mut list = self.lock();
+        list.timers.push(Timer { due, message });
         list.save();
     }
 
-    /// Do what was asked and say what happened. `ring` gets the message when a
-    /// timer ends.
-    pub fn handle(&self, ask: Ask, ring: impl FnOnce(String) + Send + 'static) -> String {
+    /// Do what was asked and say what happened.
+    pub fn handle(&self, ask: Ask) -> String {
         match ask {
             Ask::Set { after, about } => {
                 let (message, reply) = if about.is_empty() {
@@ -397,21 +396,21 @@ impl Timers {
                         format!("I will remind you in {}.", spoken(after)),
                     )
                 };
-                self.start(after, message, ring);
+                self.start(after, message);
                 reply
             }
             Ask::At { clock, about } => {
-                let Some(time) = local_time() else {
-                    return "Clock times are Windows only for now.".into();
+                let Some(time) = self.system.local_time() else {
+                    return "Clock times are not built on this system yet.".into();
                 };
                 let (after, said) = until(clock, time);
-                self.start(after, format!("Reminder: {about}."), ring);
+                self.start(after, format!("Reminder: {about}."));
                 format!("I will remind you at {said}.")
             }
             Ask::Cancel => {
-                let mut list = self.0.lock().unwrap();
+                let mut list = self.lock();
                 let count = list.timers.len();
-                list.timers.drain(..).for_each(|t| t.task.abort());
+                list.timers.clear();
                 list.save();
                 match count {
                     0 => "There is no timer.".into(),
@@ -419,13 +418,16 @@ impl Timers {
                     n => format!("Cancelled {n} timers."),
                 }
             }
-            Ask::Left => match self.0.lock().unwrap().timers.iter().map(|t| t.end).min() {
-                Some(end) => format!(
-                    "{} left.",
-                    spoken(Duration::from_secs((end - Instant::now()).as_secs().max(1)))
-                ),
-                None => "There is no timer.".into(),
-            },
+            Ask::Left => {
+                let now = self.system.calendar();
+                match self.lock().timers.iter().map(|t| t.due).min() {
+                    Some(due) => format!(
+                        "{} left.",
+                        spoken(Duration::from_secs(due.saturating_sub(now).max(1)))
+                    ),
+                    None => "There is no timer.".into(),
+                }
+            }
         }
     }
 }
@@ -433,6 +435,7 @@ impl Timers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pretend::Pretend;
 
     #[test]
     fn times_are_understood_however_they_are_said() {
@@ -465,22 +468,46 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_timer_rings_once_and_can_be_cancelled() {
-        let timers = Timers::default();
-        let (ring, mut rung) = tokio::sync::mpsc::unbounded_channel();
+    fn timers() -> (Arc<Pretend>, Timers, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let desk = Arc::new(Pretend::new());
+        desk.world().folder = Some(dir.path().to_owned());
+        let timers = Timers::new(desk.clone());
+        (desk, timers, dir)
+    }
+
+    #[test]
+    fn a_timer_rings_once_and_can_be_cancelled() {
+        let (desk, timers, _dir) = timers();
         let set = |about: &str| Ask::Set {
             after: Duration::from_secs(60),
             about: about.into(),
         };
-        let first = ring.clone();
-        timers.handle(set("tea"), move |m| drop(first.send(m)));
-        assert_eq!(timers.handle(Ask::Left, |_| {}), "1 minute left.");
-        tokio::time::advance(Duration::from_secs(61)).await;
-        assert_eq!(rung.recv().await.unwrap(), "Reminder: tea.");
-        timers.handle(set(""), move |m| drop(ring.send(m)));
-        assert_eq!(timers.handle(Ask::Cancel, |_| {}), "Cancelled the timer.");
-        assert!(rung.recv().await.is_none());
+        assert_eq!(timers.handle(set("tea")), "I will remind you in 1 minute.");
+        assert_eq!(timers.handle(Ask::Left), "1 minute left.");
+        desk.world().calendar += 59;
+        assert!(timers.due().is_empty());
+        desk.world().calendar += 1;
+        assert_eq!(timers.due(), ["Reminder: tea."]);
+        assert!(timers.due().is_empty());
+        timers.handle(set(""));
+        assert_eq!(timers.handle(Ask::Cancel), "Cancelled the timer.");
+        desk.world().calendar += 600;
+        assert!(timers.due().is_empty());
+    }
+
+    #[test]
+    fn sleep_does_not_stop_a_timer_and_late_ones_say_so() {
+        let (desk, timers, _dir) = timers();
+        timers.handle(Ask::Set {
+            after: Duration::from_secs(600),
+            about: "stretch".into(),
+        });
+        // The PC sleeps for an hour: the calendar goes on.
+        desk.world().calendar += 3600;
+        let rung = timers.due();
+        assert!(rung[0].starts_with("This is late"), "{rung:?}");
+        assert!(rung[0].ends_with("Reminder: stretch."));
     }
 
     #[test]
@@ -527,25 +554,26 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn timers_outlive_a_restart_and_missed_ones_are_told() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("timers.txt");
-        std::fs::write(
-            &file,
-            format!("1\tReminder: old.\n{}\tReminder: new.\n", now() + 60),
-        )
-        .unwrap();
-        let (ring, mut rung) = tokio::sync::mpsc::unbounded_channel();
-        let timers = Timers::default();
-        timers.restore(file.clone(), move |m| drop(ring.send(m)));
-        assert_eq!(
-            rung.try_recv().unwrap(),
-            "While I was closed: Reminder: old."
-        );
+    #[test]
+    fn timers_outlive_a_restart_and_missed_ones_are_told() {
+        let (desk, timers, dir) = timers();
+        timers.handle(Ask::Set {
+            after: Duration::from_secs(60),
+            about: "new".into(),
+        });
+        drop(timers);
+        let file = dir.path().join(FILE);
+        let now = desk.world().calendar;
+        let mut text = std::fs::read_to_string(&file).unwrap();
+        text.insert_str(0, &format!("{}\tReminder: old.\n", now - 7200));
+        std::fs::write(&file, text).unwrap();
+        let timers = Timers::new(desk.clone());
+        let rung = timers.due();
+        assert_eq!(rung.len(), 1);
+        assert!(rung[0].ends_with("Reminder: old."));
         assert_eq!(saved(&file).len(), 1);
-        tokio::time::advance(Duration::from_secs(61)).await;
-        assert_eq!(rung.recv().await.unwrap(), "Reminder: new.");
+        desk.world().calendar += 60;
+        assert_eq!(timers.due(), ["Reminder: new."]);
         assert!(saved(&file).is_empty());
     }
 }

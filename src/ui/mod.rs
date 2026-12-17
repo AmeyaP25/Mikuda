@@ -14,7 +14,6 @@ mod tests;
 
 use std::{
     collections::VecDeque,
-    fs,
     sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::Duration,
 };
@@ -29,8 +28,10 @@ use crate::{
     },
     guard::{Display, Drawing, Guard, Press, QUESTION_TIME, Snapshot, State, Whose},
     screen::{Monitor, Rect},
+    settings,
     system::{Piece, Stage, System, Touch, Typed},
     voice::mouth::Mouth,
+    window::story::{Story, Who},
 };
 use draw::{Arrow, Words, Writer};
 use layout::{Button, Kind};
@@ -68,6 +69,8 @@ struct Question {
 struct Said {
     words: String,
     until: Option<Duration>,
+    /// A timer: shown and said even while paused or stopped.
+    ring: bool,
 }
 
 #[derive(Default)]
@@ -94,6 +97,7 @@ pub struct Panel {
     system: Arc<dyn System>,
     shared: Arc<Mutex<Shared>>,
     mouth: Arc<OnceLock<Arc<Mouth>>>,
+    story: Arc<Story>,
 }
 
 impl Panel {
@@ -102,6 +106,7 @@ impl Panel {
             system,
             shared: Arc::default(),
             mouth: Arc::default(),
+            story: Arc::default(),
         }
     }
 
@@ -123,6 +128,41 @@ impl Panel {
         self.lock().note = Some(note);
     }
 
+    /// What happened, for the app window.
+    pub fn story(&self) -> &Arc<Story> {
+        &self.story
+    }
+
+    /// Say a timer's message now, shown and spoken, whatever the state.
+    pub fn announce(&self, words: &str) {
+        if let Some(mouth) = self.mouth.get() {
+            mouth.cut();
+            mouth.say(words);
+            mouth.finish();
+        }
+        let letters = words.chars().count() as u32;
+        self.lock().said = Some(Said {
+            words: words.into(),
+            until: Some(self.system.now() + REPLY + LETTER * letters),
+            ring: true,
+        });
+    }
+
+    /// Whether a timer's message is still shown.
+    pub fn ringing(&self) -> bool {
+        self.lock().said.as_ref().is_some_and(|said| said.ring)
+    }
+
+    /// The question, the problem and the words on the bar now.
+    pub fn now(&self) -> (Option<String>, Option<String>, Option<String>) {
+        let shared = self.lock();
+        (
+            shared.question.as_ref().map(|q| q.what.clone()),
+            shared.problem.clone(),
+            shared.said.as_ref().map(|said| said.words.clone()),
+        )
+    }
+
     /// False when the window thread has not run for a while.
     pub fn alive(&self) -> bool {
         let beat = self.lock().beat;
@@ -136,6 +176,8 @@ impl Display for Panel {
     }
 
     fn ask(&self, number: u64, what: &str) -> bool {
+        let note = format!("Look at Mikuda to confirm: {what}");
+        self.story.add(Who::Note, &note, None);
         self.lock().question = Some(Question {
             number,
             what: what.into(),
@@ -184,6 +226,7 @@ impl Display for Panel {
         self.lock().said = (!words.is_empty()).then(|| Said {
             words: words.into(),
             until: None,
+            ring: false,
         });
     }
 
@@ -200,6 +243,7 @@ impl Display for Panel {
     }
 
     fn problem(&self, what: &str) {
+        self.story.add(Who::Note, what, None);
         self.lock().problem = Some(what.into());
     }
 
@@ -357,19 +401,12 @@ impl Ui {
             .cloned()
     }
 
-    fn place_file(&self) -> Option<std::path::PathBuf> {
-        Some(self.system.data_folder()?.join("place.txt"))
-    }
-
     /// The saved place, or the bottom right.
     fn first_place(&mut self) {
-        let saved = self
-            .place_file()
-            .and_then(|file| fs::read_to_string(file).ok())
-            .and_then(|text| {
-                let mut parts = text.split_whitespace().map(|p| p.parse::<i32>().ok());
-                Some((parts.next()??, parts.next()??))
-            });
+        let saved = settings::get(&*self.system, "place").and_then(|text| {
+            let mut parts = text.split_whitespace().map(|p| p.parse::<i32>().ok());
+            Some((parts.next()??, parts.next()??))
+        });
         let gone = saved.is_none_or(|at| {
             self.system.monitors().is_ok_and(|monitors| {
                 let (x, y) = (at.0.saturating_add(60), at.1.saturating_add(60));
@@ -388,13 +425,9 @@ impl Ui {
     }
 
     fn save_place(&self) {
-        if let Some(file) = self.place_file()
-            && let Some(folder) = file.parent()
-        {
-            // Not remembering the place is no reason to stop.
-            let _ = fs::create_dir_all(folder);
-            let _ = fs::write(file, format!("{} {}", self.at.0, self.at.1));
-        }
+        let place = format!("{} {}", self.at.0, self.at.1);
+        // Not remembering the place is no reason to stop.
+        let _ = settings::set(&*self.system, &[("place", Some(place))]);
     }
 
     /// Follow changes of monitors and scaling.
@@ -679,7 +712,10 @@ impl Ui {
                 shared.question.as_ref().map(|q| (q.what.clone(), q.since)),
                 shared.problem.clone(),
                 shared.aim.clone(),
-                shared.said.as_ref().map(|said| said.words.clone()),
+                shared
+                    .said
+                    .as_ref()
+                    .map(|said| (said.words.clone(), said.ring)),
                 shared.hearing,
                 shared.note.take(),
             )
@@ -748,13 +784,14 @@ impl Ui {
             words.kind = Kind::Message;
             words.main = note.into();
             true
-        } else if let Some(said) = said.filter(|_| {
-            match mood {
-                Mood::Thinking | Mood::Working | Mood::Done | Mood::Idle => true,
-                // A follow-up is open: the answer stays until the user speaks.
-                Mood::Listening => hearing.is_none(),
-                _ => false,
-            }
+        } else if let Some((said, _)) = said.filter(|(_, ring)| {
+            (*ring && !matches!(mood, Mood::Asking | Mood::Editing))
+                || match mood {
+                    Mood::Thinking | Mood::Working | Mood::Done | Mood::Idle => true,
+                    // A follow-up is open: the answer stays until the user speaks.
+                    Mood::Listening => hearing.is_none(),
+                    _ => false,
+                }
         }) {
             words.kind = Kind::Reply;
             words.main = said;

@@ -23,6 +23,8 @@ const ESC_TWICE: Duration = Duration::from_millis(400);
 const MOVED: i64 = 6;
 /// Small moves are added up over this long.
 const MOVE_WINDOW: Duration = Duration::from_millis(300);
+/// A button in the app window counts this soon after a real press.
+const PRESSED_LATELY: Duration = Duration::from_millis(1500);
 /// How long a question waits for Confirm.
 pub const QUESTION_TIME: Duration = Duration::from_secs(10);
 /// Quiet hands needed before work starts, and the longest wait for them.
@@ -310,6 +312,8 @@ struct Inner {
     /// This work may only answer: nothing can be looked at or sent.
     words_only: bool,
     last_hand: Option<Duration>,
+    /// When a real hand last pressed a key or a mouse button.
+    last_press: Option<Duration>,
     esc_down: bool,
     last_esc: Option<Duration>,
     moves: VecDeque<(Duration, i32, i32)>,
@@ -361,6 +365,7 @@ impl Guard {
                 care: Care::Full,
                 words_only: false,
                 last_hand: None,
+                last_press: None,
                 esc_down: false,
                 last_esc: None,
                 moves: VecDeque::new(),
@@ -490,6 +495,9 @@ impl Guard {
 
     /// A real hand did something.
     fn hand(&self, inner: &mut Inner, tell: &mut Tell, what: Hand, at: Duration) {
+        if matches!(what, Hand::EscDown | Hand::Key | Hand::Press { .. }) {
+            inner.last_press = Some(at);
+        }
         let took_over = match what {
             Hand::EscUp => {
                 inner.esc_down = false;
@@ -754,6 +762,18 @@ impl Guard {
         let at = self.system.now();
         self.inbox.push(Event::Click { from, press, at });
         self.tick();
+    }
+
+    /// Whether a real hand pressed a key or a mouse button a moment ago. A
+    /// button in the app window counts only then: another program cannot
+    /// press it for the user.
+    pub fn pressed_lately(&self) -> bool {
+        let now = self.system.now();
+        self.with(|inner, _| {
+            inner
+                .last_press
+                .is_some_and(|at| now.saturating_sub(at) <= PRESSED_LATELY)
+        })
     }
 
     /// The user's own Resume button.

@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mikuda</title>
+<style nonce="{{NONCE}}">
+:root {
+  --back: rgb(246, 247, 249); --card: #fff; --line: rgb(226, 229, 234);
+  --words: rgb(18, 20, 24); --quiet: rgb(100, 106, 116); --blue: rgb(14, 120, 255);
+  --amber: rgb(255, 176, 32); --red: rgb(255, 84, 112); --green: rgb(46, 208, 130);
+  --grey: rgb(140, 148, 162); --move: 200ms;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --back: rgb(14, 15, 18); --card: rgb(24, 26, 30); --line: rgb(42, 45, 52);
+    --words: rgb(236, 238, 242); --quiet: rgb(148, 154, 164);
+  }
+}
+@media (prefers-reduced-motion: reduce) { :root { --move: 0ms; } }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--back); color: var(--words);
+  font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
+  display: grid; grid-template-rows: auto auto 1fr auto; gap: 12px; padding: 16px;
+}
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 14px; flex-wrap: wrap; }
+header img { width: 48px; height: 48px; }
+#state { font-size: 20px; font-weight: 700; margin: 0; }
+#doing { color: var(--quiet); margin: 0; }
+.grow { flex: 1; min-width: 180px; }
+button, select, textarea {
+  font: inherit; color: inherit; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--card); padding: 7px 14px;
+  transition: background var(--move), border-color var(--move);
+}
+button { cursor: pointer; }
+button.main { background: var(--blue); border-color: var(--blue); color: #fff; }
+button.stop { background: var(--words); color: var(--back); border-color: var(--words); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+select { max-width: 320px; }
+.switches { display: flex; gap: 18px; align-items: center; padding: 8px 14px; flex-wrap: wrap; color: var(--quiet); }
+.switch { display: inline-flex; align-items: center; gap: 8px; color: var(--words); }
+.switch button { width: 44px; height: 24px; padding: 0; border-radius: 12px; position: relative; }
+.switch button::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
+  border-radius: 50%; background: var(--quiet); transition: left var(--move);
+}
+.switch button[aria-checked="true"] { background: var(--blue); border-color: var(--blue); }
+.switch button[aria-checked="true"]::after { left: 23px; background: #fff; }
+main { display: grid; grid-template-columns: 1fr; gap: 12px; min-height: 0; }
+main.seeing { grid-template-columns: 1fr 1fr; }
+#chat { overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.line { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.you { align-self: flex-end; background: var(--blue); color: #fff; }
+.mikuda { align-self: flex-start; border: 1px solid var(--line); }
+.note { align-self: center; color: var(--quiet); font-size: 13px; }
+.took { display: block; font-size: 12px; opacity: .75; }
+#screen { padding: 10px; display: none; min-height: 0; }
+main.seeing #screen { display: flex; align-items: center; justify-content: center; }
+#screen img { max-width: 100%; max-height: 100%; border-radius: 8px; }
+#banner { padding: 10px 14px; border-left: 5px solid var(--amber); display: none; }
+#banner.shown { display: block; }
+#banner.problem { border-left-color: var(--red); }
+form { display: flex; gap: 8px; padding: 10px; align-items: flex-end; }
+textarea { flex: 1; resize: none; height: 42px; }
+#talk[aria-pressed="true"] { background: var(--red); border-color: var(--red); color: #fff; }
+.hint { color: var(--quiet); font-size: 12px; padding: 0 14px 8px; }
+</style>
+</head>
+<body>
+<header class="card">
+  <img id="face" alt="">
+  <div class="grow">
+    <p id="state" aria-live="polite">Mikuda</p>
+    <p id="doing"></p>
+  </div>
+  <label>Brain <select id="brain" aria-label="Brain"></select></label>
+  <button id="resume" type="button">Resume</button>
+  <button id="stop" class="stop" type="button">Stop</button>
+</header>
+<div>
+  <div id="banner" class="card" role="status"></div>
+  <div class="switches card">
+    <span class="switch">Wake word <button id="wake" type="button" role="switch" aria-checked="false" aria-label="Wake word"></button></span>
+    <span class="switch">Speak answers <button id="speak" type="button" role="switch" aria-checked="false" aria-label="Speak answers"></button></span>
+    <span class="switch">Live screen <button id="see" type="button" role="switch" aria-checked="false" aria-label="Live screen"></button></span>
+    <span id="voicewhy"></span>
+  </div>
+</div>
+<main id="middle">
+  <section id="chat" class="card" aria-label="What happened" aria-live="polite"></section>
+  <section id="screen" class="card" aria-label="Live screen"><img id="shot" alt="The screen now"></section>
+</main>
+<div class="card">
+  <form id="send">
+    <textarea id="text" aria-label="Ask Mikuda" placeholder="Ask Mikuda…" maxlength="2000"></textarea>
+    <button id="talk" type="button" aria-pressed="false" title="Hold to talk">Mic</button>
+    <button class="main" type="submit">Send</button>
+  </form>
+  <p class="hint" id="hint">Enter sends. Shift+Enter is a new line. Mikuda never takes a yes from this window: look at Mikuda to confirm.</p>
+</div>
+<script nonce="{{NONCE}}">
+"use strict";
+const base = "/{{SECRET}}/";
+history.replaceState(null, "", "/{{SECRET}}");
+const $ = (id) => document.getElementById(id);
+let after = 0, mood = "", seeing = false, shots = 0, closed = false;
+const STATES = {
+  ready: "Ready", listening: "Listening", running: "Working", asking: "Waiting for your yes",
+  paused: "Paused", typing: "You are typing", stopped: "Stopped",
+};
+
+async function post(what, body) {
+  try {
+    const answer = await fetch(base + what, { method: "POST", body: body || "", cache: "no-store" });
+    if (!answer.ok) { note(await answer.text()); }
+  } catch (_) { note("Mikuda does not answer."); }
+}
+
+function note(text) {
+  if (!text) { return; }
+  const line = document.createElement("div");
+  line.className = "line note";
+  line.textContent = text;
+  $("chat").append(line);
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+
+function add(line) {
+  const div = document.createElement("div");
+  div.className = "line " + line.who;
+  div.textContent = line.text;
+  if (line.took != null) {
+    const took = document.createElement("span");
+    took.className = "took";
+    took.textContent = (line.took / 1000).toFixed(1) + " s";
+    div.append(took);
+  }
+  $("chat").append(div);
+}
+
+function show(now) {
+  const near = $("chat").scrollHeight - $("chat").scrollTop - $("chat").clientHeight < 40;
+  for (const line of now.lines) { add(line); after = Math.max(after, line.number); }
+  if (near) { $("chat").scrollTop = $("chat").scrollHeight; }
+  if (now.mood !== mood) { mood = now.mood; $("face").src = base + "face/" + mood; }
+  $("state").textContent = STATES[now.state] || now.state;
+  $("doing").textContent = now.words || (now.acts ? "" : "I only answer here. I am not allowed to use this computer yet.");
+  const banner = $("banner");
+  banner.className = "card";
+  if (now.question) {
+    banner.textContent = "Look at Mikuda to confirm: " + now.question;
+    banner.className = "card shown";
+  } else if (now.problem) {
+    banner.textContent = now.problem;
+    banner.className = "card shown problem";
+  }
+  $("resume").disabled = now.state !== "paused";
+  const pick = $("brain");
+  pick.disabled = !now.brains || pick.matches(":focus");
+  if (!pick.matches(":focus")) {
+    pick.replaceChildren();
+    if (!now.brains) {
+      pick.append(new Option("Instant commands only", ""));
+    } else {
+      if (!now.choices.some((c) => c.chosen)) { pick.append(new Option("Choose a brain", "")); }
+      for (const choice of now.choices) {
+        const option = new Option(choice.about + (choice.problem ? " (" + choice.problem + ")" : ""), choice.name, false, choice.chosen);
+        option.disabled = !!choice.problem;
+        pick.append(option);
+      }
+    }
+  }
+  const voice = now.voice;
+  for (const id of ["wake", "speak"]) {
+    $(id).disabled = !voice.ready || (id === "speak" && !voice.canSpeak);
+    $(id).setAttribute("aria-checked", voice.ready && voice[id] ? "true" : "false");
+  }
+  $("talk").disabled = !voice.ready;
+  $("voicewhy").textContent = voice.ready ? "" : voice.why;
+  if (now.closing && !closed) {
+    closed = true;
+    note("Mikuda closed. You can close this window.");
+  }
+}
+
+async function poll() {
+  if (closed) { return; }
+  try {
+    const answer = await fetch(base + "state?after=" + after, { cache: "no-store" });
+    if (answer.ok) { show(await answer.json()); }
+  } catch (_) {
+    if (!closed) { closed = true; note("Mikuda closed. You can close this window."); }
+    return;
+  }
+  setTimeout(poll, 400);
+}
+
+function look() {
+  if (!seeing || closed) { return; }
+  shots += 1;
+  $("shot").src = base + "screen?n=" + shots;
+}
+$("shot").addEventListener("load", () => setTimeout(look, 1500));
+$("shot").addEventListener("error", () => setTimeout(look, 3000));
+
+$("send").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = $("text").value.trim();
+  if (!text) { return; }
+  $("text").value = "";
+  post("ask", text);
+});
+$("text").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("send").requestSubmit(); }
+});
+$("stop").addEventListener("click", () => post("stop"));
+$("resume").addEventListener("click", () => post("resume"));
+$("brain").addEventListener("change", (event) => { if (event.target.value) { post("brain", event.target.value); } event.target.blur(); });
+for (const id of ["wake", "speak"]) {
+  $(id).addEventListener("click", () => {
+    const on = $(id).getAttribute("aria-checked") !== "true";
+    post("switch", id + (on ? " on" : " off"));
+  });
+}
+$("see").addEventListener("click", () => {
+  seeing = !seeing;
+  $("see").setAttribute("aria-checked", seeing ? "true" : "false");
+  $("middle").classList.toggle("seeing", seeing);
+  if (seeing) { look(); } else { $("shot").removeAttribute("src"); }
+});
+const talk = $("talk");
+const down = () => { if (talk.getAttribute("aria-pressed") !== "true") { talk.setAttribute("aria-pressed", "true"); post("talk", "down"); } };
+const up = () => { if (talk.getAttribute("aria-pressed") === "true") { talk.setAttribute("aria-pressed", "false"); post("talk", "up"); } };
+talk.addEventListener("pointerdown", down);
+talk.addEventListener("pointerup", up);
+talk.addEventListener("pointerleave", up);
+talk.addEventListener("keydown", (event) => { if (event.key === " " || event.key === "Enter") { event.preventDefault(); down(); } });
+talk.addEventListener("keyup", (event) => { if (event.key === " " || event.key === "Enter") { up(); } });
+window.addEventListener("blur", up);
+poll();
+</script>
+</body>
+</html>
