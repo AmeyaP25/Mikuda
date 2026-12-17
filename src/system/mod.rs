@@ -374,6 +374,8 @@ pub struct Abilities {
 }
 
 impl Abilities {
+    /// For the systems that are not tried yet, and for tests.
+    #[cfg_attr(windows, allow(dead_code))]
     pub const NONE: Self = Self {
         see: false,
         control: false,

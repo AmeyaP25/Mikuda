@@ -162,7 +162,7 @@ function show(now) {
   }
   $("resume").disabled = now.state !== "paused";
   const pick = $("brain");
-  pick.disabled = !now.brains || pick.matches(":focus");
+  pick.disabled = !now.brains;
   if (!pick.matches(":focus")) {
     pick.replaceChildren();
     if (!now.brains) {

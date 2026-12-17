@@ -198,6 +198,19 @@ fn the_window_counts_as_closed_after_long_quiet_but_not_after_sleep() {
     assert!(window.gone());
 }
 
+/// Disabling an open list closes it, so the brain picker could never be used.
+#[test]
+fn the_brain_picker_stays_open_while_chosen_from() {
+    let lines: Vec<&str> = PAGE
+        .lines()
+        .filter(|line| line.contains("pick.disabled"))
+        .collect();
+    assert!(!lines.is_empty());
+    for line in lines {
+        assert!(!line.contains(":focus"), "{line}");
+    }
+}
+
 #[test]
 fn every_face_is_drawn() {
     for mood in MOODS {

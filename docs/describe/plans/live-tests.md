@@ -1,0 +1,80 @@
+# Live tests (N7)
+
+All on the user's real computer, one step at a time. Run from the Mikuda folder in cmd. Only one Mikuda may run: close it with its X (or Ctrl+C in its terminal) before the next step.
+
+Result: ✅ passed · ❌ failed (see the log) · ⏭ skipped · blank: not done yet
+
+## Windows abilities
+
+Each one switches on only after its steps pass. All three were switched on on 2026-12-18, after 3 to 9 passed.
+
+| Ability | Needs |
+|---|---|
+| `watch_user` | 3 |
+| `see` | 5 |
+| `control` | 5 to 9 |
+
+## N1: the program
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 1 | `target\release\mikuda.exe` | "Mikuda 0.1.0 on Windows. It cannot see or control the screen yet." | ✅ |
+| 2 | Open `target\release` in File Explorer | `mikuda.exe` has Mikuda's icon | |
+
+## N2: hands and safety
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 3 | `target\release\mikuda.exe watch`, then move, click, scroll, type letters, press Esc | Each shows as "User". Letters never named; Esc named. Ends with "Done." | ✅ |
+| 4 | `target\release\mikuda.exe windows` | The open windows, the front one marked | ✅ |
+| 5 | `target\release\mikuda.exe try notepad`, hands off | Notepad opens, a new tab, it types "Hello from Mikuda. বাংলা 😀" correctly | ✅ |
+| 6 | `try long`, then press a key while it types. Again 3 times: a click elsewhere, a scroll, a mouse move | Each pauses at once; the bar shows Paused | ✅ |
+| 7 | `try drag`, press Esc twice during a drag. Then press Ctrl, Shift and Alt once, and type a letter | Stops. Nothing stuck: the letter comes out normal, no mouse button held | ✅ |
+| 8 | `try ask` three times: click Confirm / click Cancel / do nothing for 10 s | A question with a countdown. Confirm types "del is only a word here"; Cancel and time over type nothing | ✅ |
+| 9 | With two monitors: `try notepad` with Notepad moved to the other one | Clicks land inside Notepad | ✅ |
+
+## N3: character, bar, cursor
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 10 | `target\release\mikuda.exe demo` | Character and bar go through every mood and state; nothing cut off or overlapping | |
+| 11 | `target\release\mikuda.exe start` | Character and bar near the top of the main screen. Drag it; X shows on hover | |
+| 12 | Close with X, run `start` again | It comes back where it was dragged | |
+| 13 | Click the bar, type `hello বাংলা 😀`, Enter | The text shows correctly while typing; an answer comes | |
+| 14 | During 5 to 8 | The soft arrow cursor glides; Mikuda never shows in its own screenshots | |
+
+## N4: brains and the tool server
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 15 | `target\release\mikuda.exe brain` | The brains this PC has | |
+| 16 | `brain claude-code`, then `try app`. Ask: "type hello in Notepad" / "what is 2 plus 2" / a long task, then Esc twice | Types it; answers with no screen; stops | |
+| 17 | The same with `brain claude` (needs a key, costs a little) | The same | |
+| 18 | The same with `brain local <model folder>` | The same | |
+| 19 | `mcp --print-config`, add it to Claude Code, ask Claude Code "use mikuda to type hi in Notepad" | It asks once on the screen, then types | |
+| 20 | The same from Codex | The same | |
+
+## N5: voice
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 21 | `target\release\mikuda.exe try voice`, hold Ctrl+Space, say "hello there", let go | It shows and says "You said: hello there" in a clear voice | |
+| 22 | While it talks, hold Ctrl+Space again | It stops talking at once | |
+| 23 | `try app` with a brain: a spoken talk of 3 turns | Answers spoken, follow-ups work, "bye" ends it | |
+
+## N6: instant commands, files, timers, app window
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 24 | `target\release\mikuda.exe try app`, type in its window: `open calculator`, `what is open?`, `minimize calculator`, `maximize calculator`, `quit calculator` | Each works quickly | |
+| 25 | Notepad in front: `type hello`, `select all`... `copy`, `paste`, `undo`; a long web page: `scroll down`; `search cats on youtube`; `open wikipedia.org` | Each works | |
+| 26 | `press delete` | Asks for Confirm first | |
+| 27 | The same as 24 to 26 by voice | The same | |
+| 28 | A test folder on the Desktop with 3 pictures. Select them in Explorer, then: zip, unzip, rename, copy to Documents, compress, make a PDF, delete, undo | Each works; delete asks first and goes to the Recycle Bin; undo brings it back | |
+| 29 | `remind me in 1 minute to test`; and another, then close Mikuda and start it again before it is due | A beep and the note, both times | |
+| 30 | App window: brain picker, Stop, Resume after a takeover, the live screen switch, the voice switches, the microphone button | Each works; the picker stays open | |
+| 31 | Double-click `run.bat`; again; then twice quickly | Opens, closes, and never two at once | |
+| 32 | `target\release\mikuda.exe start` while another runs | "Mikuda is running already." | |
+| 33 | `target\release\mikuda.exe doctor` | A readable health check, no errors | |
+| 34 | After the abilities are on: `target\release\mikuda.exe do "open calculator"` | Calculator opens, the answer prints | |
+| 35 | Leave `start` open 10 minutes; look at its memory in Task Manager | Note the number | |

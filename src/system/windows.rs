@@ -63,9 +63,14 @@ impl System for Windows {
         "Windows"
     }
 
-    /// Stays "no" until it was tried on the real computer.
+    /// Tried on the user's real computer on 2026-12-18 (live tests 3 to 9):
+    /// watching, pictures, typing, taking over, Esc twice and Confirm.
     fn abilities(&self) -> Abilities {
-        Abilities::NONE
+        Abilities {
+            see: true,
+            control: true,
+            watch_user: true,
+        }
     }
 
     fn now(&self) -> Duration {

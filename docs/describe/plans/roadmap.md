@@ -10,7 +10,7 @@
 | N4 | Brains and tool server | brains, tool-server, action-loop, safety | 🟦 |
 | N5 | Voice | voice, safety | 🟦 |
 | N6 | Instant commands, actions, timers, app window | instant-and-direct, program, look | 🟦 |
-| N7 | Switch over, final check | all | ⬜ |
+| N7 | Switch over, final check | all | 🟨 |
 | 7 | Four brains, faster | brains, speed | ⬜ |
 | 8 | Full app window | look | ⬜ |
 | 9 | First setup and settings | look, program | ⬜ |
@@ -46,10 +46,10 @@
 **Done when:** an empty Mikuda builds on all three and is in the user's repository.
 
 ### N2: See, control, stop safely
-- [ ] First the pretend desktop and the safety rules with their tests (done), then real input (written, not tried)
-- [ ] Stop, Esc twice, taking over, letting go of keys, asking first with the **name check**
-- [ ] Pictures, several monitors, scaling, mouse, keyboard, any language
-- [ ] Open windows: list, switch, minimize, close
+- [x] First the pretend desktop and the safety rules with their tests, then real input (tried on the real computer, 2026-12-18)
+- [ ] Stop, Esc twice, taking over, letting go of keys, asking first with the **name check** (all passed live except the name check, which needs a brain: live test 16)
+- [x] Pictures, several monitors, mouse, keyboard, any language (live tests 5 to 9, 2026-12-18; scaling not checked on its own)
+- [ ] Open windows: list, switch, minimize, close (listing passed live; the rest is live test 24)
 
 **Done when:** a small command clicks and types in Notepad, and the user can stop or take over at any moment. Until N3 draws Confirm, risky actions are simply refused.
 
@@ -152,3 +152,5 @@ Rules: only apps on a short trusted list. The user approves and signs in once, a
 | 2026-12-18 | N6 | Built: instant commands (`src/instant`), file actions with Confirm and a 10-minute undo, timers, `settings.toml` with the old files taken over, the app window (`src/window`) in its own Edge window, one Mikuda at a time, `app [--toggle]`, `do "…"`, `doctor [--json]`, `mcp --print-config`, `try instant`, `try app`, `run.bat`. On Windows: format, lint, 179 tests and release build pass; lint also passes for the Mac target. Run on purpose and passing: the PowerShell zip test in a temporary folder, and the real voice files test. The page was drawn by Edge with no window, light and dark, with pretend data, and looked at. Program grew from 4.2 MB to 5.4 MB; library `image` 0.25 (MIT or Apache) for pictures, PDF and compressing, with gif, image-webp, moxcms, pxfm, zune-jpeg, weezl, color_quant and others (MIT, Apache, BSD 3 or Zlib); `tempfile` only for tests. Nothing was downloaded and nothing leaves the PC except what a chosen brain already sent |
 | 2026-12-18 | N6 | **Not tested:** anything on the real computer: real keys, windows and apps, the real Recycle Bin, File Explorer's selection, OneDrive folders, `shell:AppsFolder` launches, the beep, the real app window in Edge (second monitor, job, closing after 120 s, `--toggle`, `run.bat`), the live screen picture, `doctor` (it takes one picture of the screen), `do`, the window's microphone button, the voice switches with real sound, typed and spoken instant commands end to end; the Linux lint (no OpenSSL for Linux here) and the GitHub builds of this commit |
 | 2026-12-18 | N6 | **Decided with the user:** opening a selected program or script also needs Confirm; the live screen starts hidden and is taken only while shown; Resume, sending, the brain picker and the switches in the app window work only within 1.5 s of a real key press or click, so another program cannot use them; Stop always works. **Changed from the descriptions:** a file Confirm compares the screen except a band around the pointer, so a hover highlight in Explorer does not cancel it, and the files' size and time must also be the same; the old PowerShell scripts for zip and selection were kept, as they were tried before; timers count by the calendar, so they ring after sleep, and late ones say so; the undo of a half-done action is kept; the window has its own Edge profile in Mikuda's job, so it ends with Mikuda; brains get no file tool; the app list comes from the Start menu and apps open by their Start menu entry, never by path; `do` refuses while Mikuda runs; the voice switches in the window count at once. **Left for later:** a real window (8), settings by window (9), Mac and Linux file actions (N8, N9) |
+| 2026-12-18 | N7 | Live tests start, one step at a time, listed in [live-tests.md](live-tests.md). The other Mikuda, from another folder, was closed first. **Passed on the user's computer:** 1 (start), 3 (watchers: never which key), 4 (window list), 5 (`try notepad` with বাংলা and an emoji), 6 (taking over by key, click, scroll and mouse), 7 (Esc twice during a drag, nothing stuck), 8 (Confirm, Cancel, time over), 9 (second monitor). So Windows `Abilities` is switched on: see, control, watch the user |
+| 2026-12-18 | N7 | **Fixed with a test first:** the brain picker in the app window closed as soon as it opened, because each news check switched it off while it had focus. **Seen working:** the app window opens in Edge; typed "open calculator" was understood and refused while `Abilities` was "no". **Not tested yet:** the icon (2), the name check on a real "Send" button (needs a brain), switching, minimizing and closing windows, scaling 150% and 200% on its own |
