@@ -42,7 +42,8 @@ pub enum Mode {
     TryApp,
     /// Hear, and say the same words again. No brain is asked.
     TryVoice,
-    /// Only instant commands, and no brain.
+    /// Only instant commands, and no brain. They may use the mouse and keyboard
+    /// although that was not tested yet.
     TryInstant,
     /// One request from the terminal, then close.
     Do(String),
@@ -52,7 +53,10 @@ pub enum Mode {
 
 impl Mode {
     fn trial(&self) -> bool {
-        matches!(self, Self::Try(_) | Self::TryBrain | Self::TryApp)
+        matches!(
+            self,
+            Self::Try(_) | Self::TryBrain | Self::TryApp | Self::TryInstant
+        )
     }
 
     fn voice(&self) -> bool {
