@@ -4,12 +4,21 @@
 //! is on. Screen, input, windows and the watchers are added to the trait in the
 //! phase that builds them.
 
-use std::{path::PathBuf, process::Child, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    process::Child,
+    sync::{
+        Arc,
+        mpsc::{Sender, SyncSender},
+    },
+    time::Duration,
+};
 
 use crate::{
     guard::{Inbox, Whose},
     input::Input,
     screen::{Monitor, Picture, Rect},
+    voice::settings::TalkKey,
 };
 
 #[cfg(target_os = "linux")]
@@ -163,6 +172,31 @@ pub trait Stage {
     fn give_keyboard_back(&mut self);
 }
 
+/// Samples a second from the microphone, and to the speakers. One channel.
+pub const HEAR_RATE: u32 = 16_000;
+pub const SAY_RATE: u32 = 24_000;
+/// 20 ms from the microphone.
+pub const PIECE: usize = HEAR_RATE as usize / 50;
+
+/// What came from the microphone.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum Caught {
+    /// One piece.
+    Sound(Vec<f32>),
+    /// It went away, or could not be opened.
+    Gone,
+}
+
+/// The speakers. Every method returns at once.
+pub trait Speaker: Send + Sync {
+    /// Play after what is already waiting.
+    fn play(&self, sound: &[f32]);
+    /// Be quiet now, and forget what was waiting.
+    fn cut(&self);
+    /// Whether something can still be heard.
+    fn playing(&self) -> bool;
+}
+
 pub trait System: Send + Sync {
     fn name(&self) -> &'static str;
 
@@ -227,6 +261,22 @@ pub trait System: Send + Sync {
     }
     /// End this program together with Mikuda, even if Mikuda is killed.
     fn keep_with_us(&self, _child: &Child) {}
+    /// Open the microphone, until what this returns is dropped. Returns at
+    /// once; a problem arrives as `Gone`.
+    fn microphone(&self, _out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
+        None
+    }
+    fn speaker(&self) -> Option<Arc<dyn Speaker>> {
+        None
+    }
+    /// Send `true` when the talk key goes down and `false` when it is let go.
+    fn talk_key(&self, _key: TalkKey, _out: Sender<bool>) -> Result<(), String> {
+        Err("A talk key is not built on this system yet.".into())
+    }
+    /// Be the voice process: text in, sound out, until the input ends.
+    fn voice_process(&self, _folder: &Path) -> Result<(), String> {
+        Err("The voice is not built on this system yet.".into())
+    }
     /// Where Mikuda keeps big things, such as llama.cpp.
     fn big_folder(&self) -> Option<PathBuf> {
         None
@@ -269,8 +319,8 @@ impl Abilities {
 }
 
 /// The same, to hand to the guard.
-pub fn shared() -> std::sync::Arc<dyn System> {
-    std::sync::Arc::new(Current)
+pub fn shared() -> Arc<dyn System> {
+    Arc::new(Current)
 }
 
 /// The system this program was built for.
@@ -281,7 +331,7 @@ pub fn current() -> &'static dyn System {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, path::Path};
+    use std::fs;
 
     #[test]
     fn never_acts_without_watching_the_user() {

@@ -13,6 +13,7 @@ mod screen;
 mod system;
 mod trial;
 mod ui;
+mod voice;
 
 #[cfg(test)]
 mod pretend;
@@ -22,8 +23,9 @@ mod tests;
 use std::process::ExitCode;
 
 const HELP: &str = "Use: mikuda [--help | --version | start | demo | pictures <folder> | \
-                    watch | windows | brain [claude-code | claude | local <folder>] | mcp | \
-                    try notepad|long|drag|ask|brain]";
+                    watch | windows | brain [claude-code | claude | local <folder>] | \
+                    voice [wake on|off | speak on|off | girl | boy | key <keys>] | mcp | \
+                    try notepad|long|drag|ask|brain|voice]";
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args_os()
@@ -39,6 +41,11 @@ fn main() -> ExitCode {
         ["brain", ref rest @ ..] => {
             brain::choose(system::current(), rest).map(|text| println!("{text}"))
         }
+        ["voice", ref rest @ ..] => {
+            voice::settings::choose(system::current(), rest).map(|text| println!("{text}"))
+        }
+        // Started by Mikuda itself.
+        ["voice-process", folder] => system::current().voice_process(folder.as_ref()),
         // Nothing but messages may be written to the output from here on.
         ["mcp"] => door::pass_through(system::current()).and_then(|found| {
             if found {
@@ -47,6 +54,7 @@ fn main() -> ExitCode {
                 app::run(app::Mode::Tools)
             }
         }),
+        ["try", "voice"] => app::run(app::Mode::TryVoice),
         ["try", "brain"] => app::run(app::Mode::TryBrain),
         ["try", what] if trial::TASKS.contains(&what) => app::run(app::Mode::Try(what.into())),
         _ => answer(&words, system::current()).map(|text| println!("{text}")),

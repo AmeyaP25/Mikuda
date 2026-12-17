@@ -39,8 +39,7 @@ const INBOX_AT_MOST: usize = 10_000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Ready,
-    /// Used from N5.
-    #[allow(dead_code)]
+    /// Hearing the user, or waiting for the next words.
     Listening,
     Running,
     Asking,
@@ -165,6 +164,10 @@ pub trait Display: Send + Sync {
     }
     /// Show the answer as far as it has come. Replaces the last one.
     fn say(&self, _words: &str) {}
+    /// The same, but only to read, never spoken.
+    fn note(&self, words: &str) {
+        self.say(words);
+    }
     /// Add a drawing, or with `None` remove them all. False if it could not
     /// be shown.
     fn draw(&self, _drawing: Option<Drawing>) -> bool {
@@ -315,6 +318,8 @@ struct Inner {
     done: Option<Duration>,
     /// The state from before the user started typing.
     before_typing: State,
+    /// The same for listening.
+    before_listening: State,
 }
 
 /// Things to tell the display, after the lock is let go.
@@ -363,6 +368,7 @@ impl Guard {
                 clicked: None,
                 done: None,
                 before_typing: State::Ready,
+                before_listening: State::Ready,
             }),
         }
     }
@@ -618,6 +624,9 @@ impl Guard {
                 State::Running | State::Asking if !user => {
                     return Err("I am already working.".into());
                 }
+                State::Listening if !user => {
+                    return Err("The user is talking.".into());
+                }
                 State::Typing if !user => {
                     return Err("The user is typing.".into());
                 }
@@ -760,7 +769,10 @@ impl Guard {
                 self.end(inner, tell, State::Paused);
             }
             if inner.state != State::Typing {
-                inner.before_typing = inner.state;
+                inner.before_typing = match inner.state {
+                    State::Listening => inner.before_listening,
+                    state => state,
+                };
                 inner.state = State::Typing;
                 inner.done = None;
             }
@@ -778,6 +790,36 @@ impl Guard {
                 } else {
                     inner.before_typing
                 };
+            }
+        });
+    }
+
+    /// Show that Mikuda listens, or that it no longer does. Paused work stays
+    /// paused when nothing was said. True while it is the state.
+    pub fn listen(&self, on: bool) -> bool {
+        self.with(|inner, _| {
+            match inner.state {
+                State::Ready | State::Paused | State::Stopped if on && !inner.stuck => {
+                    inner.before_listening = inner.state;
+                    inner.state = State::Listening;
+                    inner.done = None;
+                }
+                State::Listening if !on => inner.state = inner.before_listening,
+                _ => {}
+            }
+            inner.state == State::Listening
+        })
+    }
+
+    /// The user said or typed something new: end the old work, and resume if it
+    /// was paused.
+    pub fn make_way(&self) {
+        self.with(|inner, tell| {
+            if matches!(inner.state, State::Running | State::Asking) {
+                self.end(inner, tell, State::Ready);
+            }
+            if !inner.stuck {
+                inner.state = State::Ready;
             }
         });
     }

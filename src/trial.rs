@@ -1,7 +1,7 @@
 //! Small commands to try Mikuda's hands on the real computer, before there is a
 //! brain to give them work.
 
-use std::time::Duration;
+use std::{sync::mpsc::Receiver, time::Duration};
 
 use crate::{
     act::{Action, Request, Seen, look, run as act},
@@ -192,4 +192,17 @@ pub fn work(guard: &Guard, display: &dyn Display, what: &str) {
         }
     }
     println!("Click the X on Mikuda to close.");
+}
+
+/// Say each request again, to try hearing and speaking without a brain.
+pub fn repeat(guard: &Guard, display: &dyn Display, requests: &Receiver<String>) {
+    for request in requests {
+        println!("I heard: {request}");
+        let Ok(ticket) = guard.begin_words() else {
+            display.problem("I cannot see your mouse and keyboard, so I stopped.");
+            continue;
+        };
+        display.say(&format!("You said: {request}"));
+        guard.finish(ticket);
+    }
 }

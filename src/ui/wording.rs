@@ -18,3 +18,9 @@ pub const STUCK_WINDOW: &str = "My window stopped answering, so I stopped.";
 pub fn seconds(left: u64) -> String {
     format!("{left} s")
 }
+
+pub const HEARD_NOTHING: &str = "I did not hear any words.";
+pub const NO_MICROPHONE: &str = "I cannot hear your microphone.";
+pub const NO_EARS: &str = "My ears stopped working. Try again.";
+pub const NO_VOICE: &str = "I lost my voice, so I only write.";
+pub const NO_KEY: &str = "Another program is using the talk key.";

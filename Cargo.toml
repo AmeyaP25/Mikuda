@@ -17,10 +17,13 @@ unicode-segmentation = "1.14.0"
 ureq = { version = "3.6.0", default-features = false, features = ["native-tls-no-default"] }
 
 [target.'cfg(windows)'.dependencies]
-# Both from Microsoft, MIT or Apache. `windows` only to ask for button names.
+# Both from Microsoft, MIT or Apache. `windows` for button names and sound.
 windows = { version = "0.101", features = [
     "Win32_Foundation",
+    "Win32_Media_Audio",
     "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
     "Win32_UI_Accessibility",
 ] }
 windows-sys = { version = "0.101", features = [

@@ -15,7 +15,7 @@ mod tests;
 use std::{
     collections::VecDeque,
     fs,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::Duration,
 };
 
@@ -30,6 +30,7 @@ use crate::{
     guard::{Display, Drawing, Guard, Press, QUESTION_TIME, Snapshot, State, Whose},
     screen::{Monitor, Rect},
     system::{Piece, Stage, System, Touch, Typed},
+    voice::mouth::Mouth,
 };
 use draw::{Arrow, Words, Writer};
 use layout::{Button, Kind};
@@ -81,6 +82,10 @@ struct Shared {
     drawn_until: Option<Duration>,
     /// Where Mikuda's clickable windows are.
     covers: Vec<Rect>,
+    /// How loud the user is speaking to Mikuda now, up to 100.
+    hearing: Option<u8>,
+    /// A short note for the bar.
+    note: Option<&'static str>,
 }
 
 /// What the guard tells the window.
@@ -88,6 +93,7 @@ struct Shared {
 pub struct Panel {
     system: Arc<dyn System>,
     shared: Arc<Mutex<Shared>>,
+    mouth: Arc<OnceLock<Arc<Mouth>>>,
 }
 
 impl Panel {
@@ -95,11 +101,26 @@ impl Panel {
         Self {
             system,
             shared: Arc::default(),
+            mouth: Arc::default(),
         }
     }
 
     fn lock(&self) -> MutexGuard<'_, Shared> {
         self.shared.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// From now on answers are also spoken.
+    pub fn speak_with(&self, mouth: Arc<Mouth>) {
+        let _ = self.mouth.set(mouth);
+    }
+
+    pub fn hearing(&self, level: Option<u8>) {
+        self.lock().hearing = level;
+    }
+
+    /// Show a note for some seconds.
+    pub fn tell(&self, note: &'static str) {
+        self.lock().note = Some(note);
     }
 
     /// False when the window thread has not run for a while.
@@ -124,6 +145,9 @@ impl Display for Panel {
     }
 
     fn clear(&self) {
+        if let Some(mouth) = self.mouth.get() {
+            mouth.cut();
+        }
         let mut shared = self.lock();
         shared.question = None;
         shared.problem = None;
@@ -134,6 +158,9 @@ impl Display for Panel {
     }
 
     fn finished(&self) {
+        if let Some(mouth) = self.mouth.get() {
+            mouth.finish();
+        }
         let now = self.system.now();
         let mut shared = self.lock();
         shared.question = None;
@@ -147,6 +174,13 @@ impl Display for Panel {
     }
 
     fn say(&self, words: &str) {
+        if let Some(mouth) = self.mouth.get() {
+            mouth.say(words);
+        }
+        self.note(words);
+    }
+
+    fn note(&self, words: &str) {
         self.lock().said = (!words.is_empty()).then(|| Said {
             words: words.into(),
             until: None,
@@ -250,6 +284,8 @@ pub struct Ui {
     asked: Option<String>,
     /// Whether anybody answers requests.
     pub answers: bool,
+    /// How loud the user speaks, for the head.
+    voice: u8,
     pub busy: bool,
 }
 
@@ -298,6 +334,7 @@ impl Ui {
             closed: false,
             asked: None,
             answers: false,
+            voice: 0,
             busy: false,
         };
         ui.first_place();
@@ -619,8 +656,17 @@ impl Ui {
     /// Decide what to show.
     fn view(&mut self, snapshot: &Snapshot) -> View {
         let now = self.system.now();
-        let (question, mut problem, aim, said) = {
+        let talking = self.panel.mouth.get().is_some_and(|mouth| mouth.busy());
+        let (question, mut problem, aim, said, hearing, told) = {
             let mut shared = self.panel.lock();
+            // The words stay at least as long as they are spoken.
+            if talking
+                && let Some(Said {
+                    until: Some(until), ..
+                }) = &mut shared.said
+            {
+                *until = (*until).max(now + DONE);
+            }
             let over = |until: Option<Duration>| until.is_some_and(|until| now >= until);
             if shared.said.as_ref().is_some_and(|said| over(said.until)) {
                 shared.said = None;
@@ -634,8 +680,14 @@ impl Ui {
                 shared.problem.clone(),
                 shared.aim.clone(),
                 shared.said.as_ref().map(|said| said.words.clone()),
+                shared.hearing,
+                shared.note.take(),
             )
         };
+        self.voice = hearing.unwrap_or(0);
+        if let Some(told) = told {
+            self.say(told);
+        }
         // Esc twice, or a newer request, ended the typing.
         if self.typing && snapshot.state != State::Typing {
             self.typing = false;
@@ -663,6 +715,8 @@ impl Ui {
         let mood = match snapshot.state {
             State::Listening => Mood::Listening,
             State::Typing => Mood::Editing,
+            // The talk key is held while the brain only thinks.
+            State::Running if hearing.is_some() => Mood::Listening,
             State::Running if working => Mood::Working,
             State::Running => Mood::Thinking,
             State::Asking => Mood::Asking,
@@ -687,7 +741,7 @@ impl Ui {
         let note = self.note.filter(|_| {
             matches!(
                 snapshot.state,
-                State::Ready | State::Paused | State::Stopped
+                State::Ready | State::Listening | State::Paused | State::Stopped
             )
         });
         let shown = if let Some((note, _)) = note {
@@ -695,10 +749,12 @@ impl Ui {
             words.main = note.into();
             true
         } else if let Some(said) = said.filter(|_| {
-            matches!(
-                mood,
-                Mood::Thinking | Mood::Working | Mood::Done | Mood::Idle
-            )
+            match mood {
+                Mood::Thinking | Mood::Working | Mood::Done | Mood::Idle => true,
+                // A follow-up is open: the answer stays until the user speaks.
+                Mood::Listening => hearing.is_none(),
+                _ => false,
+            }
         }) {
             words.kind = Kind::Reply;
             words.main = said;
@@ -970,7 +1026,7 @@ impl Ui {
         }
         let millis = now.saturating_sub(self.start).as_millis() as u64;
         let since = now.saturating_sub(self.mood_since).as_millis() as u64;
-        (face.grow, face.bob, face.appear) = motion(mood, millis, since, self.hover, 0);
+        (face.grow, face.bob, face.appear) = motion(mood, millis, since, self.hover, self.voice);
         self.angle = turned(self.angle, mood, elapsed);
         face.turn = (self.angle * 10.0) as u16;
         face.blink = mood == Mood::Idle && millis % 4200 < 130;

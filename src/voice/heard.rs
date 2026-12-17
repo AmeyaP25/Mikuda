@@ -2,8 +2,6 @@
 //! it works on the text that Whisper made.
 use std::time::Duration;
 
-use tokio::time::Instant;
-
 /// How long after "Hey Mikuda" the command may follow.
 const ARMED: Duration = Duration::from_secs(8);
 /// How long a follow-up may take after Mikuda is done.
@@ -11,16 +9,12 @@ pub const FOLLOW: Duration = Duration::from_secs(8);
 
 #[derive(Debug, PartialEq)]
 pub enum Voice {
-    /// Show that Mikuda is, or is no longer, listening.
-    Listening(bool),
+    /// The name alone: the request comes next.
+    Listening,
     Command(String),
     Stop,
     /// The conversation is over.
     Bye,
-    /// Show that a follow-up needs no name, or no longer does.
-    Following(bool),
-    /// Something the user should read.
-    Problem(String),
 }
 
 /// Drop the notes Whisper writes for sounds, such as `[BLANK_AUDIO]`.
@@ -218,12 +212,14 @@ pub struct How {
     pub follow: bool,
     /// Mikuda was talking at the same time.
     pub over: bool,
+    /// When the first word came.
+    pub began: Duration,
 }
 
 /// Decides what was meant for Mikuda.
 #[derive(Default)]
 pub struct Ears {
-    pub armed_until: Option<Instant>,
+    pub armed_until: Option<Duration>,
 }
 
 impl Ears {
@@ -240,7 +236,14 @@ impl Ears {
 
     /// `busy` is set while a task runs, when a plain "stop" is enough. `own`
     /// is what Mikuda last said.
-    pub fn hear(&mut self, text: &str, how: How, busy: bool, own: &str) -> Option<Voice> {
+    pub fn hear(
+        &mut self,
+        text: &str,
+        how: How,
+        busy: bool,
+        own: &str,
+        now: Duration,
+    ) -> Option<Voice> {
         let text = clean(text);
         if !text.chars().any(char::is_alphanumeric) || is_made_up(&text) {
             return None;
@@ -251,8 +254,8 @@ impl Ears {
             return match name_within(&text) {
                 _ if words_of(own).iter().any(|w| w == "mikuda") => None,
                 Some("") => {
-                    self.armed_until = Some(Instant::now() + ARMED);
-                    Some(Voice::Listening(true))
+                    self.armed_until = Some(now + ARMED);
+                    Some(Voice::Listening)
                 }
                 rest => rest.map(Self::order),
             };
@@ -260,11 +263,11 @@ impl Ears {
         let armed = self
             .armed_until
             .take()
-            .is_some_and(|until| Instant::now() < until);
+            .is_some_and(|until| how.began < until);
         match after_name(&text) {
             Some("") => {
-                self.armed_until = Some(Instant::now() + ARMED);
-                Some(Voice::Listening(true))
+                self.armed_until = Some(now + ARMED);
+                Some(Voice::Listening)
             }
             Some(rest) => Some(Self::order(rest)),
             None if how.held || armed || (busy && is_stop(&text)) => Some(Self::order(&text)),
@@ -302,50 +305,28 @@ pub fn hint(names: impl IntoIterator<Item = String>) -> String {
     }
 }
 
-/// Keeps a follow-up open while Mikuda works or talks, then for a while more.
-#[derive(Default)]
-pub struct Window {
+/// Keeps a follow-up open while Mikuda works or talks (`active`), then for a
+/// while more. True while it is the user's turn. `hearing` keeps it open in the
+/// middle of a sentence.
+pub fn follow_up(
+    until: &mut Option<Duration>,
+    now: Duration,
     active: bool,
-    shown: bool,
-}
-
-impl Window {
-    /// What to show, if it changed. `hearing` keeps it open mid sentence.
-    pub fn tick(
-        &mut self,
-        until: &mut Option<Instant>,
-        active: bool,
-        paused: bool,
-        hearing: bool,
-    ) -> Option<bool> {
-        let now = Instant::now();
-        let mut show = None;
-        if until.is_some() {
-            if paused {
-                // The user took over, so background talk must not resume.
-                *until = None;
-            } else if active {
-                *until = Some(now + FOLLOW);
-                self.active = true;
-                self.shown = false;
-            } else {
-                if std::mem::take(&mut self.active) {
-                    self.shown = true;
-                    show = Some(true);
-                }
-                if !hearing && until.is_some_and(|end| now > end) {
-                    *until = None;
-                }
-            }
-        }
-        if until.is_none() {
-            self.active = false;
-            if std::mem::take(&mut self.shown) {
-                show = Some(false);
-            }
-        }
-        show
+    paused: bool,
+    hearing: bool,
+) -> bool {
+    let Some(end) = *until else {
+        return false;
+    };
+    if paused {
+        // The user took over, so talk in the room must not start work.
+        *until = None;
+    } else if active {
+        *until = Some(now + FOLLOW);
+    } else if now > end && !hearing {
+        *until = None;
     }
+    until.is_some() && !active
 }
 
 #[cfg(test)]
@@ -383,7 +364,7 @@ mod tests {
                 held,
                 ..How::default()
             };
-            ears.hear(text, how, busy, "")
+            ears.hear(text, how, busy, "", Duration::ZERO)
         };
         let order = |text: &str| Some(Voice::Command(text.into()));
         assert_eq!(hear("open notepad.", false, false), None);
@@ -397,10 +378,7 @@ mod tests {
         assert_eq!(hear("Stop.", false, false), None);
         assert_eq!(hear("Stop.", false, true), Some(Voice::Stop));
         // The name alone, then the command, and only the next one.
-        assert_eq!(
-            hear("Hey Mikuda.", false, false),
-            Some(Voice::Listening(true))
-        );
+        assert_eq!(hear("Hey Mikuda.", false, false), Some(Voice::Listening));
         assert_eq!(hear("open chrome", false, false), order("open chrome"));
         assert_eq!(hear("open chrome", false, false), None);
     }
@@ -421,7 +399,7 @@ mod tests {
             ..How::default()
         };
         let own = "I opened the calculator for you.";
-        let mut hear = |text: &str| ears.hear(text, follow, false, own);
+        let mut hear = |text: &str| ears.hear(text, follow, false, own, Duration::ZERO);
         assert_eq!(hear("Close it."), Some(Voice::Command("Close it".into())));
         assert_eq!(hear("Thank you."), None);
         assert_eq!(hear("I opened the calculator."), None);
@@ -445,33 +423,52 @@ mod tests {
             follow: true,
             ..How::default()
         };
-        let mut ears = Ears::default();
-        assert_eq!(ears.hear("Open the folder.", over, true, own), None);
+        let (mut ears, now) = (Ears::default(), Duration::ZERO);
+        assert_eq!(ears.hear("Open the folder.", over, true, own, now), None);
         assert_eq!(
-            ears.hear("still working. Hey Mikuda, open chrome.", over, true, own),
+            ears.hear(
+                "still working. Hey Mikuda, open chrome.",
+                over,
+                true,
+                own,
+                now
+            ),
             Some(Voice::Command("open chrome".into()))
         );
         assert_eq!(
-            ears.hear("Hey Mikuda.", over, false, "say hey mikuda"),
+            ears.hear("Hey Mikuda.", over, false, "say hey mikuda", now),
             None
         );
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_conversation_closes_after_silence_or_taking_over() {
-        let mut window = Window::default();
-        let mut until = Some(Instant::now() + FOLLOW);
-        assert_eq!(window.tick(&mut until, true, false, false), None);
-        tokio::time::advance(FOLLOW * 2).await;
-        assert_eq!(window.tick(&mut until, true, false, false), None);
-        assert_eq!(window.tick(&mut until, false, false, false), Some(true));
-        tokio::time::advance(FOLLOW * 2).await;
-        assert_eq!(window.tick(&mut until, false, false, true), None);
-        assert_eq!(window.tick(&mut until, false, false, false), Some(false));
+    #[test]
+    fn a_conversation_closes_after_silence_or_taking_over() {
+        let at = Duration::from_secs;
+        let mut until = Some(at(8));
+        assert!(!follow_up(&mut until, at(20), true, false, false));
+        assert!(follow_up(&mut until, at(27), false, false, false));
+        assert!(follow_up(&mut until, at(40), false, false, true));
+        assert!(!follow_up(&mut until, at(40), false, false, false));
         assert_eq!(until, None);
-        until = Some(Instant::now() + FOLLOW);
-        assert_eq!(window.tick(&mut until, false, true, false), None);
+        until = Some(at(50));
+        assert!(!follow_up(&mut until, at(41), false, true, false));
         assert_eq!(until, None);
+    }
+
+    #[test]
+    fn a_request_may_begin_until_eight_seconds_after_the_name() {
+        for (began, heard) in [(7, true), (9, false)] {
+            let mut ears = Ears::default();
+            ears.hear("Hey Mikuda.", How::default(), false, "", Duration::ZERO);
+            let how = How {
+                began: Duration::from_secs(began),
+                ..How::default()
+            };
+            // It is understood some seconds after it began.
+            let now = Duration::from_secs(12);
+            let order = ears.hear("open chrome", how, false, "", now);
+            assert_eq!(order.is_some(), heard, "{began}");
+        }
     }
 
     #[test]

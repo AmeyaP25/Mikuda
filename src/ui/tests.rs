@@ -385,3 +385,37 @@ fn the_cursor_shows_only_while_mikuda_works() {
     rig.pass(DONE + ms(1));
     assert!(!shown(&rig));
 }
+
+#[test]
+fn listening_shows_the_answer_until_the_user_speaks() {
+    let mut rig = rig();
+    let ticket = rig.guard.begin_words().unwrap();
+    rig.panel.say("It is open.");
+    rig.guard.finish(ticket);
+    assert!(rig.guard.listen(true));
+    rig.pass(ms(10));
+    let shown = |rig: &Rig| {
+        let (words, _) = rig.ui.drawn_bar.as_ref().expect("a bar");
+        (words.mood, words.main.clone())
+    };
+    assert_eq!(shown(&rig), (Mood::Listening, "It is open.".into()));
+    rig.panel.hearing(Some(60));
+    rig.pass(ms(10));
+    assert_eq!(shown(&rig), (Mood::Listening, wording::LISTENING.into()));
+    // Stop is there too, and works.
+    let stop = rig.button(Button::Stop);
+    rig.click_at(stop, Whose::User);
+    assert_eq!(rig.guard.state(), State::Stopped);
+}
+
+#[test]
+fn a_note_is_shown_for_some_seconds() {
+    let mut rig = rig();
+    rig.panel.tell(wording::HEARD_NOTHING);
+    rig.pass(ms(10));
+    let (words, _) = rig.ui.drawn_bar.as_ref().expect("a bar");
+    assert_eq!(words.main, wording::HEARD_NOTHING);
+    rig.pass(NOTE);
+    rig.pass(ms(10));
+    assert!(rig.ui.drawn_bar.is_none());
+}

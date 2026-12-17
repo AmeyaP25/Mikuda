@@ -391,7 +391,7 @@ impl Worker {
             match llama.ready() {
                 Ok(true) => {
                     if told {
-                        self.service.display().say("");
+                        self.service.display().note("");
                     }
                     return Ok((llama.server.clone(), llama.sees));
                 }
@@ -405,7 +405,7 @@ impl Worker {
                 told = true;
                 self.service
                     .display()
-                    .say("Loading the local model. The first time takes some minutes.");
+                    .note("Loading the local model. The first time takes some minutes.");
             }
             if self.guard.wait(ticket, Duration::from_millis(200)).is_err() {
                 break;

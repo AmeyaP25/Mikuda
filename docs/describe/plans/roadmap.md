@@ -8,7 +8,7 @@
 | N2 | See, control and stop safely (Windows) | **safety**, action-loop, desktop-windows | 🟨 |
 | N3 | Character, bar and cursor | look, character-and-bar, safety | 🟦 |
 | N4 | Brains and tool server | brains, tool-server, action-loop, safety | 🟦 |
-| N5 | Voice | voice, safety | ⬜ |
+| N5 | Voice | voice, safety | 🟦 |
 | N6 | Instant commands, actions, timers, app window | instant-and-direct, program, look | ⬜ |
 | N7 | Switch over, final check | all | ⬜ |
 | 7 | Four brains, faster | brains, speed | ⬜ |
@@ -67,8 +67,8 @@
 **Done when:** each brain types a line in Notepad.
 
 ### N5: Voice
-- [ ] Microphone, speech detection, Whisper, name, talk key
-- [ ] Kokoro, interrupting, follow-ups
+- [ ] Microphone, speech detection, Whisper, name, talk key (built, the real microphone was never opened)
+- [ ] Kokoro, interrupting, follow-ups (built, nothing was played on real speakers)
 
 **Done when:** the **user** has a spoken conversation of several turns.
 
@@ -137,3 +137,8 @@ Rules: only apps on a short trusted list. The user approves and signs in once, a
 | 2026-12-18 | N4 | Built: the loop, Claude API, local model, Claude Code, tool server (`mikuda mcp`), task times, answers on the bar, drawings, paste, smaller JPEG pictures, stopping after 3 bad requests; commands `brain` and `try brain`. While Mikuda only talks, the user's mouse and keys do not end the work; between actions the mouse may move; during an action everything takes over. On Windows: format, lint, 93 tests and release build pass, lint also passes for the Mac target. The answer and the drawings were drawn to a picture and looked at. Program grew from 2.9 MB to 4.0 MB; libraries: `ureq` with `native-tls`, `serde_json`, `base64`, `getrandom` (MIT or Apache), `jpeg-encoder` (the same, and the IJG license: keep its notice) |
 | 2026-12-18 | N4 | llama.cpp (MIT) from its official GitHub page, build b13368 for NVIDIA cards, is in Mikuda's data folder, 1.4 GB. Its checksum was right and it starts. **Not tested:** any real brain: no model was loaded, Claude's API and Claude Code were not called, so their flags and answers are unproven; Claude Code and Codex with the tool server; anything on the real screen; times, costs and memory; the Linux lint (needs OpenSSL, which this PC does not have for Linux) and the GitHub builds of this commit |
 | 2026-12-18 | N4 | **Decided:** Claude's API uses Sonnet 5.5 with low effort. If it declines a request, Mikuda says so and does not switch to another model in the middle of actions. Another assistant is asked about once on the screen before its first action; the brain the user chose is not. **Left for later:** Claude Code starts again for each message (7); pasting replaces what was on the clipboard; the best picture size is not measured (10); answers are only shown, not spoken (N5); the key is read from `ANTHROPIC_API_KEY` (9) |
+| 2026-12-18 | N2 to N4 | The user was asked how the live tests and the GitHub builds went and gave no results, so nothing is ticked and Windows `Abilities` still says "no". The memory of this Mikuda is still not measured: another Mikuda, started from another folder, was open, and two at once would disturb each other |
+| 2026-12-18 | N5 | Built: microphone, speakers, talk key, own speech detection, Whisper, the name, follow-ups, "bye", cutting in, speaking sentence by sentence, the listening state; commands `voice` and `try voice`. On Windows: format, lint, 135 tests and release build pass; lint also passes for the Mac target. Program grew from 4.0 MB to 4.2 MB; **no new library**, only more parts of `windows` and `windows-sys`. Downloaded, 536 MB, all four checksums right: whisper.cpp b5907 (MIT), the model `base.en` (MIT), sherpa-onnx 2.0.4 (Apache), Kokoro 1.0 (Apache) without its GPL folder. They take 518 MB in Mikuda's data folder |
+| 2026-12-18 | N5 | Measured with the real files but no sound device (`real_files_understand_each_other`, not part of the normal tests): the voice loads in 3.6 s and then uses about 900 MB, Whisper loads in 0.5 s and uses about 210 MB; a short sentence takes 0.4 to 0.6 s to make and 0.4 s to understand. The name was found in all six sentences. "Switch to Figma" was heard as "switched to Figma" |
+| 2026-12-18 | N5 | **Not tested:** a real microphone, real speakers, the real talk key, the user's voice, echo in a real room, the time from speaking to the answer, a spoken conversation with any brain, the Linux lint and the GitHub builds of this commit |
+| 2026-12-18 | N5 | **Decided:** the name is off at first, so the microphone opens only while the key is held; the girl voice; Ctrl+Space. **Changed from the descriptions:** with the key held, up to 28 s count, not 15; a follow-up shows the last answer until the user speaks; Whisper's hint has only open apps, not installed ones. The voice and Whisper load at the first use, so an unused voice takes no memory; with the name on, Whisper loads at the start. **Left for later:** Silero, only if loudness is not good enough with the user's real voice; settings count only after a restart (9); downloading the files from inside Mikuda (9); Mac and Linux (N8, N9). With the name off, "stop" cannot be said while Mikuda talks: use the key |

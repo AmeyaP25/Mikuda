@@ -28,6 +28,8 @@ pub enum Mode {
     /// Like `Start`, but a brain may use the mouse and keyboard although that
     /// was not tested yet.
     TryBrain,
+    /// Hear, and say the same words again. No brain is asked.
+    TryVoice,
     /// Started by another assistant, with no other Mikuda open.
     Tools,
 }
@@ -69,6 +71,15 @@ pub fn run(mode: Mode) -> Result<(), String> {
 
     // Requests go to the brain, and other assistants come in by the door.
     let (ask, requests) = channel();
+    let mut requests = Some(requests);
+    // Dropped before the rest, so the microphone closes first.
+    let mut voice = None;
+    if matches!(mode, Mode::Start | Mode::TryBrain | Mode::TryVoice) {
+        match crate::voice::start(&system, &guard, &panel, ask.clone()) {
+            Ok(running) => voice = Some(running),
+            Err(why) => eprintln!("{why} Mikuda runs without it."),
+        }
+    }
     let service = Service::new(guard.clone(), Arc::new(panel.clone()));
     let mut brain = None;
     let mut _door = None;
@@ -80,7 +91,23 @@ pub fn run(mode: Mode) -> Result<(), String> {
             service: service.clone(),
             system: system.clone(),
         };
-        brain = Some(thread::spawn(move || worker.run(&requests)));
+        let requests = requests.take();
+        brain = Some(thread::spawn(move || {
+            if let Some(requests) = requests {
+                worker.run(&requests);
+            }
+        }));
+    }
+    if mode == Mode::TryVoice {
+        ui.answers = true;
+        let (guard, panel) = (guard.clone(), panel.clone());
+        println!("I repeat what I hear. Nothing is sent anywhere.");
+        let requests = requests.take();
+        brain = Some(thread::spawn(move || {
+            if let Some(requests) = requests {
+                trial::repeat(&guard, &panel, &requests);
+            }
+        }));
     }
     let gone = Arc::new(AtomicBool::new(false));
     if mode == Mode::Tools {
@@ -103,6 +130,9 @@ pub fn run(mode: Mode) -> Result<(), String> {
             break;
         }
         if let Some(request) = ui.take_request() {
+            if let Some(voice) = &voice {
+                voice.warm();
+            }
             let _ = ask.send(request);
         }
         // A moment for the character to appear first.
@@ -119,6 +149,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
     }
     // Nothing may go on without the window.
     guard.stop();
+    drop(voice);
     drop(ask);
     over.store(true, Ordering::Relaxed);
     let _ = pump.join();

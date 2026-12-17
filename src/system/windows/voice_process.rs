@@ -1,4 +1,4 @@
-//! The voice process, `mikuda voice-server`: Kokoro through the sherpa-onnx
+//! The voice process, `mikuda voice-process`: Kokoro through the sherpa-onnx
 //! library. It runs apart from the app, so a fault in the library cannot take
 //! Mikuda down.
 //!
@@ -17,13 +17,8 @@ use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW,
 };
 
-use crate::words;
+use crate::voice::{LIBRARY, LIST, MODEL, TOKENS, VOICES, words};
 
-pub const LIBRARY: &str = "sherpa-onnx-c-api.dll";
-pub const MODEL: &str = "model.onnx";
-pub const VOICES: &str = "voices.bin";
-pub const TOKENS: &str = "tokens.txt";
-pub const LIST: &str = "lexicon-us-en.txt";
 /// Made from the word list, with the endings it lacks.
 const MORE: &str = "mikuda-words.txt";
 

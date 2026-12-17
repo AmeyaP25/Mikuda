@@ -10,7 +10,9 @@ use crate::{
     guard::{Display, Drawing, Event, Guard, Hand, Inbox, Press, Source, Ticket, Whose},
     input::Input,
     screen::{Monitor, Picture, Rect},
-    system::{Abilities, Front, Launch, OpenWindow, System, Touch, WindowAction},
+    system::{
+        Abilities, Caught, Front, Launch, OpenWindow, PIECE, Speaker, System, Touch, WindowAction,
+    },
 };
 
 pub fn ms(time: u64) -> Duration {
@@ -62,6 +64,9 @@ pub struct World {
     pub touches: Vec<Touch>,
     /// Sleeping does not move the clock: the test does.
     pub frozen: bool,
+    /// The open microphone, and how often it was opened.
+    pub microphone: Option<mpsc::SyncSender<Caught>>,
+    pub opened_microphone: u32,
 }
 
 impl World {
@@ -122,11 +127,11 @@ pub fn front(id: &str, app: &str) -> Front {
     }
 }
 
-pub struct Pretend(Mutex<World>);
+pub struct Pretend(Arc<Mutex<World>>);
 
 impl Pretend {
     pub fn new() -> Self {
-        Self(Mutex::new(World {
+        Self(Arc::new(Mutex::new(World {
             clock: ms(10_000),
             monitors: vec![monitor("one", 0, 0, 1280, 720, 96)],
             shade: 100,
@@ -148,7 +153,9 @@ impl Pretend {
             inbox: None,
             touches: Vec::new(),
             frozen: false,
-        }))
+            microphone: None,
+            opened_microphone: 0,
+        })))
     }
 
     pub fn world(&self) -> MutexGuard<'_, World> {
@@ -171,6 +178,54 @@ impl Pretend {
 
     pub fn now_happens(&self, what: Happens) {
         self.world().happen(what);
+    }
+}
+
+struct OpenMicrophone(Arc<Mutex<World>>);
+
+impl Drop for OpenMicrophone {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().microphone = None;
+    }
+}
+
+/// One piece from a microphone: a hum as loud as asked.
+pub fn hum(level: f32) -> Vec<f32> {
+    (0..PIECE)
+        .map(|n| (n as f32 * 0.4).sin() * level * std::f32::consts::SQRT_2)
+        .collect()
+}
+
+/// Speakers that play until somebody cuts them off or the test lets them end.
+#[derive(Default)]
+pub struct Loud {
+    count: Mutex<usize>,
+    playing: Mutex<bool>,
+}
+
+impl Loud {
+    /// How many samples were played in all.
+    pub fn heard(&self) -> usize {
+        *self.count.lock().unwrap()
+    }
+
+    pub fn end(&self) {
+        *self.playing.lock().unwrap() = false;
+    }
+}
+
+impl Speaker for Loud {
+    fn play(&self, sound: &[f32]) {
+        *self.count.lock().unwrap() += sound.len();
+        *self.playing.lock().unwrap() = true;
+    }
+
+    fn cut(&self) {
+        self.end();
+    }
+
+    fn playing(&self) -> bool {
+        *self.playing.lock().unwrap()
     }
 }
 
@@ -290,6 +345,13 @@ impl System for Pretend {
     fn copy(&self, text: &str) -> Result<(), String> {
         self.world().copied.push(text.into());
         Ok(())
+    }
+
+    fn microphone(&self, out: mpsc::SyncSender<Caught>) -> Option<Box<dyn Send>> {
+        let mut world = self.world();
+        world.microphone = Some(out);
+        world.opened_microphone += 1;
+        Some(Box::new(OpenMicrophone(self.0.clone())))
     }
 
     fn open(&self, launch: &Launch) -> Result<(), String> {

@@ -1,6 +1,6 @@
 # Finished files, ours and checked
 
-Checked on 2026-12-18. The Rust files were built together in an empty project on Windows: 29 tests pass, and 3 that touch the real computer or write pictures were not run. They are **not** wired to anything yet. Add each in the phase that needs it.
+Checked on 2026-12-18. The Rust files were built together in an empty project on Windows: 29 tests pass, and 3 that touch the real computer or write pictures were not run. They are **not** wired to anything yet. Add each in the phase that needs it. The voice files are no longer here: N5 moved them to `src/voice` and `src/system/windows` in N5.
 
 | File | What it is | Phase | Changed for the move |
 |---|---|---|---|
@@ -9,10 +9,6 @@ Checked on 2026-12-18. The Rust files were built together in an empty project on
 | `src/character/face.rs` | Eyes for each mood, portrait, jumping dots | N3 | Three drawing helpers left out, see below |
 | `src/character/motion.rs` | Bounce, float, turning cloud | N3 | Cut out of a bigger file |
 | `src/local_model.rs` | Finds a model and runs llama.cpp | N4 | Names |
-| `src/hotkey.rs` | The talk key | N5 | Names |
-| `src/heard.rs` | Was it meant for Mikuda: name, stop, bye, echo | N5 | Sound and Whisper parts left out |
-| `src/words.rs` | Makes text speakable, cuts it into sentences | N5 | Names |
-| `src/voice_process.rs` | Runs Kokoro in its own process. Fits sherpa-onnx 2.0.4 only | N5 | Names |
 | `src/instant_words.rs` | Understands commands with no model | N6 | Only understanding. Doing it is written new |
 | `src/file_requests.rs` | Understands file requests, reads the selection | N6 | Names |
 | `src/actions.rs`, `src/actions/bin.rs` | Zip, rename, move, recycle, pictures, undo | N6 | `asks()` now says plainly if Confirm is needed |

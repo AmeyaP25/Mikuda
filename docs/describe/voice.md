@@ -1,6 +1,6 @@
 # Voice: hearing and speaking
 
-Phase N5. Everything runs on this PC. Finished code: `moved/src/heard.rs`, `hotkey.rs`, `words.rs`, `voice_process.rs`.
+Phase N5. Everything runs on this PC. Code: `src/voice`, and `sound.rs`, `talk_key.rs` and `voice_process.rs` in `src/system/windows`.
 
 ## 1. What the user can do
 
@@ -48,7 +48,7 @@ Switches: wake word on or off, speak replies on or off, girl or boy voice. Follo
 
 ## 5. Was it meant for Mikuda
 
-`moved/src/heard.rs` has the rules and tests. In short:
+`src/voice/heard.rs` has the rules and tests. In short:
 
 - "Stop" alone counts only while work is running.
 - **Voice never says yes** to a risky action.

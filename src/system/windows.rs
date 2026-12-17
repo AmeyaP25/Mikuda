@@ -6,14 +6,20 @@ mod names;
 mod open;
 mod open_windows;
 mod screen;
+mod sound;
 mod stage;
+mod talk_key;
+mod voice_process;
 mod watch;
 
 use std::{
     env,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Child,
-    sync::OnceLock,
+    sync::{
+        Arc, OnceLock,
+        mpsc::{Sender, SyncSender},
+    },
     time::{Duration, Instant},
 };
 
@@ -22,11 +28,14 @@ use windows_sys::Win32::UI::{
     WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW},
 };
 
-use super::{Abilities, Front, Launch, OpenWindow, Stage, System, Touch, WindowAction};
+use super::{
+    Abilities, Caught, Front, Launch, OpenWindow, Speaker, Stage, System, Touch, WindowAction,
+};
 use crate::{
     guard::Inbox,
     input::Input,
     screen::{Monitor, Picture, Rect},
+    voice::settings::TalkKey,
 };
 
 /// Our private mark on everything we send: "MKDA".
@@ -144,6 +153,22 @@ impl System for Windows {
 
     fn keep_with_us(&self, child: &Child) {
         job::add(child);
+    }
+
+    fn microphone(&self, out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
+        Some(sound::microphone(out))
+    }
+
+    fn speaker(&self) -> Option<Arc<dyn Speaker>> {
+        Some(sound::speaker())
+    }
+
+    fn talk_key(&self, key: TalkKey, out: Sender<bool>) -> Result<(), String> {
+        talk_key::watch(key, out)
+    }
+
+    fn voice_process(&self, folder: &Path) -> Result<(), String> {
+        voice_process::serve(folder)
     }
 
     fn big_folder(&self) -> Option<PathBuf> {
