@@ -176,7 +176,7 @@ fn cell(writer: &mut Writer, mood: Mood, shade: (u8, u8, u8), s: f32) -> Option<
     };
     let mut cell = Pixmap::new(free.width as u32, free.height as u32)?;
     cell.fill(Color::from_rgba8(shade.0, shade.1, shade.2, 255));
-    let at = (px(290.0), px(15.0));
+    let at = (px(173.0), px(15.0));
     let shown = view(mood, at, s, Duration::from_millis(520));
     if let Some(words) = &shown.words {
         let mut place = layout::bar(words.kind, at, free, s);

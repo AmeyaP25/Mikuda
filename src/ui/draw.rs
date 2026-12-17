@@ -224,7 +224,7 @@ pub fn bar(
         edge,
     );
     let mut writer = writer;
-    let start = if bar.mirrored { 46.0 * s } else { 16.0 * s };
+    let start = 16.0 * s;
     let color = mood_color(words.mood);
     let row = if words.kind == Kind::Message {
         30.0

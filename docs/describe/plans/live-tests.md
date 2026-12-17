@@ -37,11 +37,11 @@ Each one switches on only after its steps pass. All three were switched on on 20
 
 | # | Run | Look for | Result |
 |---|---|---|---|
-| 10 | `target\release\mikuda.exe demo` | Character and bar go through every mood and state; nothing cut off or overlapping | |
-| 11 | `target\release\mikuda.exe start` | Character and bar near the top of the main screen. Drag it; X shows on hover | |
-| 12 | Close with X, run `start` again | It comes back where it was dragged | |
+| 10 | `target\release\mikuda.exe demo` | Character and bar go through every mood and state; nothing cut off or overlapping | ✅ |
+| 11 | `target\release\mikuda.exe start` | Character and bar near the top of the main screen. Drag it; X shows on hover | ✅ |
+| 12 | Close with X, run `start` again | It comes back where it was dragged | ✅ |
 | 13 | Click the bar, type `hello বাংলা 😀`, Enter | The text shows correctly while typing; an answer comes | |
-| 14 | During 5 to 8 | The soft arrow cursor glides; Mikuda never shows in its own screenshots | |
+| 14 | During 5 to 8 | The soft arrow cursor glides; Mikuda never shows in its own screenshots | ✅ |
 
 ## N4: brains and the tool server
 

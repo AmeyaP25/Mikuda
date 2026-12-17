@@ -75,32 +75,23 @@ pub fn keep_inside(at: (i32, i32), free: Rect, scale: f32) -> (i32, i32) {
 pub struct Bar {
     pub area: Rect,
     pub buttons: Vec<(Button, Rect)>,
-    /// The bar grows to the right, so Stop is at its left end.
-    pub mirrored: bool,
 }
 
-/// The same end of the bar stays put in every state, so Stop never moves under
-/// the user's hand.
+/// In the middle under the character. Every bar with Stop has the same width,
+/// so Stop never moves under the user's hand. Near an edge the bar slides
+/// inside the screen, the same way in every state.
 pub fn bar(kind: Kind, at: (i32, i32), free: Rect, scale: f32) -> Bar {
     let (width, height) = match kind {
         Kind::Stopped => (150.0, 44.0),
-        Kind::Busy => (204.0, 44.0),
-        Kind::Paused => (330.0, 44.0),
-        Kind::Typing => (WIDEST, 44.0),
+        Kind::Busy | Kind::Paused | Kind::Typing => (WIDEST, 44.0),
         Kind::Message => (WIDEST, 60.0),
         Kind::Asking | Kind::Reply => (WIDEST, TALLEST),
     };
-    let (width, height, widest) = (px(width, scale), px(height, scale), px(WIDEST, scale));
+    let (width, height) = (px(width, scale), px(height, scale));
     let middle = at.0 + px(CENTRE.0, scale);
-    // How far the bar reaches past the middle of the cloud.
-    let end = px(102.0, scale);
-    let right = (middle + end).min(free.x + free.width);
-    let mirrored = right - widest < free.x;
-    let left = if mirrored {
-        (middle - end).max(free.x)
-    } else {
-        right - width
-    };
+    let left = (middle - width / 2)
+        .min(free.x + free.width - width)
+        .max(free.x);
     let area = Rect {
         x: left,
         y: at.1 + px(BAR_TOP, scale),
@@ -108,13 +99,12 @@ pub fn bar(kind: Kind, at: (i32, i32), free: Rect, scale: f32) -> Bar {
         height,
     };
     Bar {
-        buttons: buttons(kind, area, mirrored, scale),
+        buttons: buttons(kind, area, scale),
         area,
-        mirrored,
     }
 }
 
-fn buttons(kind: Kind, area: Rect, mirrored: bool, scale: f32) -> Vec<(Button, Rect)> {
+fn buttons(kind: Kind, area: Rect, scale: f32) -> Vec<(Button, Rect)> {
     let p = |points: f32| px(points, scale);
     let place = |from_right: f32, top: f32, width: f32| Rect {
         x: area.x + area.width - p(from_right) - p(width),
@@ -122,18 +112,9 @@ fn buttons(kind: Kind, area: Rect, mirrored: bool, scale: f32) -> Vec<(Button, R
         width: p(width),
         height: p(32.0),
     };
-    let stop = if mirrored {
-        Rect {
-            x: area.x + p(6.0),
-            y: area.y + p(6.0),
-            width: p(32.0),
-            height: p(32.0),
-        }
-    } else {
-        place(6.0, 6.0, 32.0)
-    };
+    let stop = place(6.0, 6.0, 32.0);
     // Where other buttons end, counted from the right.
-    let free = if mirrored { 8.0 } else { 46.0 };
+    let free = 46.0;
     let mut buttons = Vec::new();
     if kind != Kind::Stopped {
         buttons.push((Button::Stop, stop));
@@ -219,6 +200,25 @@ mod tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn the_bar_sits_in_the_middle_under_the_character() {
+        let free = Rect {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1040,
+        };
+        for scale in [1.0, 1.5, 2.0] {
+            let at = (800, 300);
+            let middle = at.0 + px(CENTRE.0, scale);
+            for kind in KINDS {
+                let area = bar(kind, at, free, scale).area;
+                let centre = area.x + area.width / 2;
+                assert!((centre - middle).abs() <= 1, "{kind:?} {scale}");
             }
         }
     }

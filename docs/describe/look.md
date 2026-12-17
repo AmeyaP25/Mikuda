@@ -34,7 +34,7 @@ In points, multiplied by the display scaling.
 | Room for the character | 124 × 116 |
 | Cloud in it | 108 × 108, at 8, 4 |
 | Bar | Starts 102 below the top, tucked under the cloud. Corners 22 |
-| Bar width × height | Stopped 150 × 44 · listening, thinking, working, done 204 × 44 · paused 330 × 44 · typing, error 370 × 44 · asking 370 × 108 |
+| Bar width × height | In the middle under the character. Stopped 150 × 44 · every other state 370 wide, so Stop never moves: 44 high, a message 60, asking and answers 108. Near a screen edge it slides inside |
 | Stop button | Round, 32. Dark circle, cream rounded square of 12 |
 | Resume, Cancel | 78 × 32, corners 14 |
 | Confirm | 92 × 32, corners 14 |
