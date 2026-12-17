@@ -22,6 +22,7 @@
 | Cursor, quick panel and setup are our own new drawings | 2026-12-17 |
 | Mikuda should know what is open without asking a model | 2026-12-17 |
 | The assistant may commit to the new repository, and asks before the first push | 2026-12-17 |
+| The repository is private, and becomes public when Mikuda is done | 2026-12-18 |
 
 ## 3. Chosen while building, not disputed
 
@@ -52,7 +53,6 @@ Never tried for real in the old version: a whole spoken conversation, and most a
 
 | Question | Until answered | Needed by |
 |---|---|---|
-| The repository is public. Keep it so, or private until N7? | Ask before the first push | N1 |
 | Shape and colour of our cursor | Blue, own shape. Show pictures first | N3 |
 | Open source or closed? | No license chosen | N7 |
 | A Mac and a Linux computer to test on? | Marked "not tested" | N8, N9 |
