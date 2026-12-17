@@ -1,0 +1,712 @@
+//! The one place that decides the state, and the only way to the mouse and
+//! keyboard. See `docs/describe/safety.md`.
+//!
+//! Everything that happens arrives in the [`Inbox`]. The guard reads it before
+//! every single thing it sends, under the same lock, so nothing can be pressed
+//! after a stop.
+
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
+};
+
+use crate::{
+    input::{Button, Input, Key},
+    screen::Monitor,
+    system::{Front, System},
+};
+
+/// Two presses of Esc this close together stop everything.
+const ESC_TWICE: Duration = Duration::from_millis(400);
+/// A hand that moved further than this has taken over.
+const MOVED: i64 = 6;
+/// Small moves are added up over this long.
+const MOVE_WINDOW: Duration = Duration::from_millis(300);
+/// How long a question waits for Confirm.
+pub const QUESTION_TIME: Duration = Duration::from_secs(10);
+/// Quiet hands needed before work starts, and the longest wait for them.
+const QUIET: Duration = Duration::from_millis(300);
+const QUIET_AT_MOST: Duration = Duration::from_millis(2500);
+/// How many screenshots stay usable.
+const SHOTS: usize = 16;
+/// The 4th same action in a row is refused.
+const SAME_AT_MOST: u32 = 3;
+/// More unread events than this means the watcher cannot be trusted.
+#[allow(dead_code)] // Only the watchers use it, and Mac and Linux have none yet.
+const INBOX_AT_MOST: usize = 10_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Ready,
+    /// Used from N5.
+    #[allow(dead_code)]
+    Listening,
+    Running,
+    Asking,
+    Paused,
+    /// Used from N3.
+    #[allow(dead_code)]
+    Typing,
+    Stopped,
+}
+
+/// Whose input it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // Some are first used by a later phase.
+pub enum Whose {
+    /// A real hand.
+    User,
+    /// Sent by Mikuda.
+    Mikuda,
+    /// Sent by some other program. Neither pauses nor confirms.
+    Program,
+}
+
+/// What a watcher saw. It never says which key, except Esc.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // Only the watchers use it, and Mac and Linux have none yet.
+pub enum Hand {
+    EscDown,
+    EscUp,
+    /// Some other key was pressed.
+    Key,
+    /// A mouse button was pressed.
+    Press {
+        on_mikuda: bool,
+    },
+    Scroll,
+    Move {
+        dx: i32,
+        dy: i32,
+    },
+}
+
+/// A button on Mikuda's own window.
+#[allow(dead_code)] // Some are first used by a later phase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+    Confirm(u64),
+    Cancel(u64),
+    Stop,
+}
+
+/// Who asks for work or for a resume.
+#[allow(dead_code)] // Some are first used by a later phase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The user's own click, key, voice or typing.
+    User,
+    Model,
+    Tool,
+}
+
+#[allow(dead_code)] // Some are first used by a later phase.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    Hand {
+        from: Whose,
+        what: Hand,
+        at: Duration,
+    },
+    Click {
+        from: Whose,
+        press: Press,
+        at: Duration,
+    },
+    /// A watcher stopped or fell behind.
+    Lost,
+    Resume(Source),
+}
+
+impl Event {
+    /// What is handled first when several things arrive at once.
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Lost => 0,
+            Self::Hand { .. } => 1,
+            Self::Click { .. } => 2,
+            Self::Resume(_) => 3,
+        }
+    }
+}
+
+/// Where watchers and windows put what happened. Adding never waits for work.
+#[derive(Clone, Default)]
+pub struct Inbox(Arc<Mutex<Vec<Event>>>);
+
+impl Inbox {
+    #[allow(dead_code)] // Only the watchers use it, and Mac and Linux have none yet.
+    pub fn push(&self, event: Event) {
+        let mut events = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if events.len() < INBOX_AT_MOST {
+            events.push(event);
+        } else if events.last() != Some(&Event::Lost) {
+            events.push(Event::Lost);
+        }
+    }
+
+    pub fn take(&self) -> Vec<Event> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+}
+
+/// Mikuda's own window with Stop and Confirm. Every method must return at once:
+/// a stuck window must never hold up a stop.
+pub trait Display: Send + Sync {
+    /// Whether a Confirm button can be shown at all.
+    fn can_ask(&self) -> bool;
+    /// Show the question. False if it could not be shown.
+    fn ask(&self, number: u64, what: &str) -> bool;
+    /// Work ended: drop the question, the drawings and the queued voice, and
+    /// show Mikuda's windows again if they were hidden.
+    fn clear(&self);
+    /// Tell the user something went wrong. One plain sentence.
+    fn problem(&self, what: &str);
+}
+
+/// What was on the screen when a screenshot was taken.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shot {
+    pub id: u64,
+    pub monitor: Monitor,
+    pub monitors: Vec<Monitor>,
+    pub front: Option<Front>,
+}
+
+/// Why something was not done.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// Not done, and the work goes on. Says why.
+    Refused(String),
+    /// The work is over: stopped, paused, replaced or broken.
+    Ended,
+}
+
+/// The number of one piece of work. Old numbers are refused.
+pub type Ticket = u64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Held {
+    Key(Key),
+    Button(Button),
+}
+
+impl Held {
+    fn up(self) -> Input {
+        match self {
+            Self::Key(key) => Input::KeyUp(key),
+            Self::Button(button) => Input::ButtonUp(button),
+        }
+    }
+}
+
+struct Question {
+    number: u64,
+    until: Duration,
+    yes: bool,
+}
+
+/// What two actions share when they count as the same.
+#[derive(Clone, Debug)]
+pub struct Sameness {
+    pub what: String,
+    /// Parts of the picture, for anything done at a place.
+    pub at: Option<(f32, f32)>,
+}
+
+impl Sameness {
+    fn matches(&self, other: &Self) -> bool {
+        const CLOSE: f32 = 0.008;
+        self.what == other.what
+            && match (self.at, other.at) {
+                (Some(a), Some(b)) => (a.0 - b.0).abs() < CLOSE && (a.1 - b.1).abs() < CLOSE,
+                (a, b) => a == b,
+            }
+    }
+}
+
+struct Inner {
+    state: State,
+    run: Ticket,
+    /// Keys and buttons now down. Kept here, outside the work, so they can be
+    /// let go even if the work dies.
+    held: Vec<Held>,
+    /// A release failed and is still being tried.
+    stuck: bool,
+    question: Option<Question>,
+    questions: u64,
+    shots: VecDeque<Shot>,
+    shot_count: u64,
+    last_same: Option<(Sameness, u32)>,
+    /// Waiting for the hands to come off: nothing counts as a takeover yet.
+    settling: bool,
+    last_hand: Option<Duration>,
+    esc_down: bool,
+    last_esc: Option<Duration>,
+    moves: VecDeque<(Duration, i32, i32)>,
+}
+
+/// Things to tell the display, after the lock is let go.
+#[derive(Default)]
+struct Tell {
+    clear: bool,
+    problem: Option<&'static str>,
+}
+
+pub struct Guard {
+    system: Arc<dyn System>,
+    display: Arc<dyn Display>,
+    inbox: Inbox,
+    inner: Mutex<Inner>,
+    /// One of the `try` commands, which test what `Abilities` still says "no" to.
+    trial: bool,
+}
+
+impl Guard {
+    pub fn new(system: Arc<dyn System>, display: Arc<dyn Display>) -> Self {
+        Self {
+            system,
+            display,
+            trial: false,
+            inbox: Inbox::default(),
+            inner: Mutex::new(Inner {
+                state: State::Ready,
+                run: 0,
+                held: Vec::new(),
+                stuck: false,
+                question: None,
+                questions: 0,
+                shots: VecDeque::new(),
+                shot_count: 0,
+                last_same: None,
+                settling: false,
+                last_hand: None,
+                esc_down: false,
+                last_esc: None,
+                moves: VecDeque::new(),
+            }),
+        }
+    }
+
+    /// For the `try` commands only. The watchers are still needed.
+    pub fn for_trial(mut self) -> Self {
+        self.trial = true;
+        self
+    }
+
+    pub fn system(&self) -> &dyn System {
+        &*self.system
+    }
+
+    /// Start the watchers. Without them nothing may act.
+    pub fn start_watching(&self) -> Result<(), String> {
+        self.system.watch(self.inbox.clone())
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Read the inbox, then run `then`, under one lock.
+    fn with<T>(&self, then: impl FnOnce(&mut Inner, &mut Tell) -> T) -> T {
+        let mut tell = Tell::default();
+        let result = {
+            let mut inner = self.lock();
+            self.read(&mut inner, &mut tell);
+            then(&mut inner, &mut tell)
+        };
+        if tell.clear {
+            self.display.clear();
+        }
+        if let Some(problem) = tell.problem {
+            self.display.problem(problem);
+        }
+        result
+    }
+
+    /// Handle what has happened. Call often while nothing else does.
+    pub fn tick(&self) {
+        self.with(|_, _| ());
+    }
+
+    pub fn state(&self) -> State {
+        self.with(|inner, _| inner.state)
+    }
+
+    fn read(&self, inner: &mut Inner, tell: &mut Tell) {
+        let now = self.system.now();
+        // Time limits first.
+        if inner.state == State::Asking && inner.question.as_ref().is_some_and(|q| now >= q.until) {
+            self.end(inner, tell, State::Paused);
+        }
+        let working = matches!(inner.state, State::Running | State::Asking);
+        if working && !self.system.watching() {
+            self.end(inner, tell, State::Stopped);
+            tell.problem = Some("I can no longer see your mouse and keyboard, so I stopped.");
+        }
+        let mut events = self.inbox.take();
+        events.sort_by_key(Event::rank);
+        for event in events {
+            match event {
+                Event::Lost => {
+                    self.end(inner, tell, State::Stopped);
+                    tell.problem = Some("I fell behind your mouse and keyboard, so I stopped.");
+                }
+                Event::Hand {
+                    from: Whose::User,
+                    what,
+                    at,
+                } => self.hand(inner, tell, what, at),
+                Event::Click {
+                    from: Whose::User,
+                    press,
+                    at,
+                } => match press {
+                    Press::Stop => self.end(inner, tell, State::Stopped),
+                    Press::Cancel(number) => {
+                        if inner.question.as_ref().is_some_and(|q| q.number == number) {
+                            self.end(inner, tell, State::Paused);
+                        }
+                    }
+                    Press::Confirm(number) => {
+                        let asked = inner.state == State::Asking;
+                        match &mut inner.question {
+                            Some(q) if asked && q.number == number && at < q.until => {
+                                q.yes = true;
+                                inner.state = State::Running;
+                            }
+                            Some(q) if q.number == number && at >= q.until => {
+                                self.end(inner, tell, State::Paused);
+                            }
+                            _ => {}
+                        }
+                    }
+                },
+                // Input and clicks that no hand made are not the user.
+                Event::Hand { .. } | Event::Click { .. } => {}
+                Event::Resume(source) => {
+                    if source == Source::User
+                        && matches!(inner.state, State::Paused | State::Stopped)
+                        && !inner.stuck
+                    {
+                        inner.state = State::Ready;
+                    }
+                }
+            }
+        }
+        if inner.stuck {
+            self.release(inner);
+        }
+    }
+
+    /// A real hand did something.
+    fn hand(&self, inner: &mut Inner, tell: &mut Tell, what: Hand, at: Duration) {
+        let took_over = match what {
+            Hand::EscUp => {
+                inner.esc_down = false;
+                false
+            }
+            // Holding Esc repeats it: that is still one press.
+            Hand::EscDown if inner.esc_down => false,
+            Hand::EscDown => {
+                inner.esc_down = true;
+                let twice = inner
+                    .last_esc
+                    .is_some_and(|last| at.saturating_sub(last) <= ESC_TWICE);
+                inner.last_esc = (!twice).then_some(at);
+                if twice {
+                    inner.last_hand = Some(at);
+                    self.end(inner, tell, State::Stopped);
+                    return;
+                }
+                true
+            }
+            Hand::Key | Hand::Scroll => true,
+            Hand::Press { on_mikuda } => !on_mikuda,
+            Hand::Move { dx, dy } => {
+                inner.moves.push_back((at, dx, dy));
+                while inner
+                    .moves
+                    .front()
+                    .is_some_and(|first| at.saturating_sub(first.0) > MOVE_WINDOW)
+                {
+                    inner.moves.pop_front();
+                }
+                let (x, y) = inner.moves.iter().fold((0_i64, 0_i64), |sum, step| {
+                    (sum.0 + i64::from(step.1), sum.1 + i64::from(step.2))
+                });
+                let moved = x * x + y * y > MOVED * MOVED;
+                if !moved {
+                    return;
+                }
+                // While asking, the hand must be free to reach Confirm.
+                if inner.state == State::Asking {
+                    inner.last_hand = Some(at);
+                    return;
+                }
+                true
+            }
+        };
+        if !took_over {
+            return;
+        }
+        inner.last_hand = Some(at);
+        if matches!(inner.state, State::Running | State::Asking) && !inner.settling {
+            self.end(inner, tell, State::Paused);
+        }
+    }
+
+    /// The same steps for every ending.
+    fn end(&self, inner: &mut Inner, tell: &mut Tell, next: State) {
+        inner.run += 1;
+        inner.question = None;
+        inner.shots.clear();
+        inner.last_same = None;
+        inner.settling = false;
+        inner.moves.clear();
+        inner.state = next;
+        self.release(inner);
+        if inner.stuck {
+            if next != State::Stopped {
+                inner.state = State::Paused;
+            }
+            tell.problem = Some("I could not let go of a key or button. Press it once yourself.");
+        }
+        tell.clear = true;
+    }
+
+    /// Let go of everything, the last one pressed first. One that fails stays
+    /// on the list and is tried again.
+    fn release(&self, inner: &mut Inner) {
+        let mut failed = Vec::new();
+        while let Some(held) = inner.held.pop() {
+            if self.system.send(held.up()).is_err() {
+                failed.push(held);
+            }
+        }
+        failed.reverse();
+        inner.held = failed;
+        inner.stuck = !inner.held.is_empty();
+    }
+
+    /// Start a piece of work. A newer request from the user ends the old one.
+    pub fn begin(&self, source: Source) -> Result<Ticket, String> {
+        self.with(|inner, tell| {
+            if !self.trial && !self.system.abilities().may_act() {
+                return Err("Mikuda cannot control this computer yet.".into());
+            }
+            if !self.system.watching() {
+                return Err("I cannot see your mouse and keyboard, so I will not act.".into());
+            }
+            if inner.stuck {
+                return Err("A key or button is still stuck.".into());
+            }
+            let user = source == Source::User;
+            match inner.state {
+                State::Paused | State::Stopped if !user => {
+                    return Err("Only the user can start again.".into());
+                }
+                State::Running | State::Asking if !user => {
+                    return Err("I am already working.".into());
+                }
+                State::Running | State::Asking => self.end(inner, tell, State::Ready),
+                _ => {}
+            }
+            inner.run += 1;
+            inner.state = State::Running;
+            inner.shots.clear();
+            inner.last_same = None;
+            inner.moves.clear();
+            inner.settling = false;
+            Ok(inner.run)
+        })
+    }
+
+    fn alive(inner: &Inner, ticket: Ticket) -> Result<(), Trouble> {
+        if inner.run == ticket && inner.state == State::Running {
+            Ok(())
+        } else {
+            Err(Trouble::Ended)
+        }
+    }
+
+    /// Whether this work may still go on.
+    pub fn check(&self, ticket: Ticket) -> Result<(), Trouble> {
+        self.with(|inner, _| Self::alive(inner, ticket))
+    }
+
+    /// The work is done.
+    pub fn finish(&self, ticket: Ticket) {
+        self.with(|inner, tell| {
+            if inner.run == ticket && matches!(inner.state, State::Running | State::Asking) {
+                self.end(inner, tell, State::Ready);
+            }
+        });
+    }
+
+    /// The only way to send anything to the computer.
+    pub fn send(&self, ticket: Ticket, input: Input) -> Result<(), Trouble> {
+        self.with(|inner, tell| {
+            Self::alive(inner, ticket)?;
+            if self.system.send(input).is_err() {
+                // What was typed is never written down.
+                self.end(inner, tell, State::Ready);
+                tell.problem = Some("Windows did not take my input, so I stopped that task.");
+                return Err(Trouble::Ended);
+            }
+            match input {
+                Input::KeyDown(key) => inner.held.push(Held::Key(key)),
+                Input::ButtonDown(button) => inner.held.push(Held::Button(button)),
+                Input::KeyUp(key) => inner.held.retain(|held| *held != Held::Key(key)),
+                Input::ButtonUp(button) => {
+                    inner.held.retain(|held| *held != Held::Button(button));
+                }
+                _ => {}
+            }
+            Ok(())
+        })
+    }
+
+    /// Wait, ending early if the work ends.
+    pub fn wait(&self, ticket: Ticket, time: Duration) -> Result<(), Trouble> {
+        let until = self.system.now() + time;
+        loop {
+            self.check(ticket)?;
+            let left = until.saturating_sub(self.system.now());
+            if left.is_zero() {
+                return Ok(());
+            }
+            self.system.sleep(left.min(Duration::from_millis(8)));
+        }
+    }
+
+    /// Wait until the user's hands are off, before the first action.
+    pub fn wait_for_hands_off(&self, ticket: Ticket) -> Result<(), Trouble> {
+        let start = self.system.now();
+        self.with(|inner, _| {
+            Self::alive(inner, ticket)?;
+            inner.settling = true;
+            Ok(())
+        })?;
+        loop {
+            let now = self.system.now();
+            let quiet = self.with(|inner, _| {
+                Self::alive(inner, ticket)?;
+                let since = inner.last_hand.map_or(start, |last| last.max(start));
+                Ok(now.saturating_sub(since) >= QUIET)
+            })?;
+            let free = quiet && !self.system.hands_down();
+            if free || now.saturating_sub(start) >= QUIET_AT_MOST {
+                return self.with(|inner, _| {
+                    inner.settling = false;
+                    inner.moves.clear();
+                    Self::alive(inner, ticket)
+                });
+            }
+            self.system.sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Remember a screenshot, and give it its number.
+    pub fn keep_shot(&self, ticket: Ticket, mut shot: Shot) -> Result<Shot, Trouble> {
+        self.with(|inner, _| {
+            Self::alive(inner, ticket)?;
+            inner.shot_count += 1;
+            shot.id = inner.shot_count;
+            inner.shots.push_back(shot.clone());
+            if inner.shots.len() > SHOTS {
+                inner.shots.pop_front();
+            }
+            Ok(shot)
+        })
+    }
+
+    pub fn shot(&self, ticket: Ticket, id: u64) -> Result<Shot, Trouble> {
+        self.with(|inner, _| {
+            Self::alive(inner, ticket)?;
+            inner
+                .shots
+                .iter()
+                .find(|shot| shot.id == id)
+                .cloned()
+                .ok_or_else(|| Trouble::Refused("That screenshot is too old. Look again.".into()))
+        })
+    }
+
+    /// Count an action. Refuses the 4th same one in a row, and those after it.
+    pub fn count_same(&self, ticket: Ticket, same: Sameness) -> Result<(), Trouble> {
+        self.with(|inner, _| {
+            Self::alive(inner, ticket)?;
+            let times = match &inner.last_same {
+                Some((last, times)) if last.matches(&same) => times + 1,
+                _ => 1,
+            };
+            inner.last_same = Some((same, times));
+            if times > SAME_AT_MOST {
+                return Err(Trouble::Refused(
+                    "That was asked 4 times in a row. Try something else.".into(),
+                ));
+            }
+            Ok(())
+        })
+    }
+
+    /// Show a question and wait for a real click on Confirm. `Ok` means yes,
+    /// and it can only be used once.
+    pub fn ask(&self, ticket: Ticket, what: &str) -> Result<(), Trouble> {
+        if !self.display.can_ask() {
+            return Err(Trouble::Refused(
+                "This needs your Confirm, and there is no Confirm button yet, so I will not do it."
+                    .into(),
+            ));
+        }
+        let number = self.with(|inner, _| {
+            Self::alive(inner, ticket)?;
+            inner.questions += 1;
+            inner.question = Some(Question {
+                number: inner.questions,
+                until: self.system.now() + QUESTION_TIME,
+                yes: false,
+            });
+            inner.state = State::Asking;
+            Ok(inner.questions)
+        })?;
+        if !self.display.ask(number, what) {
+            self.with(|inner, tell| {
+                self.end(inner, tell, State::Stopped);
+                tell.problem = Some("I could not show my window, so I stopped.");
+            });
+            return Err(Trouble::Ended);
+        }
+        loop {
+            let answer = self.with(|inner, _| {
+                if inner.run != ticket {
+                    return Some(Err(Trouble::Ended));
+                }
+                match &inner.question {
+                    Some(q) if q.number == number && q.yes => {
+                        inner.question = None;
+                        Some(Ok(()))
+                    }
+                    Some(q) if q.number == number => None,
+                    _ => Some(Err(Trouble::Refused("The request was taken back.".into()))),
+                }
+            });
+            if let Some(answer) = answer {
+                return answer;
+            }
+            self.system.sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// The model took its request back: Confirm must not run it.
+    #[allow(dead_code)]
+    pub fn withdraw(&self) {
+        self.with(|inner, _| {
+            if inner.question.take().is_some() && inner.state == State::Asking {
+                inner.state = State::Running;
+            }
+        });
+    }
+}

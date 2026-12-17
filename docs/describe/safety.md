@@ -89,7 +89,7 @@ The same steps for every ending: pause, stop, time limit, error, crash of the wo
 |---|---|
 | Keys | Delete or Backspace, alone or with others. Enter together with another key (Ctrl+Enter often sends) |
 | Enter alone **[new]** | The front app is for chat or mail, or the stated reason is risky |
-| Typing text | It contains a dangerous command word, see below |
+| Typing text | It contains a dangerous command word, see below. Or it has a new line and the front app is for chat or mail **[new]** |
 | Click or drag | The name of the target is risky |
 | Any request by name | Its name, target or expected result is risky |
 | Files | Every delete. Moving or renaming more than 10 things. Undoing something Mikuda made, as that recycles it |

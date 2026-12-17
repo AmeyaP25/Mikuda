@@ -1,19 +1,33 @@
+mod act;
+mod guard;
+mod input;
+mod risk;
+mod screen;
 mod system;
+mod trial;
+
+#[cfg(test)]
+mod pretend;
+#[cfg(test)]
+mod tests;
 
 use std::process::ExitCode;
 
-const HELP: &str = "Use: mikuda [--help | --version]";
+const HELP: &str = "Use: mikuda [--help | --version | watch | windows | try notepad|long|drag]";
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|word| word.to_string_lossy().into_owned())
         .collect();
-    match answer(&words, system::current()) {
-        Ok(text) => {
-            println!("{text}");
-            ExitCode::SUCCESS
-        }
+    let done = match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["watch"] => trial::watch(),
+        ["windows"] => trial::windows(),
+        ["try", what] => trial::run(what),
+        _ => answer(&words, system::current()).map(|text| println!("{text}")),
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
         Err(problem) => {
             eprintln!("{problem}");
             ExitCode::FAILURE
@@ -37,21 +51,9 @@ fn answer(words: &[String], system: &dyn system::System) -> Result<String, Strin
 }
 
 #[cfg(test)]
-mod tests {
+mod main_tests {
     use super::*;
-    use system::{Abilities, System};
-
-    struct Pretend;
-
-    impl System for Pretend {
-        fn name(&self) -> &'static str {
-            "a pretend desktop"
-        }
-
-        fn abilities(&self) -> Abilities {
-            Abilities::NONE
-        }
-    }
+    use pretend::Pretend;
 
     fn words(line: &str) -> Vec<String> {
         line.split_whitespace().map(String::from).collect()
@@ -59,15 +61,15 @@ mod tests {
 
     #[test]
     fn says_what_it_can_do_here() {
-        let text = answer(&[], &Pretend).unwrap();
+        let text = answer(&[], &Pretend::new()).unwrap();
         assert!(text.contains("a pretend desktop"), "{text}");
-        assert!(text.contains("cannot see or control the screen"), "{text}");
+        assert!(text.contains("can see and control"), "{text}");
     }
 
     #[test]
     fn a_wrong_word_is_refused() {
         for line in ["dance", "--version now"] {
-            assert!(answer(&words(line), &Pretend).is_err(), "{line}");
+            assert!(answer(&words(line), &Pretend::new()).is_err(), "{line}");
         }
     }
 }

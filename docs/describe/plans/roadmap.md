@@ -5,7 +5,7 @@
 | # | Phase | Read | Status |
 |---|---|---|---|
 | N1 | Empty project on three systems | program, desktop-windows | 🟦 |
-| N2 | See, control and stop safely (Windows) | **safety**, action-loop, desktop-windows | ⬜ |
+| N2 | See, control and stop safely (Windows) | **safety**, action-loop, desktop-windows | 🟨 |
 | N3 | Character, bar and cursor | look, character-and-bar, safety | ⬜ |
 | N4 | Brains and tool server | brains, tool-server, action-loop, safety | ⬜ |
 | N5 | Voice | voice, safety | ⬜ |
@@ -41,12 +41,12 @@
 - [x] Descriptions, plans and finished files copied in. New `CLAUDE.md` and `README.md`
 - [x] Rust project `mikuda` with one boundary for everything that depends on the system
 - [x] Finished files added in the phase that needs them, not all at once
-- [ ] GitHub builds on Windows, Mac and Linux (set up and pushed; result not seen yet)
+- [x] GitHub builds on Windows, Mac and Linux (the user sent a picture of both runs green, 2026-12-18)
 
 **Done when:** an empty Mikuda builds on all three and is in the user's repository.
 
 ### N2: See, control, stop safely
-- [ ] First the pretend desktop and the safety rules with their tests, then real input
+- [ ] First the pretend desktop and the safety rules with their tests (done), then real input (written, not tried)
 - [ ] Stop, Esc twice, taking over, letting go of keys, asking first with the **name check**
 - [ ] Pictures, several monitors, scaling, mouse, keyboard, any language
 - [ ] Open windows: list, switch, minimize, close
@@ -128,3 +128,5 @@ Rules: only apps on a short trusted list. The user approves and signs in once, a
 |---|---|---|
 | 2026-12-18 | Before N1 | Descriptions, plans and checked files prepared. No code here yet |
 | 2026-12-18 | N1 | Project, `src/system` boundary, icon and GitHub builds made and pushed to the private repository. On Windows: format, lint, 4 tests and release build pass; program is 375 KB, no libraries. **Not tested:** the GitHub builds (result not seen), so Mac and Linux are not known to build; the icon was not looked at in File Explorer |
+| 2026-12-18 | N2 | Built: pretend desktop, safety rules, watchers, screen, mouse, keyboard, windows, name check, `try` commands. On Windows: format, lint, 44 tests and release build pass. Program grew from 375 KB to 624 KB; libraries: `windows-sys`, `windows` (Microsoft, MIT or Apache). `Abilities` still says "no"; only the `try` commands act, in a marked trial mode that still needs the watchers. **Not tested:** anything on the real computer; the GitHub builds of this commit |
+| 2026-12-18 | N2 | **Left for later:** Confirm, so risky actions are refused (N3); leaving Mikuda's windows out of pictures (N3, there are none yet); smaller JPEG pictures, stopping after 3 bad actions (N4); drawing and paste (N4); file actions (N6). A watcher that Windows removes while nothing is being sent is noticed only at the next send |

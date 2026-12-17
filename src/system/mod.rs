@@ -4,6 +4,14 @@
 //! is on. Screen, input, windows and the watchers are added to the trait in the
 //! phase that builds them.
 
+use std::time::Duration;
+
+use crate::{
+    guard::Inbox,
+    input::Input,
+    screen::{Monitor, Picture, Rect},
+};
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -21,13 +29,123 @@ use windows::Windows as Current;
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 compile_error!("Mikuda is made for Windows, Mac and Linux only");
 
-pub trait System {
+/// The window in front.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Front {
+    pub id: String,
+    /// The program's file name without its ending.
+    pub app: String,
+    pub title: String,
+    pub area: Rect,
+    /// Runs as administrator, so a normal program cannot control it.
+    pub elevated: bool,
+}
+
+/// A window with a button on the taskbar.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenWindow {
+    pub id: String,
+    pub title: String,
+    pub app: String,
+    pub minimized: bool,
+    pub front: bool,
+}
+
+#[allow(dead_code)] // Some are first used by a later phase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowAction {
+    Show,
+    Minimize,
+    Maximize,
+    /// Only asks the app, which may ask about unsaved work.
+    Close,
+}
+
+/// Something to open. Never through a command line, so text cannot become a
+/// command.
+#[allow(dead_code)] // Some are first used by a later phase.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Launch {
+    Website(String),
+    /// A name or a Start menu entry. Never a path.
+    App(String),
+}
+
+impl Launch {
+    pub fn target(&self) -> &str {
+        match self {
+            Self::Website(target) | Self::App(target) => target,
+        }
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        let target = self.target();
+        if target.chars().any(char::is_control) || target.trim() != target || target.is_empty() {
+            return Err("That is not a name or address I can open.".into());
+        }
+        match self {
+            Self::Website(address) => {
+                let lower = address.to_ascii_lowercase();
+                let rest = lower
+                    .strip_prefix("https://")
+                    .or_else(|| lower.strip_prefix("http://"))
+                    .ok_or("Only http and https websites can be opened.")?;
+                let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+                // A name before "@" can pretend to be the site.
+                let real = !host.contains('@')
+                    && host.split(':').next().is_some_and(|name| {
+                        name == "localhost"
+                            || (name.contains('.') && name.split('.').all(|p| !p.is_empty()))
+                    });
+                if !real || address.contains(char::is_whitespace) || address.contains('\\') {
+                    return Err("That is not a real website address.".into());
+                }
+            }
+            Self::App(name) => {
+                if name.starts_with('-') || name.contains(['\\', '/', ':', '"']) {
+                    return Err("Name an app, not a path or an option.".into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+pub trait System: Send + Sync {
     fn name(&self) -> &'static str;
 
     /// What is possible here, right now.
     fn abilities(&self) -> Abilities;
-}
 
+    /// Time since some fixed moment.
+    fn now(&self) -> Duration;
+    fn sleep(&self, time: Duration);
+
+    /// Always in the same order while the monitors do not change.
+    fn monitors(&self) -> Result<Vec<Monitor>, String>;
+    /// A picture of one monitor, without Mikuda's own windows.
+    fn capture(&self, monitor: &Monitor) -> Result<Picture, String>;
+    fn front(&self) -> Option<Front>;
+    fn pointer(&self) -> (i32, i32);
+    /// Send one event, marked as ours.
+    fn send(&self, input: Input) -> Result<(), String>;
+
+    /// Start watching the user. Returns only once the watchers really run.
+    fn watch(&self, inbox: Inbox) -> Result<(), String>;
+    /// False when a watcher stopped or fell behind.
+    fn watching(&self) -> bool;
+    /// Whether any key or mouse button is down. Never says which.
+    fn hands_down(&self) -> bool;
+
+    /// The real name of what is at a place, if the system knows it quickly.
+    fn name_at(&self, x: i32, y: i32) -> Option<String>;
+
+    fn windows(&self) -> Vec<OpenWindow>;
+    /// False if it could not be done.
+    fn window(&self, action: WindowAction, id: &str) -> bool;
+    fn open(&self, launch: &Launch) -> Result<(), String>;
+}
 /// Everything is "no" until it is built and tested.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Abilities {
@@ -58,6 +176,11 @@ impl Abilities {
             "It cannot see or control the screen yet."
         }
     }
+}
+
+/// The same, to hand to the guard.
+pub fn shared() -> std::sync::Arc<dyn System> {
+    std::sync::Arc::new(Current)
 }
 
 /// The system this program was built for.
@@ -105,5 +228,30 @@ mod tests {
             &mut found,
         );
         assert!(found.is_empty(), "move this behind src/system: {found:?}");
+    }
+}
+#[cfg(test)]
+mod launch_tests {
+    use super::Launch;
+
+    #[test]
+    fn only_real_websites_and_app_names() {
+        for good in ["https://example.com/a?b=1", "http://localhost:3000"] {
+            assert!(Launch::Website(good.into()).check().is_ok(), "{good}");
+        }
+        for bad in [
+            "file:///C:/x",
+            "javascript:alert(1)",
+            "https://",
+            "https://word",
+            "https://bank.com@evil.com",
+            "https://a.com b",
+        ] {
+            assert!(Launch::Website(bad.into()).check().is_err(), "{bad}");
+        }
+        assert!(Launch::App("notepad".into()).check().is_ok());
+        for bad in ["", "-x", "C:\\a.exe", "../a", "note\npad", " notepad"] {
+            assert!(Launch::App(bad.into()).check().is_err(), "{bad:?}");
+        }
     }
 }

@@ -1,0 +1,502 @@
+//! From one action to clicks and keys. Every action passes the safety checks
+//! first. See `docs/describe/action-loop.md`.
+
+use std::time::Duration;
+
+use crate::{
+    guard::{Guard, Sameness, Shot, Ticket, Trouble},
+    input::{Button, Input, Key, combination},
+    risk,
+    screen::{Monitor, Picture, Rect, on_a_screen, same_inside},
+    system::{Launch, WindowAction},
+};
+
+/// The pointer glides for this long.
+const GLIDE: Duration = Duration::from_millis(180);
+const GLIDE_STEP: Duration = Duration::from_millis(8);
+/// How far the path bends, as a part of the distance.
+const BEND: f32 = 0.08;
+const DRAG_STEPS: i32 = 12;
+const LETTER_GAP: Duration = Duration::from_millis(8);
+
+/// Points are parts of the picture from 0 to 1, from its top left.
+pub type Point = (f32, f32);
+
+#[allow(dead_code)] // Some are first used by a later phase.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    /// Take a screenshot and change nothing.
+    Look,
+    Move(Point),
+    Click {
+        at: Point,
+        button: Button,
+        times: u8,
+        /// What is being clicked, in a few words.
+        name: String,
+    },
+    Drag {
+        from: Point,
+        to: Point,
+        name: String,
+    },
+    /// Up is positive.
+    Scroll {
+        at: Point,
+        steps: i32,
+    },
+    /// One combination, such as `Ctrl+L`.
+    Keys(String),
+    Type(String),
+    Wait(u64),
+    Open(Launch),
+    Window {
+        action: WindowAction,
+        id: String,
+    },
+}
+
+pub struct Request {
+    pub action: Action,
+    /// The screenshot it was decided on. Not needed to look or wait.
+    pub shot: u64,
+    /// Why, and what should happen.
+    pub reason: String,
+}
+
+/// The new screenshot after an action.
+#[allow(dead_code)] // Some are first used by a later phase.
+pub struct Seen {
+    pub shot: Shot,
+    #[allow(dead_code)] // Some are first used by a later phase.
+    pub picture: Picture,
+}
+
+/// Done. `None` means done, but the result could not be seen.
+pub type Done = Option<Seen>;
+
+fn refused<T>(why: impl Into<String>) -> Result<T, Trouble> {
+    Err(Trouble::Refused(why.into()))
+}
+
+fn inside(point: Point) -> bool {
+    (0.0..=1.0).contains(&point.0) && (0.0..=1.0).contains(&point.1)
+}
+
+/// Check every value before doing anything.
+fn check(action: &Action) -> Result<(), Trouble> {
+    let points = match action {
+        Action::Move(at) | Action::Scroll { at, .. } | Action::Click { at, .. } => vec![*at],
+        Action::Drag { from, to, .. } => vec![*from, *to],
+        _ => Vec::new(),
+    };
+    if !points.into_iter().all(inside) {
+        return refused("A point must be between 0 and 1.");
+    }
+    match action {
+        Action::Click { name, .. } | Action::Drag { name, .. } if name.trim().is_empty() => {
+            refused("Say what you are clicking.")
+        }
+        Action::Click { times, .. } if !(1..=3).contains(times) => {
+            refused("Click 1, 2 or 3 times.")
+        }
+        Action::Scroll { steps: 0, .. } => refused("Scroll at least 1 step."),
+        Action::Scroll { steps, .. } if steps.unsigned_abs() > 100 => {
+            refused("Scroll at most 100 steps.")
+        }
+        Action::Type(text) if text.is_empty() => refused("There is no text to type."),
+        Action::Wait(time) if *time > 60_000 => refused("Wait at most 60 seconds."),
+        Action::Keys(keys) => combination(keys).map(|_| ()).or_else(refused),
+        Action::Open(launch) => launch.check().or_else(refused),
+        _ => Ok(()),
+    }
+}
+
+/// `None` for looking and waiting, which do not count as going in circles.
+fn sameness(action: &Action) -> Option<Sameness> {
+    let (what, at) = match action {
+        Action::Look | Action::Wait(_) => return None,
+        Action::Move(at) => ("move".to_string(), Some(*at)),
+        Action::Click {
+            at, button, times, ..
+        } => (format!("click {button:?} {times}"), Some(*at)),
+        Action::Drag { from, to, .. } => (format!("drag {to:?}"), Some(*from)),
+        Action::Scroll { at, steps } => (format!("scroll {steps}"), Some(*at)),
+        other => (format!("{other:?}"), None),
+    };
+    Some(Sameness { what, at })
+}
+
+/// Take a screenshot of the monitor the front window is on.
+pub fn look(guard: &Guard, ticket: Ticket) -> Result<Seen, Trouble> {
+    guard.check(ticket)?;
+    let system = guard.system();
+    let monitors = system.monitors().or_else(refused)?;
+    let front = system.front();
+    let monitor = front
+        .as_ref()
+        .and_then(|front| {
+            let (x, y) = front.area.middle();
+            monitors.iter().find(|m| m.area.contains(x, y))
+        })
+        .or_else(|| monitors.iter().find(|m| m.area.contains(0, 0)))
+        .or_else(|| monitors.first())
+        .ok_or_else(|| Trouble::Refused("There is no screen.".into()))?
+        .clone();
+    let picture = system.capture(&monitor).or_else(refused)?;
+    let shot = guard.keep_shot(
+        ticket,
+        Shot {
+            id: 0,
+            monitor,
+            monitors,
+            front,
+        },
+    )?;
+    Ok(Seen { shot, picture })
+}
+
+/// Wait for the app to finish drawing: two pictures 50 ms apart that match,
+/// for at most about half a second.
+fn settle(guard: &Guard, ticket: Ticket, monitor: &Monitor) -> Result<(), Trouble> {
+    let system = guard.system();
+    let until = system.now() + Duration::from_millis(500);
+    let mut before = system.capture(monitor).ok();
+    while system.now() < until {
+        guard.wait(ticket, Duration::from_millis(50))?;
+        let after = system.capture(monitor).ok();
+        if after == before {
+            break;
+        }
+        before = after;
+    }
+    Ok(())
+}
+
+/// Do one action, with every check, and look again.
+pub fn run(guard: &Guard, ticket: Ticket, request: &Request) -> Result<Done, Trouble> {
+    guard.check(ticket)?;
+    let action = &request.action;
+    check(action)?;
+    if let Some(same) = sameness(action) {
+        guard.count_same(ticket, same)?;
+    }
+    match action {
+        Action::Look => return look(guard, ticket).map(Some),
+        Action::Wait(time) => {
+            guard.wait(ticket, Duration::from_millis(*time))?;
+            return Ok(look(guard, ticket).ok());
+        }
+        _ => {}
+    }
+    let shot = guard.shot(ticket, request.shot)?;
+    still_there(guard, &shot, action)?;
+    let targets = targets(&shot, action)?;
+    if let Some(question) = needs_confirm(guard, &shot, request, &targets)? {
+        ask_and_compare(guard, ticket, &shot, &question, &targets)?;
+    }
+    perform(guard, ticket, &shot, action, &targets)?;
+    // The action is done. A failed picture must never make it happen again.
+    match settle(guard, ticket, &shot.monitor).and_then(|()| look(guard, ticket)) {
+        Ok(seen) => Ok(Some(seen)),
+        Err(Trouble::Refused(_)) => Ok(None),
+        Err(ended) => Err(ended),
+    }
+}
+
+/// Old information is never used.
+fn still_there(guard: &Guard, shot: &Shot, action: &Action) -> Result<(), Trouble> {
+    let system = guard.system();
+    if system.monitors().or_else(refused)? != shot.monitors {
+        return refused("The monitors changed. Look again.");
+    }
+    // Switching and opening do not send anything to the front window.
+    if matches!(action, Action::Window { .. } | Action::Open(_)) {
+        return Ok(());
+    }
+    let front = system.front();
+    if front.as_ref().map(|f| &f.id) != shot.front.as_ref().map(|f| &f.id) {
+        return refused("The screen changed. Look again.");
+    }
+    if front.is_some_and(|front| front.elevated) {
+        return refused("That window runs as administrator, so I cannot use it.");
+    }
+    Ok(())
+}
+
+/// The places on the screen an action touches.
+fn targets(shot: &Shot, action: &Action) -> Result<Vec<(i32, i32)>, Trouble> {
+    let points = match action {
+        Action::Move(at) | Action::Scroll { at, .. } | Action::Click { at, .. } => vec![*at],
+        Action::Drag { from, to, .. } => vec![*from, *to],
+        _ => Vec::new(),
+    };
+    points
+        .into_iter()
+        .map(|(x, y)| {
+            let place = shot.monitor.place(x, y);
+            if on_a_screen(&shot.monitors, place.0, place.1) {
+                Ok(place)
+            } else {
+                refused("There is no screen at that point.")
+            }
+        })
+        .collect()
+}
+
+/// Whether two names for one thing have no word in common.
+fn disagree(model: &str, windows: &str) -> bool {
+    let words = |name: &str| -> Vec<String> {
+        name.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| word.chars().count() > 1)
+            .map(String::from)
+            .collect()
+    };
+    let (a, b) = (words(model), words(windows));
+    !a.is_empty()
+        && !b.is_empty()
+        && !a.iter().any(|x| {
+            b.iter()
+                .any(|y| x.contains(y.as_str()) || y.contains(x.as_str()))
+        })
+}
+
+/// What to show on Confirm, if this needs it.
+fn needs_confirm(
+    guard: &Guard,
+    shot: &Shot,
+    request: &Request,
+    targets: &[(i32, i32)],
+) -> Result<Option<String>, Trouble> {
+    let in_chat = shot
+        .front
+        .as_ref()
+        .is_some_and(|front| risk::chat_or_mail(&front.app, &front.title));
+    let reason = risk::risky_name(&request.reason);
+    let question = match &request.action {
+        Action::Click { name, .. } | Action::Drag { name, .. } => {
+            // Ask Windows what is really there. Never trust only the model.
+            let real: Vec<String> = targets
+                .iter()
+                .filter_map(|(x, y)| guard.system().name_at(*x, *y))
+                .filter(|name| !name.trim().is_empty())
+                .collect();
+            let risky = real.iter().find(|name| risk::risky_name(name));
+            if let Some(real) = risky {
+                Some(format!("Click \"{}\"", short(real)))
+            } else if reason || risk::risky_name(name) {
+                Some(format!("Click \"{}\"", short(name)))
+            } else if matches!(request.action, Action::Click { .. })
+                && real.first().is_some_and(|real| disagree(name, real))
+            {
+                return refused(format!(
+                    "Windows calls that \"{}\", not \"{}\". Look again.",
+                    short(&real[0]),
+                    short(name)
+                ));
+            } else {
+                None
+            }
+        }
+        Action::Keys(keys) => {
+            let pressed = combination(keys).or_else(refused)?;
+            (reason || risk::risky_keys(&pressed, in_chat, reason)).then(|| format!("Press {keys}"))
+        }
+        Action::Type(text) => {
+            // A new line is sent as Enter, which sends the message in chat.
+            (reason || risk::risky_text(text) || (in_chat && text.contains('\n')))
+                .then(|| format!("Type \"{}\"", short(text)))
+        }
+        Action::Open(launch) => (reason || risk::risky_name(launch.target()))
+            .then(|| format!("Open {}", launch.target())),
+        Action::Window { .. } => reason.then(|| short(&request.reason)),
+        _ => reason.then(|| short(&request.reason)),
+    };
+    Ok(question)
+}
+
+fn short(text: &str) -> String {
+    const LONG: usize = 80;
+    match text.char_indices().nth(LONG) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text.to_string(),
+    }
+}
+
+/// Ask, and only go on if a real hand said yes and the screen is the same.
+fn ask_and_compare(
+    guard: &Guard,
+    ticket: Ticket,
+    shot: &Shot,
+    question: &str,
+    targets: &[(i32, i32)],
+) -> Result<(), Trouble> {
+    let system = guard.system();
+    let before = system.capture(&shot.monitor).or_else(refused)?;
+    guard.ask(ticket, question)?;
+    let after = system.capture(&shot.monitor).or_else(refused)?;
+    let changed = || refused("The screen changed, so I did not do it.");
+    if system.monitors().or_else(refused)? != shot.monitors {
+        return changed();
+    }
+    let front = system.front();
+    if front.as_ref().map(|f| &f.id) != shot.front.as_ref().map(|f| &f.id) {
+        return changed();
+    }
+    // Strict around the target and the front window, not a clock in the corner.
+    let local = |area: Rect| Rect {
+        x: area.x - shot.monitor.area.x,
+        y: area.y - shot.monitor.area.y,
+        ..area
+    };
+    let around = targets.iter().map(|(x, y)| Rect {
+        x: x - 40,
+        y: y - 40,
+        width: 80,
+        height: 80,
+    });
+    let window = front.map_or(shot.monitor.area, |front| front.area);
+    if !around
+        .chain([window])
+        .all(|area| same_inside(&before, &after, local(area)))
+    {
+        return changed();
+    }
+    guard.check(ticket)
+}
+
+/// Move like a person: a slightly bent path that slows down on arrival.
+fn glide(
+    guard: &Guard,
+    ticket: Ticket,
+    monitors: &[Monitor],
+    to: (i32, i32),
+) -> Result<(), Trouble> {
+    let system = guard.system();
+    let from = system.pointer();
+    let (dx, dy) = ((to.0 - from.0) as f32, (to.1 - from.1) as f32);
+    // The middle of a curve reaches half way to its control point.
+    let control = (
+        from.0 as f32 + dx / 2.0 - dy * BEND * 2.0,
+        from.1 as f32 + dy / 2.0 + dx * BEND * 2.0,
+    );
+    let start = system.now();
+    loop {
+        // From the clock, so a busy computer does not slow the glide.
+        let t = (system.now() - start).as_secs_f32() / GLIDE.as_secs_f32();
+        if t >= 1.0 {
+            break;
+        }
+        let t = 1.0 - (1.0 - t).powi(3);
+        let u = 1.0 - t;
+        let along = |a: i32, c: f32, b: i32| {
+            (u * u * a as f32 + 2.0 * u * t * c + t * t * b as f32).round() as i32
+        };
+        let (x, y) = (
+            along(from.0, control.0, to.0),
+            along(from.1, control.1, to.1),
+        );
+        if on_a_screen(monitors, x, y) {
+            guard.send(ticket, Input::MoveTo(x, y))?;
+        }
+        guard.wait(ticket, GLIDE_STEP)?;
+    }
+    guard.send(ticket, Input::MoveTo(to.0, to.1))
+}
+
+/// Press in the order given and let go backwards.
+fn press(guard: &Guard, ticket: Ticket, keys: &[Key]) -> Result<(), Trouble> {
+    for key in keys {
+        guard.send(ticket, Input::KeyDown(*key))?;
+    }
+    guard.wait(ticket, LETTER_GAP)?;
+    for key in keys.iter().rev() {
+        guard.send(ticket, Input::KeyUp(*key))?;
+    }
+    Ok(())
+}
+
+fn perform(
+    guard: &Guard,
+    ticket: Ticket,
+    shot: &Shot,
+    action: &Action,
+    targets: &[(i32, i32)],
+) -> Result<(), Trouble> {
+    let monitors = &shot.monitors;
+    // Stop typing if another window jumps in front.
+    let same_front = || {
+        if guard.system().front().map(|f| f.id) == shot.front.as_ref().map(|f| f.id.clone()) {
+            Ok(())
+        } else {
+            refused("Another window came to the front, so I stopped there.")
+        }
+    };
+    match action {
+        Action::Look | Action::Wait(_) => Ok(()),
+        Action::Move(_) => glide(guard, ticket, monitors, targets[0]),
+        Action::Click { button, times, .. } => {
+            glide(guard, ticket, monitors, targets[0])?;
+            same_front()?;
+            for _ in 0..*times {
+                guard.send(ticket, Input::ButtonDown(*button))?;
+                guard.wait(ticket, Duration::from_millis(20))?;
+                guard.send(ticket, Input::ButtonUp(*button))?;
+                guard.wait(ticket, Duration::from_millis(60))?;
+            }
+            Ok(())
+        }
+        Action::Drag { .. } => {
+            let (from, to) = (targets[0], targets[1]);
+            glide(guard, ticket, monitors, from)?;
+            same_front()?;
+            guard.send(ticket, Input::ButtonDown(Button::Left))?;
+            // Some apps ignore a drag that jumps.
+            for step in 1..=DRAG_STEPS {
+                guard.wait(ticket, Duration::from_millis(16))?;
+                let x = from.0 + (to.0 - from.0) * step / DRAG_STEPS;
+                let y = from.1 + (to.1 - from.1) * step / DRAG_STEPS;
+                if on_a_screen(monitors, x, y) {
+                    guard.send(ticket, Input::MoveTo(x, y))?;
+                }
+            }
+            guard.wait(ticket, Duration::from_millis(16))?;
+            guard.send(ticket, Input::ButtonUp(Button::Left))
+        }
+        Action::Scroll { steps, .. } => {
+            glide(guard, ticket, monitors, targets[0])?;
+            for _ in 0..steps.unsigned_abs() {
+                guard.send(ticket, Input::Scroll(steps.signum()))?;
+                guard.wait(ticket, Duration::from_millis(16))?;
+            }
+            Ok(())
+        }
+        Action::Keys(keys) => press(guard, ticket, &combination(keys).or_else(refused)?),
+        Action::Type(text) => {
+            // One character at a time, so it can be stopped inside a word.
+            for letter in text.chars().filter(|c| *c != '\r') {
+                same_front()?;
+                match letter {
+                    '\n' => press(guard, ticket, &[Key::Enter])?,
+                    '\t' => press(guard, ticket, &[Key::Tab])?,
+                    letter => guard.send(ticket, Input::Text(letter))?,
+                }
+                guard.wait(ticket, LETTER_GAP)?;
+            }
+            Ok(())
+        }
+        Action::Open(launch) => {
+            guard.check(ticket)?;
+            guard.system().open(launch).or_else(refused)
+        }
+        Action::Window { action, id } => {
+            guard.check(ticket)?;
+            if guard.system().window(*action, id) {
+                Ok(())
+            } else {
+                refused("Windows did not let me do that to the window.")
+            }
+        }
+    }
+}

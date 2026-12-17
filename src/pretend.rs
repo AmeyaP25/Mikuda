@@ -1,0 +1,326 @@
+//! A desktop and a display that exist only in memory, for tests. Nothing here
+//! touches the real mouse, keyboard, files or screen.
+
+use std::{
+    sync::{Arc, Mutex, MutexGuard, mpsc},
+    time::Duration,
+};
+
+use crate::{
+    guard::{Display, Event, Guard, Hand, Inbox, Press, Source, Ticket, Whose},
+    input::Input,
+    screen::{Monitor, Picture, Rect},
+    system::{Abilities, Front, Launch, OpenWindow, System, WindowAction},
+};
+
+pub fn ms(time: u64) -> Duration {
+    Duration::from_millis(time)
+}
+
+/// Something that happens during a test.
+pub enum Happens {
+    Hand(Whose, Hand),
+    Click(Whose, Press),
+    Lost,
+    Resume(Source),
+    Change(Box<dyn FnOnce(&mut World) + Send>),
+}
+
+pub fn user(hand: Hand) -> Happens {
+    Happens::Hand(Whose::User, hand)
+}
+
+pub fn change(what: impl FnOnce(&mut World) + Send + 'static) -> Happens {
+    Happens::Change(Box::new(what))
+}
+
+pub struct World {
+    pub clock: Duration,
+    pub monitors: Vec<Monitor>,
+    pub shade: u8,
+    pub front: Option<Front>,
+    pub pointer: (i32, i32),
+    /// Every input, in order.
+    pub sent: Vec<(Duration, Input)>,
+    pub opened: Vec<Launch>,
+    pub window_acts: Vec<(WindowAction, String)>,
+    pub names: Vec<(Rect, String)>,
+    pub watch_fails: bool,
+    pub watching: bool,
+    pub hands_down: bool,
+    pub capture_fails: bool,
+    pub send_fails: Option<Box<dyn Fn(Input) -> bool + Send>>,
+    /// The next capture waits here until the sender is used or dropped.
+    pub hang_capture: Option<mpsc::Receiver<()>>,
+    /// Due at a time.
+    later: Vec<(Duration, Happens)>,
+    /// Due right after this many inputs were sent.
+    after: Vec<(usize, Happens)>,
+    inbox: Option<Inbox>,
+}
+
+impl World {
+    fn happen(&mut self, what: Happens) {
+        let at = self.clock;
+        let event = match what {
+            Happens::Change(change) => return change(self),
+            Happens::Hand(from, what) => Event::Hand { from, what, at },
+            Happens::Click(from, press) => Event::Click { from, press, at },
+            Happens::Lost => Event::Lost,
+            Happens::Resume(source) => Event::Resume(source),
+        };
+        if let Some(inbox) = &self.inbox {
+            inbox.push(event);
+        }
+    }
+
+    fn due(&mut self) {
+        while let Some(index) = (0..self.later.len())
+            .filter(|i| self.later[*i].0 <= self.clock)
+            .min_by_key(|i| self.later[*i].0)
+        {
+            let (_, what) = self.later.remove(index);
+            self.happen(what);
+        }
+    }
+
+    pub fn inputs(&self) -> Vec<Input> {
+        self.sent.iter().map(|(_, input)| *input).collect()
+    }
+}
+
+pub fn monitor(id: &str, x: i32, y: i32, width: i32, height: i32, dpi: u32) -> Monitor {
+    Monitor {
+        id: id.into(),
+        area: Rect {
+            x,
+            y,
+            width,
+            height,
+        },
+        dpi,
+    }
+}
+
+pub fn front(id: &str, app: &str) -> Front {
+    Front {
+        id: id.into(),
+        app: app.into(),
+        title: app.into(),
+        area: Rect {
+            x: 100,
+            y: 100,
+            width: 800,
+            height: 500,
+        },
+        elevated: false,
+    }
+}
+
+pub struct Pretend(Mutex<World>);
+
+impl Pretend {
+    pub fn new() -> Self {
+        Self(Mutex::new(World {
+            clock: ms(10_000),
+            monitors: vec![monitor("one", 0, 0, 1280, 720, 96)],
+            shade: 100,
+            front: Some(front("1", "notepad")),
+            pointer: (10, 10),
+            sent: Vec::new(),
+            opened: Vec::new(),
+            window_acts: Vec::new(),
+            names: Vec::new(),
+            watch_fails: false,
+            watching: false,
+            hands_down: false,
+            capture_fails: false,
+            send_fails: None,
+            hang_capture: None,
+            later: Vec::new(),
+            after: Vec::new(),
+            inbox: None,
+        }))
+    }
+
+    pub fn world(&self) -> MutexGuard<'_, World> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Something happens this long from now.
+    pub fn later(&self, wait: Duration, what: Happens) {
+        let mut world = self.world();
+        let at = world.clock + wait;
+        world.later.push((at, what));
+    }
+
+    /// Something happens right after the `count`th input from now.
+    pub fn after_inputs(&self, count: usize, what: Happens) {
+        let mut world = self.world();
+        let at = world.sent.len() + count;
+        world.after.push((at, what));
+    }
+
+    pub fn now_happens(&self, what: Happens) {
+        self.world().happen(what);
+    }
+}
+
+impl System for Pretend {
+    fn name(&self) -> &'static str {
+        "a pretend desktop"
+    }
+
+    fn abilities(&self) -> Abilities {
+        Abilities {
+            see: true,
+            control: true,
+            watch_user: true,
+        }
+    }
+
+    fn now(&self) -> Duration {
+        self.world().clock
+    }
+
+    fn sleep(&self, time: Duration) {
+        let mut world = self.world();
+        world.clock += time;
+        world.due();
+    }
+
+    fn monitors(&self) -> Result<Vec<Monitor>, String> {
+        Ok(self.world().monitors.clone())
+    }
+
+    fn capture(&self, monitor: &Monitor) -> Result<Picture, String> {
+        let hang = self.world().hang_capture.take();
+        if let Some(wait) = hang {
+            let _ = wait.recv();
+        }
+        let world = self.world();
+        if world.capture_fails {
+            return Err("The screen could not be captured.".into());
+        }
+        Ok(Picture::plain(
+            monitor.area.width,
+            monitor.area.height,
+            world.shade,
+        ))
+    }
+
+    fn front(&self) -> Option<Front> {
+        self.world().front.clone()
+    }
+
+    fn pointer(&self) -> (i32, i32) {
+        self.world().pointer
+    }
+
+    fn send(&self, input: Input) -> Result<(), String> {
+        let mut world = self.world();
+        if world.send_fails.as_ref().is_some_and(|fails| fails(input)) {
+            return Err("refused".into());
+        }
+        if let Input::MoveTo(x, y) = input {
+            world.pointer = (x, y);
+        }
+        let at = world.clock;
+        world.sent.push((at, input));
+        let count = world.sent.len();
+        while let Some(index) = world.after.iter().position(|(n, _)| *n <= count) {
+            let (_, what) = world.after.remove(index);
+            world.happen(what);
+        }
+        Ok(())
+    }
+
+    fn watch(&self, inbox: Inbox) -> Result<(), String> {
+        let mut world = self.world();
+        if world.watch_fails {
+            return Err("The watchers could not start.".into());
+        }
+        world.inbox = Some(inbox);
+        world.watching = true;
+        Ok(())
+    }
+
+    fn watching(&self) -> bool {
+        self.world().watching
+    }
+
+    fn hands_down(&self) -> bool {
+        self.world().hands_down
+    }
+
+    fn name_at(&self, x: i32, y: i32) -> Option<String> {
+        self.world()
+            .names
+            .iter()
+            .find(|(area, _)| area.contains(x, y))
+            .map(|(_, name)| name.clone())
+    }
+
+    fn windows(&self) -> Vec<OpenWindow> {
+        Vec::new()
+    }
+
+    fn window(&self, action: WindowAction, id: &str) -> bool {
+        self.world().window_acts.push((action, id.into()));
+        true
+    }
+
+    fn open(&self, launch: &Launch) -> Result<(), String> {
+        self.world().opened.push(launch.clone());
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub struct Screen {
+    pub no_button: Mutex<bool>,
+    pub cannot_show: Mutex<bool>,
+    pub asked: Mutex<Vec<(u64, String)>>,
+    pub cleared: Mutex<u32>,
+    pub problems: Mutex<Vec<String>>,
+    /// Runs as soon as a question is shown.
+    pub on_ask: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl Display for Screen {
+    fn can_ask(&self) -> bool {
+        !*self.no_button.lock().unwrap()
+    }
+
+    fn ask(&self, number: u64, what: &str) -> bool {
+        self.asked.lock().unwrap().push((number, what.into()));
+        if let Some(then) = self.on_ask.lock().unwrap().take() {
+            then();
+        }
+        !*self.cannot_show.lock().unwrap()
+    }
+
+    fn clear(&self) {
+        *self.cleared.lock().unwrap() += 1;
+    }
+
+    fn problem(&self, what: &str) {
+        self.problems.lock().unwrap().push(what.into());
+    }
+}
+
+/// A pretend computer with the watchers running.
+pub fn rig() -> (Arc<Pretend>, Arc<Screen>, Arc<Guard>) {
+    let desk = Arc::new(Pretend::new());
+    let screen = Arc::new(Screen::default());
+    let guard = Arc::new(Guard::new(desk.clone(), screen.clone()));
+    guard.start_watching().unwrap();
+    (desk, screen, guard)
+}
+
+/// The same, with a piece of work already running.
+pub fn working() -> (Arc<Pretend>, Arc<Screen>, Arc<Guard>, Ticket) {
+    let (desk, screen, guard) = rig();
+    let ticket = guard.begin(Source::User).unwrap();
+    (desk, screen, guard, ticket)
+}
