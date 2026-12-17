@@ -10,7 +10,7 @@ use crate::{
     guard::{Display, Event, Guard, Hand, Inbox, Press, Source, Ticket, Whose},
     input::Input,
     screen::{Monitor, Picture, Rect},
-    system::{Abilities, Front, Launch, OpenWindow, System, WindowAction},
+    system::{Abilities, Front, Launch, OpenWindow, System, Touch, WindowAction},
 };
 
 pub fn ms(time: u64) -> Duration {
@@ -57,6 +57,10 @@ pub struct World {
     /// Due right after this many inputs were sent.
     after: Vec<(usize, Happens)>,
     inbox: Option<Inbox>,
+    /// Clicks on Mikuda not read yet.
+    pub touches: Vec<Touch>,
+    /// Sleeping does not move the clock: the test does.
+    pub frozen: bool,
 }
 
 impl World {
@@ -140,6 +144,8 @@ impl Pretend {
             later: Vec::new(),
             after: Vec::new(),
             inbox: None,
+            touches: Vec::new(),
+            frozen: false,
         }))
     }
 
@@ -185,6 +191,11 @@ impl System for Pretend {
 
     fn sleep(&self, time: Duration) {
         let mut world = self.world();
+        if world.frozen {
+            drop(world);
+            std::thread::sleep(Duration::from_millis(1));
+            return;
+        }
         world.clock += time;
         world.due();
     }
@@ -251,6 +262,10 @@ impl System for Pretend {
 
     fn hands_down(&self) -> bool {
         self.world().hands_down
+    }
+
+    fn touches(&self) -> Vec<Touch> {
+        std::mem::take(&mut self.world().touches)
     }
 
     fn name_at(&self, x: i32, y: i32) -> Option<String> {

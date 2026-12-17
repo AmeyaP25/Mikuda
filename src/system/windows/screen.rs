@@ -7,7 +7,8 @@ use windows_sys::Win32::{
     Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC,
         CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC,
-        GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW, ReleaseDC, SRCCOPY, SelectObject,
+        GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFOEXW, MonitorFromPoint,
+        ReleaseDC, SRCCOPY, SelectObject,
     },
     Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
     System::Threading::{
@@ -76,6 +77,22 @@ pub fn monitors() -> Result<Vec<Monitor>, String> {
         return Err("Windows shows no screen.".into());
     }
     Ok(found)
+}
+
+/// Without the taskbar.
+pub fn free_area(monitor: &Monitor) -> Rect {
+    real_pixels();
+    let (x, y) = monitor.area.middle();
+    // SAFETY: the structure says its own size.
+    unsafe {
+        let handle = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        let mut info: MONITORINFOEXW = zeroed();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(handle, (&raw mut info).cast()) == 0 {
+            return monitor.area;
+        }
+        rect(info.monitorInfo.rcWork)
+    }
 }
 
 pub fn capture(monitor: &Monitor) -> Result<Picture, String> {

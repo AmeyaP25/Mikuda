@@ -6,7 +6,7 @@
 |---|---|---|---|
 | N1 | Empty project on three systems | program, desktop-windows | 🟦 |
 | N2 | See, control and stop safely (Windows) | **safety**, action-loop, desktop-windows | 🟨 |
-| N3 | Character, bar and cursor | look, character-and-bar, safety | ⬜ |
+| N3 | Character, bar and cursor | look, character-and-bar, safety | 🟦 |
 | N4 | Brains and tool server | brains, tool-server, action-loop, safety | ⬜ |
 | N5 | Voice | voice, safety | ⬜ |
 | N6 | Instant commands, actions, timers, app window | instant-and-direct, program, look | ⬜ |
@@ -56,7 +56,7 @@
 ### N3: Character, bar, cursor
 - [ ] Character, moods, dragging, remembered place, X
 - [ ] Bar with every state, real Confirm click, typing a request
-- [ ] Cursor: pictures for the user first, then build
+- [ ] Cursor: pictures for the user first (seen, **A · soft arrow** chosen), then build (built, not seen on the real screen)
 
 **Done when:** every state was seen on the real screen, and real Confirm and Stop clicks work.
 
@@ -130,3 +130,6 @@ Rules: only apps on a short trusted list. The user approves and signs in once, a
 | 2026-12-18 | N1 | Project, `src/system` boundary, icon and GitHub builds made and pushed to the private repository. On Windows: format, lint, 4 tests and release build pass; program is 375 KB, no libraries. **Not tested:** the GitHub builds (result not seen), so Mac and Linux are not known to build; the icon was not looked at in File Explorer |
 | 2026-12-18 | N2 | Built: pretend desktop, safety rules, watchers, screen, mouse, keyboard, windows, name check, `try` commands. On Windows: format, lint, 44 tests and release build pass. Program grew from 375 KB to 624 KB; libraries: `windows-sys`, `windows` (Microsoft, MIT or Apache). `Abilities` still says "no"; only the `try` commands act, in a marked trial mode that still needs the watchers. **Not tested:** anything on the real computer; the GitHub builds of this commit |
 | 2026-12-18 | N2 | **Left for later:** Confirm, so risky actions are refused (N3); leaving Mikuda's windows out of pictures (N3, there are none yet); smaller JPEG pictures, stopping after 3 bad actions (N4); drawing and paste (N4); file actions (N6). A watcher that Windows removes while nothing is being sent is noticed only at the next send |
+| 2026-12-18 | N2 | The user's picture of the GitHub run for `b28ded8`: Windows and Linux green, Mac still waiting for a machine. The user chose to do the live tests later, so N2 is not ticked and Windows `Abilities` still says "no". Two N2 faults found by reading and fixed with tests: the hand's way to Confirm was counted as a takeover right after the click, and a blinking text cursor could cancel a confirmed action (the screen may now take up to 1.2 s to match again, just as closely) |
+| 2026-12-18 | N3 | Built: character, bar, cursor, outline, typing box, real-click buttons, `start`, `demo`, `pictures` and `try ask`. On Windows: format, lint, 59 tests and release build pass; lint also passes for the Linux and Mac targets, checked from Windows. Every state was drawn to a picture and looked at. Program grew from 624 KB to 2.9 MB; libraries: `tiny-skia` (BSD 3, keep its notice), `cosmic-text`, `unicode-segmentation` (MIT or Apache). **Not tested:** anything on the real screen: the windows, every click, dragging, typing, 150% and 200% scaling, two monitors, staying out of screenshots; the GitHub builds of this commit |
+| 2026-12-18 | N3 | **Changed from the descriptions:** the bar starts 106 below the top (not 102) and the character's room is 120 high (not 116), so the cloud does not cover Resume or lose its shadow. The same end of the bar stays put in every state, so Stop never moves; near the left edge the bar grows to the right. Confirm ignores clicks in its first 0.4 s. If Windows cannot keep Mikuda out of screenshots, it does not start (no hide-and-show fallback). **Left for later:** a real blur, the voice swelling (N5), a brain for typed requests (N4). A program typing into the box is accepted as text, but only a real Enter sends. **To check:** one running Mikuda was seen using about 150 MB of memory |

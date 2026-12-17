@@ -1,0 +1,886 @@
+//! The character, the bar and our cursor: what they show, and what clicking and
+//! typing on them does. See `docs/describe/character-and-bar.md`.
+//!
+//! It all runs on one thread. Work runs beside it and reaches it only through
+//! [`Panel`], whose methods return at once.
+
+pub mod demo;
+pub mod draw;
+pub mod layout;
+pub mod wording;
+
+#[cfg(test)]
+mod tests;
+
+use std::{
+    collections::VecDeque,
+    fs,
+    sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
+};
+
+use tiny_skia::Pixmap;
+use unicode_segmentation::UnicodeSegmentation;
+
+use crate::{
+    character::{
+        face::{Face, Mood, character},
+        motion::{motion, turned},
+    },
+    guard::{Display, Guard, Press, QUESTION_TIME, Snapshot, State, Whose},
+    screen::{Monitor, Rect},
+    system::{Piece, Stage, System, Touch, Typed},
+};
+use draw::{Arrow, Words, Writer};
+use layout::{Button, Kind};
+
+/// Working turns back into thinking this long after the last click or key.
+const WORKING: Duration = Duration::from_millis(700);
+const DONE: Duration = Duration::from_millis(1500);
+/// A click made before the question could be read does nothing.
+const READ_FIRST: Duration = Duration::from_millis(400);
+/// How long Mikuda's windows let a click through after aiming at them.
+const AIM: Duration = Duration::from_millis(700);
+const NOTE: Duration = Duration::from_secs(4);
+/// A move under this many pixels is a click, not a drag.
+const DRAG: i32 = 5;
+const RING: Duration = Duration::from_millis(400);
+const TRAIL: Duration = Duration::from_millis(120);
+const LONGEST_REQUEST: usize = 2000;
+
+/// When Mikuda aimed, at which places, and what is at the first.
+type Aim = (Duration, Vec<(i32, i32)>, Option<Rect>);
+
+struct Question {
+    number: u64,
+    what: String,
+    since: Duration,
+}
+
+#[derive(Default)]
+struct Shared {
+    /// When the window thread last ran.
+    beat: Duration,
+    question: Option<Question>,
+    problem: Option<String>,
+    aim: Option<Aim>,
+    /// Where Mikuda's clickable windows are.
+    covers: Vec<Rect>,
+}
+
+/// What the guard tells the window.
+#[derive(Clone)]
+pub struct Panel {
+    system: Arc<dyn System>,
+    shared: Arc<Mutex<Shared>>,
+}
+
+impl Panel {
+    pub fn new(system: Arc<dyn System>) -> Self {
+        Self {
+            system,
+            shared: Arc::default(),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// False when the window thread has not run for a while.
+    pub fn alive(&self) -> bool {
+        let beat = self.lock().beat;
+        self.system.now().saturating_sub(beat) < Duration::from_secs(1)
+    }
+}
+
+impl Display for Panel {
+    fn can_ask(&self) -> bool {
+        self.alive()
+    }
+
+    fn ask(&self, number: u64, what: &str) -> bool {
+        self.lock().question = Some(Question {
+            number,
+            what: what.into(),
+            since: self.system.now(),
+        });
+        self.alive()
+    }
+
+    fn clear(&self) {
+        let mut shared = self.lock();
+        shared.question = None;
+        shared.problem = None;
+        shared.aim = None;
+    }
+
+    fn problem(&self, what: &str) {
+        self.lock().problem = Some(what.into());
+    }
+
+    fn aim(&self, places: &[(i32, i32)], area: Option<Rect>) -> bool {
+        let now = self.system.now();
+        let mut shared = self.lock();
+        shared.aim = Some((now, places.to_vec(), area));
+        places
+            .iter()
+            .any(|(x, y)| shared.covers.iter().any(|cover| cover.contains(*x, *y)))
+    }
+}
+
+/// What a press on Mikuda started on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Spot {
+    Button(Button),
+    Cloud,
+    Words,
+}
+
+struct Down {
+    spot: Spot,
+    at: (i32, i32),
+    /// Where the character was.
+    from: (i32, i32),
+    question: Option<u64>,
+    dragging: bool,
+}
+
+/// Where our cursor is and what it looks like.
+#[derive(Clone)]
+pub struct Shown {
+    pub tip: (i32, i32),
+    pub arrow: Arrow,
+    pub outline: Option<Rect>,
+}
+
+/// Everything on the screen at one moment.
+#[derive(Clone)]
+pub struct View {
+    pub mood: Mood,
+    pub words: Option<Words>,
+    pub cursor: Option<Shown>,
+}
+
+pub struct Ui {
+    system: Arc<dyn System>,
+    guard: Arc<Guard>,
+    panel: Panel,
+    stage: Box<dyn Stage>,
+    writer: Option<Writer>,
+
+    at: (i32, i32),
+    scale: f32,
+    free: Rect,
+    looked: Option<Duration>,
+
+    start: Duration,
+    last: Duration,
+    mood: Mood,
+    mood_since: Duration,
+    angle: f32,
+
+    down: Option<Down>,
+    hover: bool,
+    typed: String,
+    typing: bool,
+    note: Option<(&'static str, Duration)>,
+    run: u64,
+    /// The last place Mikuda worked at in this piece of work.
+    spot: Option<(i32, i32)>,
+    trail: VecDeque<(Duration, (i32, i32))>,
+    error_since: Option<Duration>,
+
+    drawn_face: Option<(Face, Mood, (i32, i32), bool)>,
+    drawn_bar: Option<(Words, layout::Bar)>,
+    drawn_cursor: Option<(Arrow, (i32, i32))>,
+    closed: bool,
+    pub busy: bool,
+}
+
+impl Ui {
+    pub fn new(
+        system: Arc<dyn System>,
+        guard: Arc<Guard>,
+        panel: Panel,
+        stage: Box<dyn Stage>,
+        writer: Option<Writer>,
+    ) -> Self {
+        let now = system.now();
+        let mut ui = Self {
+            system,
+            guard,
+            panel,
+            stage,
+            writer,
+            at: (0, 0),
+            scale: 1.0,
+            free: Rect {
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720,
+            },
+            looked: None,
+            start: now,
+            last: now,
+            mood: Mood::Idle,
+            mood_since: now,
+            angle: 0.0,
+            down: None,
+            hover: false,
+            typed: String::new(),
+            typing: false,
+            note: None,
+            run: 0,
+            spot: None,
+            trail: VecDeque::new(),
+            error_since: None,
+            drawn_face: None,
+            drawn_bar: None,
+            drawn_cursor: None,
+            closed: false,
+            busy: false,
+        };
+        ui.first_place();
+        ui
+    }
+
+    fn monitor(&self, at: (i32, i32)) -> Option<Monitor> {
+        let monitors = self.system.monitors().ok()?;
+        let middle = |m: &Monitor| {
+            let s = m.dpi as f32 / 96.0;
+            let room = layout::room(at, s);
+            let (x, y) = room.middle();
+            m.area.contains(x, y)
+        };
+        monitors
+            .iter()
+            .find(|m| middle(m))
+            .or_else(|| monitors.iter().find(|m| m.area.contains(0, 0)))
+            .or_else(|| monitors.first())
+            .cloned()
+    }
+
+    fn place_file(&self) -> Option<std::path::PathBuf> {
+        Some(self.system.data_folder()?.join("place.txt"))
+    }
+
+    /// The saved place, or the bottom right.
+    fn first_place(&mut self) {
+        let saved = self
+            .place_file()
+            .and_then(|file| fs::read_to_string(file).ok())
+            .and_then(|text| {
+                let mut parts = text.split_whitespace().map(|p| p.parse::<i32>().ok());
+                Some((parts.next()??, parts.next()??))
+            });
+        let gone = saved.is_none_or(|at| {
+            self.system.monitors().is_ok_and(|monitors| {
+                let (x, y) = (at.0.saturating_add(60), at.1.saturating_add(60));
+                !monitors.iter().any(|m| m.area.contains(x, y))
+            })
+        });
+        self.at = saved.filter(|_| !gone).unwrap_or((0, 0));
+        if let Some(monitor) = self.monitor(self.at) {
+            self.scale = monitor.dpi as f32 / 96.0;
+            self.free = self.system.free_area(&monitor);
+            if gone {
+                self.at = layout::first_place(self.free, self.scale);
+            }
+        }
+        self.at = layout::keep_inside(self.at, self.free, self.scale);
+    }
+
+    fn save_place(&self) {
+        if let Some(file) = self.place_file()
+            && let Some(folder) = file.parent()
+        {
+            // Not remembering the place is no reason to stop.
+            let _ = fs::create_dir_all(folder);
+            let _ = fs::write(file, format!("{} {}", self.at.0, self.at.1));
+        }
+    }
+
+    /// Follow changes of monitors and scaling.
+    fn look_around(&mut self, now: Duration) {
+        if self.looked.is_some_and(|at| now.saturating_sub(at) < DONE) {
+            return;
+        }
+        self.looked = Some(now);
+        if let Some(monitor) = self.monitor(self.at) {
+            self.scale = monitor.dpi as f32 / 96.0;
+            self.free = self.system.free_area(&monitor);
+            self.at = layout::keep_inside(self.at, self.free, self.scale);
+        }
+    }
+
+    /// One picture's worth of time. False once the user closed Mikuda.
+    pub fn frame(&mut self) -> bool {
+        let now = self.system.now();
+        self.panel.lock().beat = now;
+        self.look_around(now);
+        for typed in self.stage.pump() {
+            self.typed(typed);
+        }
+        for touch in self.system.touches() {
+            self.touch(touch);
+        }
+        self.drag();
+        if self.closed {
+            return false;
+        }
+        let snapshot = self.guard.snapshot();
+        let view = self.view(&snapshot);
+        self.render(&view);
+        true
+    }
+
+    fn bar(&self, words: &Words) -> layout::Bar {
+        let mut bar = layout::bar(words.kind, self.at, self.free, self.scale);
+        bar.buttons
+            .retain(|(button, _)| *button != Button::Resume || words.resume);
+        bar
+    }
+
+    fn spot_at(&self, x: i32, y: i32) -> Option<Spot> {
+        if self.hover && layout::close(self.at, self.scale).contains(x, y) {
+            return Some(Spot::Button(Button::Close));
+        }
+        if let Some((_, bar)) = &self.drawn_bar
+            && let Some((button, _)) = bar.buttons.iter().find(|(_, r)| r.contains(x, y))
+        {
+            return Some(Spot::Button(*button));
+        }
+        if layout::on_cloud(self.at, self.scale, x, y) {
+            return Some(Spot::Cloud);
+        }
+        self.drawn_bar
+            .as_ref()
+            .is_some_and(|(_, bar)| bar.area.contains(x, y))
+            .then_some(Spot::Words)
+    }
+
+    /// In the demo clicks are only said, so they can be tried.
+    fn demo_touch(&mut self, touch: Touch) {
+        if touch.from != Whose::User {
+            return;
+        }
+        if touch.down {
+            self.down = self.spot_at(touch.x, touch.y).map(|spot| Down {
+                spot,
+                at: (touch.x, touch.y),
+                from: self.at,
+                question: None,
+                dragging: false,
+            });
+        } else if let Some(down) = self.down.take() {
+            if down.dragging {
+                self.looked = None;
+                self.save_place();
+            } else if let Spot::Button(button) = down.spot
+                && self.spot_at(touch.x, touch.y) == Some(down.spot)
+            {
+                println!("You pressed {button:?}.");
+                self.closed = button == Button::Close;
+            }
+        }
+    }
+
+    fn touch(&mut self, touch: Touch) {
+        // Only a real hand presses anything.
+        if touch.from != Whose::User {
+            return;
+        }
+        if touch.down {
+            let question = self.panel.lock().question.as_ref().map(|q| q.number);
+            self.down = self.spot_at(touch.x, touch.y).map(|spot| Down {
+                spot,
+                at: (touch.x, touch.y),
+                from: self.at,
+                question,
+                dragging: false,
+            });
+            return;
+        }
+        let Some(down) = self.down.take() else {
+            return;
+        };
+        if down.dragging {
+            self.looked = None;
+            self.save_place();
+        } else if self.spot_at(touch.x, touch.y) == Some(down.spot) {
+            match down.spot {
+                Spot::Button(button) => self.press(button, down.question),
+                Spot::Cloud | Spot::Words => self.start_typing(),
+            }
+        }
+    }
+
+    fn drag(&mut self) {
+        let (x, y) = self.system.pointer();
+        self.hover = layout::room(self.at, self.scale).contains(x, y);
+        let Some(down) = &mut self.down else {
+            return;
+        };
+        if down.spot != Spot::Cloud {
+            return;
+        }
+        let (dx, dy) = (x - down.at.0, y - down.at.1);
+        if dx * dx + dy * dy >= DRAG * DRAG {
+            down.dragging = true;
+        }
+        if !down.dragging {
+            return;
+        }
+        let at = (down.from.0 + dx, down.from.1 + dy);
+        // It may move to another monitor.
+        if let Some(monitor) = self.monitor(at) {
+            self.scale = monitor.dpi as f32 / 96.0;
+            self.free = self.system.free_area(&monitor);
+        }
+        self.at = layout::keep_inside(at, self.free, self.scale);
+    }
+
+    fn press(&mut self, button: Button, question: Option<u64>) {
+        let now = self.system.now();
+        match button {
+            Button::Stop => {
+                self.stop_typing(false);
+                self.note = None;
+                self.panel.lock().problem = None;
+                self.guard.press(Whose::User, Press::Stop);
+            }
+            Button::Resume => {
+                self.panel.lock().problem = None;
+                self.guard.resume();
+            }
+            Button::Confirm | Button::Cancel => {
+                // Only the question that was on the screen when pressed.
+                let asked = self
+                    .panel
+                    .lock()
+                    .question
+                    .as_ref()
+                    .filter(|q| Some(q.number) == question)
+                    .map(|q| (q.number, now.saturating_sub(q.since) >= READ_FIRST));
+                match (button, asked) {
+                    (Button::Confirm, Some((number, true))) => {
+                        self.guard.press(Whose::User, Press::Confirm(number));
+                        self.panel.lock().question = None;
+                    }
+                    (Button::Cancel, Some((number, _))) => {
+                        self.guard.press(Whose::User, Press::Cancel(number));
+                    }
+                    _ => {}
+                }
+            }
+            Button::Close => {
+                self.stop_typing(false);
+                self.guard.press(Whose::User, Press::Stop);
+                self.closed = true;
+            }
+        }
+    }
+
+    fn start_typing(&mut self) {
+        if self.typing {
+            return;
+        }
+        self.note = None;
+        self.panel.lock().problem = None;
+        // Running work pauses before the bar takes the keyboard.
+        self.guard.start_typing();
+        if self.stage.take_keyboard() {
+            self.typing = true;
+            self.typed.clear();
+        } else {
+            self.guard.end_typing(false);
+            self.say(wording::NO_KEYBOARD);
+        }
+    }
+
+    fn stop_typing(&mut self, sent: bool) {
+        if !self.typing {
+            return;
+        }
+        self.typing = false;
+        self.typed.clear();
+        self.guard.end_typing(sent);
+        self.stage.give_keyboard_back();
+    }
+
+    fn say(&mut self, what: &'static str) {
+        self.note = Some((what, self.system.now() + NOTE));
+    }
+
+    fn typed(&mut self, typed: Typed) {
+        if !self.typing {
+            return;
+        }
+        match typed {
+            Typed::Text(text) => {
+                for letter in text.chars() {
+                    if self.typed.chars().count() >= LONGEST_REQUEST {
+                        break;
+                    }
+                    if matches!(letter, '\n' | '\t') {
+                        self.typed.push(' ');
+                    } else if !letter.is_control() {
+                        self.typed.push(letter);
+                    }
+                }
+            }
+            Typed::Backspace => {
+                // One whole character, even one made of several parts.
+                if let Some((start, _)) = self.typed.grapheme_indices(true).next_back() {
+                    self.typed.truncate(start);
+                }
+            }
+            Typed::Enter { real } => {
+                if real && !self.typed.trim().is_empty() {
+                    self.stop_typing(true);
+                    // The request is not kept or logged: nothing reads it yet.
+                    self.say(wording::NO_BRAIN);
+                }
+            }
+            Typed::Escape => self.stop_typing(false),
+            Typed::Left => self.stop_typing(false),
+        }
+    }
+
+    /// Decide what to show.
+    fn view(&mut self, snapshot: &Snapshot) -> View {
+        let now = self.system.now();
+        let (question, mut problem, aim) = {
+            let shared = self.panel.lock();
+            (
+                shared.question.as_ref().map(|q| (q.what.clone(), q.since)),
+                shared.problem.clone(),
+                shared.aim.clone(),
+            )
+        };
+        // Esc twice, or a newer request, ended the typing.
+        if self.typing && snapshot.state != State::Typing {
+            self.typing = false;
+            self.typed.clear();
+            self.stage.give_keyboard_back();
+        }
+        if snapshot.run != self.run {
+            self.run = snapshot.run;
+            if matches!(snapshot.state, State::Running) {
+                self.spot = None;
+                self.note = None;
+                self.panel.lock().problem = None;
+                problem = None;
+            }
+        }
+        if self.note.is_some_and(|(_, until)| now >= until) {
+            self.note = None;
+        }
+        let working = snapshot
+            .acted
+            .is_some_and(|at| now.saturating_sub(at) < WORKING);
+        let done = snapshot
+            .done
+            .is_some_and(|at| now.saturating_sub(at) < DONE);
+        let mood = match snapshot.state {
+            State::Listening => Mood::Listening,
+            State::Typing => Mood::Editing,
+            State::Running if working => Mood::Working,
+            State::Running => Mood::Thinking,
+            State::Asking => Mood::Asking,
+            _ if problem.is_some() => Mood::Error,
+            State::Paused => Mood::Paused,
+            State::Stopped => Mood::Stopped,
+            State::Ready if done => Mood::Done,
+            State::Ready => Mood::Idle,
+        };
+
+        let mut words = Words {
+            kind: Kind::Busy,
+            mood,
+            main: String::new(),
+            small: String::new(),
+            seconds: None,
+            typed: String::new(),
+            resume: false,
+            beat: (now.as_millis() % 1100 * 1000 / 1100) as u16,
+        };
+        let stopped_or_paused = matches!(snapshot.state, State::Paused | State::Stopped);
+        let note = self.note.filter(|_| {
+            matches!(
+                snapshot.state,
+                State::Ready | State::Paused | State::Stopped
+            )
+        });
+        let shown = if let Some((note, _)) = note {
+            words.kind = Kind::Message;
+            words.main = note.into();
+            true
+        } else {
+            match mood {
+                Mood::Idle => false,
+                Mood::Error => {
+                    words.kind = Kind::Message;
+                    words.main = problem.unwrap_or_default();
+                    words.resume = stopped_or_paused;
+                    true
+                }
+                Mood::Paused => {
+                    words.kind = Kind::Paused;
+                    words.main = wording::PAUSED.into();
+                    words.resume = true;
+                    true
+                }
+                Mood::Stopped => {
+                    words.kind = Kind::Stopped;
+                    words.main = wording::STOPPED.into();
+                    true
+                }
+                Mood::Asking => {
+                    words.kind = Kind::Asking;
+                    words.main = wording::ASKING.into();
+                    if let Some((what, since)) = question {
+                        let left = QUESTION_TIME.saturating_sub(now.saturating_sub(since));
+                        words.small = what;
+                        words.seconds = Some(left.as_millis().div_ceil(1000) as u64);
+                    }
+                    true
+                }
+                Mood::Editing => {
+                    words.kind = Kind::Typing;
+                    words.typed = self.typed.clone();
+                    true
+                }
+                Mood::Listening | Mood::Thinking | Mood::Working | Mood::Done => {
+                    words.main = match mood {
+                        Mood::Listening => wording::LISTENING,
+                        Mood::Thinking => wording::THINKING,
+                        Mood::Working => wording::WORKING,
+                        _ => wording::DONE,
+                    }
+                    .into();
+                    true
+                }
+            }
+        };
+        // Only thinking moves the dots, so nothing else is redrawn for them.
+        if mood != Mood::Thinking {
+            words.beat = 0;
+        }
+        let cursor = self.cursor(snapshot, mood, aim);
+        View {
+            mood,
+            words: shown.then_some(words),
+            cursor,
+        }
+    }
+
+    fn cursor(&mut self, snapshot: &Snapshot, mood: Mood, aim: Option<Aim>) -> Option<Shown> {
+        let now = self.system.now();
+        let s = self.scale;
+        if mood == Mood::Error {
+            self.error_since.get_or_insert(now);
+        } else {
+            self.error_since = None;
+        }
+        if mood == Mood::Working {
+            let pointer = self.system.pointer();
+            self.spot = Some(pointer);
+            self.trail.push_back((now, pointer));
+        }
+        while self
+            .trail
+            .front()
+            .is_some_and(|(at, _)| now.saturating_sub(*at) > TRAIL || mood != Mood::Working)
+        {
+            self.trail.pop_front();
+        }
+        let mut arrow = Arrow {
+            mood,
+            trail: Vec::new(),
+            ring: None,
+            glow: 0.0,
+            solid: 1.0,
+        };
+        let mut outline = None;
+        let tip = match mood {
+            Mood::Working => {
+                let tip = self.spot?;
+                arrow.trail = self
+                    .trail
+                    .iter()
+                    .map(|(_, (x, y))| (x - tip.0, y - tip.1))
+                    .collect();
+                arrow.ring = snapshot.clicked.and_then(|(at, _)| {
+                    let age = now.saturating_sub(at);
+                    (age < RING).then(|| age.as_secs_f32() / RING.as_secs_f32())
+                });
+                tip
+            }
+            Mood::Thinking => {
+                arrow.glow = (now.as_millis() % 1600) as f32 / 1600.0;
+                self.spot?
+            }
+            Mood::Asking => {
+                let (_, places, area) = aim?;
+                let (x, y) = *places.first()?;
+                // A thing as big as a window says nothing about what is meant.
+                let area = area
+                    .filter(|a| a.width as f32 <= 600.0 * s && a.height as f32 <= 200.0 * s)
+                    .unwrap_or_else(|| Rect {
+                        x: x - (40.0 * s) as i32,
+                        y: y - (20.0 * s) as i32,
+                        width: (80.0 * s) as i32,
+                        height: (40.0 * s) as i32,
+                    });
+                outline = Some(area);
+                (area.x + area.width, area.y + area.height)
+            }
+            Mood::Paused => self.spot?,
+            Mood::Error => {
+                let since = now.saturating_sub(self.error_since.unwrap_or(now));
+                let (x, y) = self.spot?;
+                let t = since.as_secs_f32() / 0.4;
+                let shake = if t < 1.0 {
+                    (t * TAU_3).sin() * (1.0 - t) * 7.0 * s
+                } else {
+                    0.0
+                };
+                (x + shake as i32, y)
+            }
+            Mood::Done => {
+                let age = now.saturating_sub(snapshot.done?);
+                arrow.solid = ((DONE - age.min(DONE)).as_secs_f32() / 0.6).min(1.0);
+                self.spot?
+            }
+            _ => return None,
+        };
+        Some(Shown {
+            tip,
+            arrow,
+            outline,
+        })
+    }
+
+    /// Put a view on the screen, redrawing only what changed.
+    pub fn render(&mut self, view: &View) {
+        let now = self.system.now();
+        let s = self.scale;
+        if view.mood != self.mood {
+            self.mood = view.mood;
+            self.mood_since = now;
+        }
+        // A stall must not make things jump.
+        let elapsed = now.saturating_sub(self.last).as_secs_f32().min(0.1);
+        self.last = now;
+
+        let face = self.face(view.mood, now, elapsed);
+        let key = (face, view.mood, self.at, self.hover);
+        if self.drawn_face.as_ref() != Some(&key) {
+            let room = layout::room(self.at, s);
+            if let Some(mut pixels) = Pixmap::new(room.width as u32, room.height as u32) {
+                let centre = (layout::CENTRE.0 * s, layout::CENTRE.1 * s);
+                character(&mut pixels, centre, layout::CLOUD * s, view.mood, face, s);
+                if self.hover {
+                    draw::close(&mut pixels, s);
+                }
+                self.stage
+                    .show(Piece::Character, self.at, &draw::picture(pixels));
+                self.drawn_face = Some(key);
+            }
+        }
+
+        let bar = view
+            .words
+            .as_ref()
+            .map(|words| (words.clone(), self.bar(words)));
+        if bar != self.drawn_bar {
+            match &bar {
+                Some((words, place)) => {
+                    if let Some(pixels) = draw::bar(self.writer.as_mut(), words, place, s) {
+                        let at = (place.area.x, place.area.y);
+                        self.stage.show(Piece::Bar, at, &draw::picture(pixels));
+                    }
+                }
+                None => self.stage.hide(Piece::Bar),
+            }
+            self.drawn_bar = bar;
+        }
+
+        let cursor = view.cursor.as_ref().map(|c| (c.arrow.clone(), c.tip));
+        if cursor != self.drawn_cursor {
+            match &view.cursor {
+                Some(shown) => {
+                    if let Some(pixels) = draw::cursor(&shown.arrow, s) {
+                        let half = pixels.width() as i32 / 2;
+                        let at = (shown.tip.0 - half, shown.tip.1 - half);
+                        self.stage.show(Piece::Cursor, at, &draw::picture(pixels));
+                    }
+                }
+                None => self.stage.hide(Piece::Cursor),
+            }
+            match view.cursor.as_ref().and_then(|c| c.outline) {
+                Some(area) => {
+                    if let Some(pixels) = draw::outline(area.width, area.height, s) {
+                        let edge = (draw::OUTLINE_EDGE * s) as i32;
+                        let at = (area.x - edge, area.y - edge);
+                        self.stage.show(Piece::Outline, at, &draw::picture(pixels));
+                    }
+                }
+                None => self.stage.hide(Piece::Outline),
+            }
+            self.drawn_cursor = cursor;
+        }
+        self.busy = matches!(view.mood, Mood::Working);
+        self.let_clicks_through(now);
+    }
+
+    /// Mikuda must be able to click what is under itself, for as short a time
+    /// as possible.
+    fn let_clicks_through(&mut self, now: Duration) {
+        let room = layout::room(self.at, self.scale);
+        let bar = self.drawn_bar.as_ref().map(|(_, bar)| bar.area);
+        let running = matches!(self.mood, Mood::Working | Mood::Thinking);
+        let places = {
+            let mut shared = self.panel.lock();
+            shared.covers = bar.into_iter().chain([room]).collect();
+            shared
+                .aim
+                .as_ref()
+                .filter(|(at, ..)| running && now.saturating_sub(*at) < AIM)
+                .map(|(_, places, _)| places.clone())
+                .unwrap_or_default()
+        };
+        let under = |area: Rect| places.iter().any(|(x, y)| area.contains(*x, *y));
+        self.stage.pass_through(Piece::Character, under(room));
+        self.stage.pass_through(Piece::Bar, bar.is_some_and(under));
+    }
+
+    fn face(&mut self, mood: Mood, now: Duration, elapsed: f32) -> Face {
+        let mut face = Face::default();
+        if mood == Mood::Thinking {
+            face.beat = (now.as_millis() % 1100 * 1000 / 1100) as u16;
+        }
+        if matches!(mood, Mood::Idle | Mood::Listening) {
+            let (x, y) = self.system.pointer();
+            let room = layout::room(self.at, self.scale);
+            let (mx, my) = room.middle();
+            let step = |d: i32| (d / (120.0 * self.scale) as i32).clamp(-3, 3) as i8;
+            face.look = (step(x - mx), step(y - my));
+        }
+        if !self.system.animations() {
+            return face;
+        }
+        let millis = now.saturating_sub(self.start).as_millis() as u64;
+        let since = now.saturating_sub(self.mood_since).as_millis() as u64;
+        (face.grow, face.bob, face.appear) = motion(mood, millis, since, self.hover, 0);
+        self.angle = turned(self.angle, mood, elapsed);
+        face.turn = (self.angle * 10.0) as u16;
+        face.blink = mood == Mood::Idle && millis % 4200 < 130;
+        face
+    }
+}
+
+const TAU_3: f32 = std::f32::consts::TAU * 3.0;

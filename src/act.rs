@@ -17,6 +17,8 @@ const GLIDE_STEP: Duration = Duration::from_millis(8);
 /// How far the path bends, as a part of the distance.
 const BEND: f32 = 0.08;
 const DRAG_STEPS: i32 = 12;
+/// One whole blink of a text cursor, and a little more.
+const BLINK: Duration = Duration::from_millis(1200);
 const LETTER_GAP: Duration = Duration::from_millis(8);
 
 /// Points are parts of the picture from 0 to 1, from its top left.
@@ -192,8 +194,10 @@ pub fn run(guard: &Guard, ticket: Ticket, request: &Request) -> Result<Done, Tro
     let shot = guard.shot(ticket, request.shot)?;
     still_there(guard, &shot, action)?;
     let targets = targets(&shot, action)?;
+    guard.aim(ticket, &targets)?;
     if let Some(question) = needs_confirm(guard, &shot, request, &targets)? {
         ask_and_compare(guard, ticket, &shot, &question, &targets)?;
+        guard.aim(ticket, &targets)?;
     }
     perform(guard, ticket, &shot, action, &targets)?;
     // The action is done. A failed picture must never make it happen again.
@@ -335,35 +339,43 @@ fn ask_and_compare(
     let system = guard.system();
     let before = system.capture(&shot.monitor).or_else(refused)?;
     guard.ask(ticket, question)?;
-    let after = system.capture(&shot.monitor).or_else(refused)?;
     let changed = || refused("The screen changed, so I did not do it.");
-    if system.monitors().or_else(refused)? != shot.monitors {
-        return changed();
-    }
-    let front = system.front();
-    if front.as_ref().map(|f| &f.id) != shot.front.as_ref().map(|f| &f.id) {
-        return changed();
-    }
     // Strict around the target and the front window, not a clock in the corner.
     let local = |area: Rect| Rect {
         x: area.x - shot.monitor.area.x,
         y: area.y - shot.monitor.area.y,
         ..area
     };
-    let around = targets.iter().map(|(x, y)| Rect {
-        x: x - 40,
-        y: y - 40,
-        width: 80,
-        height: 80,
-    });
-    let window = front.map_or(shot.monitor.area, |front| front.area);
-    if !around
-        .chain([window])
-        .all(|area| same_inside(&before, &after, local(area)))
-    {
-        return changed();
+    // A blinking text cursor comes and goes, so wait a little for the screen
+    // to look as it did. It must still match just as closely.
+    let until = system.now() + BLINK;
+    loop {
+        let after = system.capture(&shot.monitor).or_else(refused)?;
+        if system.monitors().or_else(refused)? != shot.monitors {
+            return changed();
+        }
+        let front = system.front();
+        if front.as_ref().map(|f| &f.id) != shot.front.as_ref().map(|f| &f.id) {
+            return changed();
+        }
+        let around = targets.iter().map(|(x, y)| Rect {
+            x: x - 40,
+            y: y - 40,
+            width: 80,
+            height: 80,
+        });
+        let window = front.map_or(shot.monitor.area, |front| front.area);
+        if around
+            .chain([window])
+            .all(|area| same_inside(&before, &after, local(area)))
+        {
+            return guard.check(ticket);
+        }
+        if system.now() >= until {
+            return changed();
+        }
+        guard.wait(ticket, Duration::from_millis(80))?;
     }
-    guard.check(ticket)
 }
 
 /// Move like a person: a slightly bent path that slows down on arrival.

@@ -1,0 +1,558 @@
+//! Pictures of the bar, the cursor and the outline, and the words on them.
+
+use std::f32::consts::TAU;
+
+use cosmic_text::{
+    Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, Wrap,
+};
+use tiny_skia::{Path, PathBuilder, Pixmap, PremultipliedColorU8, Transform};
+use unicode_segmentation::UnicodeSegmentation;
+
+use super::{
+    layout::{self, Button, Kind},
+    wording,
+};
+use crate::{
+    character::{
+        face::{Mood, jumping},
+        shapes::{fill, line, round},
+    },
+    screen::Picture,
+};
+
+const GLASS: Color = Color::rgba(46, 47, 50, 242);
+const EDGE: Color = Color::rgba(190, 192, 196, 110);
+const MAIN: Color = Color::rgb(247, 248, 242);
+const QUIET: Color = Color::rgb(165, 170, 180);
+const CREAM: Color = Color::rgb(238, 240, 226);
+const DARK: Color = Color::rgb(24, 26, 30);
+const RAISED: Color = Color::rgb(70, 72, 78);
+const BLUE: Color = Color::rgb(14, 120, 255);
+const AMBER: Color = Color::rgb(255, 176, 32);
+const RED: Color = Color::rgb(255, 84, 112);
+const GREEN: Color = Color::rgb(46, 208, 130);
+const GREY: Color = Color::rgb(140, 148, 162);
+const WHITE: Color = Color::rgb(255, 255, 255);
+
+/// How big the cursor's window is, in points. The tip is in its middle.
+pub const CURSOR: f32 = 200.0;
+/// Room round the outline for the line itself.
+pub const OUTLINE_EDGE: f32 = 4.0;
+
+pub fn picture(pixels: Pixmap) -> Picture {
+    Picture {
+        width: pixels.width() as i32,
+        height: pixels.height() as i32,
+        pixels: pixels.take(),
+    }
+}
+
+/// Writes words, in any language, with the system's own fonts.
+pub struct Writer {
+    fonts: FontSystem,
+    cache: SwashCache,
+    family: Option<&'static str>,
+}
+
+impl Writer {
+    pub fn new(family: Option<&'static str>) -> Self {
+        Self {
+            fonts: FontSystem::new(),
+            cache: SwashCache::new(),
+            family,
+        }
+    }
+
+    fn set(&mut self, text: &str, size: f32, bold: bool, width: Option<f32>) -> Buffer {
+        let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(size, size * 1.35));
+        let family = self.family.map_or(Family::SansSerif, Family::Name);
+        let weight = if bold {
+            Weight::SEMIBOLD
+        } else {
+            Weight::NORMAL
+        };
+        buffer.set_wrap(if width.is_some() {
+            Wrap::WordOrGlyph
+        } else {
+            Wrap::None
+        });
+        buffer.set_size(width, None);
+        let attrs = Attrs::new().family(family).weight(weight);
+        buffer.set_text(text, &attrs, Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut self.fonts, false);
+        buffer
+    }
+
+    pub fn width(&mut self, text: &str, size: f32, bold: bool) -> f32 {
+        self.set(text, size, bold, None)
+            .layout_runs()
+            .map(|run| run.line_w)
+            .fold(0.0, f32::max)
+    }
+
+    /// Words with their top left at `at`, cut short with dots if too long.
+    #[allow(clippy::too_many_arguments)]
+    pub fn write(
+        &mut self,
+        pixels: &mut Pixmap,
+        text: &str,
+        at: (f32, f32),
+        width: f32,
+        lines: usize,
+        size: f32,
+        color: Color,
+        bold: bool,
+    ) {
+        let wrap = (lines > 1).then_some(width);
+        let fits = |writer: &mut Self, text: &str| {
+            let buffer = writer.set(text, size, bold, wrap);
+            let runs: Vec<f32> = buffer.layout_runs().map(|run| run.line_w).collect();
+            runs.len() <= lines && runs.iter().all(|w| *w <= width + 0.5)
+        };
+        let mut shown = text.replace('\n', " ");
+        if !fits(self, &shown) {
+            let mut letters: Vec<&str> = text.graphemes(true).collect();
+            // Long text is halved first, so this stays quick.
+            while letters.len() > 16 && {
+                let half = letters[..letters.len() / 2].concat();
+                !fits(self, &half)
+            } {
+                letters.truncate(letters.len() / 2);
+            }
+            while !letters.is_empty() {
+                letters.pop();
+                shown = format!("{}…", letters.concat().trim_end()).replace('\n', " ");
+                if fits(self, &shown) {
+                    break;
+                }
+            }
+        }
+        let mut buffer = self.set(&shown, size, bold, wrap);
+        let (left, top) = (at.0.round() as i32, at.1.round() as i32);
+        let (w, h) = (pixels.width() as i32, pixels.height() as i32);
+        let data = pixels.pixels_mut();
+        buffer.draw(
+            &mut self.fonts,
+            &mut self.cache,
+            color,
+            |x, y, width, height, color| {
+                for row in (top + y)..(top + y + height as i32) {
+                    for column in (left + x)..(left + x + width as i32) {
+                        if (0..w).contains(&column) && (0..h).contains(&row) {
+                            blend(&mut data[(row * w + column) as usize], color);
+                        }
+                    }
+                }
+            },
+        );
+    }
+
+    /// The end of the text that fits in `width`, for the text box.
+    fn tail(&mut self, text: &str, width: f32, size: f32) -> String {
+        let letters: Vec<&str> = text.graphemes(true).collect();
+        // No letter is narrower than a fifth of its size.
+        let most = (width / (size * 0.2)) as usize;
+        let mut from = letters.len().saturating_sub(most);
+        while from < letters.len() && self.width(&letters[from..].concat(), size, false) > width {
+            from += 1;
+        }
+        letters[from..].concat()
+    }
+}
+
+fn blend(pixel: &mut PremultipliedColorU8, color: Color) {
+    let a = u32::from(color.a());
+    if a == 0 {
+        return;
+    }
+    let mix =
+        |over: u8, under: u8| ((u32::from(over) * a + u32::from(under) * (255 - a)) / 255) as u8;
+    let alpha = (a + u32::from(pixel.alpha()) * (255 - a) / 255) as u8;
+    if let Some(mixed) = PremultipliedColorU8::from_rgba(
+        mix(color.r(), pixel.red()).min(alpha),
+        mix(color.g(), pixel.green()).min(alpha),
+        mix(color.b(), pixel.blue()).min(alpha),
+        alpha,
+    ) {
+        *pixel = mixed;
+    }
+}
+
+pub fn mood_color(mood: Mood) -> Color {
+    match mood {
+        Mood::Paused | Mood::Asking => AMBER,
+        Mood::Error => RED,
+        Mood::Done => GREEN,
+        Mood::Stopped => GREY,
+        _ => CREAM,
+    }
+}
+
+/// What the bar says.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Words {
+    pub kind: Kind,
+    pub mood: Mood,
+    pub main: String,
+    /// What will happen, under the question.
+    pub small: String,
+    pub seconds: Option<u64>,
+    /// What is in the text box.
+    pub typed: String,
+    /// Whether Resume is offered.
+    pub resume: bool,
+    /// Where the jumping dots are, in thousandths.
+    pub beat: u16,
+}
+
+pub fn bar(
+    writer: Option<&mut Writer>,
+    words: &Words,
+    bar: &layout::Bar,
+    s: f32,
+) -> Option<Pixmap> {
+    let (w, h) = (bar.area.width as f32, bar.area.height as f32);
+    let mut pixels = Pixmap::new(bar.area.width as u32, bar.area.height as u32)?;
+    let corner = 22.0 * s;
+    fill(&mut pixels, round(0.0, 0.0, w, h, corner), GLASS);
+    let edge = 1.25 * s;
+    line(
+        &mut pixels,
+        round(edge / 2.0, edge / 2.0, w - edge, h - edge, corner - edge),
+        EDGE,
+        edge,
+    );
+    let mut writer = writer;
+    let start = if bar.mirrored { 46.0 * s } else { 16.0 * s };
+    let color = mood_color(words.mood);
+    let row = if words.kind == Kind::Message {
+        30.0
+    } else {
+        22.0
+    } * s;
+    fill(
+        &mut pixels,
+        PathBuilder::from_circle(start + 4.5 * s, row, 4.5 * s),
+        color,
+    );
+    let left = start + 16.0 * s;
+    // Words stop before the first button on the top row.
+    let right = bar
+        .buttons
+        .iter()
+        .map(|(_, r)| ((r.x - bar.area.x) as f32, (r.y - bar.area.y) as f32))
+        .filter(|(x, y)| *y < 40.0 * s && *x > left)
+        .map(|(x, _)| x)
+        .fold(w - 8.0 * s, f32::min);
+    let room = right - left - 8.0 * s;
+
+    for (button, place) in &bar.buttons {
+        let (x, y) = ((place.x - bar.area.x) as f32, (place.y - bar.area.y) as f32);
+        let (bw, bh) = (place.width as f32, place.height as f32);
+        let (back, front, label) = match button {
+            Button::Stop => {
+                fill(
+                    &mut pixels,
+                    PathBuilder::from_circle(x + bw / 2.0, y + bh / 2.0, bw / 2.0),
+                    DARK,
+                );
+                let side = 12.0 * s;
+                let square = round(
+                    x + (bw - side) / 2.0,
+                    y + (bh - side) / 2.0,
+                    side,
+                    side,
+                    3.0 * s,
+                );
+                fill(&mut pixels, square, CREAM);
+                continue;
+            }
+            Button::Resume if !words.resume => continue,
+            Button::Resume => (CREAM, DARK, wording::RESUME),
+            Button::Confirm => (CREAM, DARK, wording::CONFIRM),
+            Button::Cancel => (RAISED, MAIN, wording::CANCEL),
+            Button::Close => continue,
+        };
+        fill(&mut pixels, round(x, y, bw, bh, 14.0 * s), back);
+        if let Some(writer) = writer.as_deref_mut() {
+            let wide = writer.width(label, 14.0 * s, true);
+            let at = (x + (bw - wide) / 2.0, y + bh / 2.0 - 9.5 * s);
+            writer.write(&mut pixels, label, at, bw, 1, 14.0 * s, front, true);
+        }
+    }
+
+    let Some(writer) = writer else {
+        return Some(pixels);
+    };
+    let top = row - 9.5 * s;
+    match words.kind {
+        Kind::Typing => {
+            let size = 14.0 * s;
+            if words.typed.is_empty() {
+                writer.write(
+                    &mut pixels,
+                    wording::EMPTY_BOX,
+                    (left, top),
+                    room,
+                    1,
+                    size,
+                    QUIET,
+                    false,
+                );
+                fill(
+                    &mut pixels,
+                    round(left, top + 1.0 * s, 1.5 * s, 17.0 * s, 0.0),
+                    MAIN,
+                );
+            } else {
+                let shown = writer.tail(&words.typed, room - 4.0 * s, size);
+                let wide = writer.width(&shown, size, false);
+                writer.write(&mut pixels, &shown, (left, top), room, 1, size, MAIN, false);
+                fill(
+                    &mut pixels,
+                    round(left + wide + 1.0 * s, top + 1.0 * s, 1.5 * s, 17.0 * s, 0.0),
+                    MAIN,
+                );
+            }
+        }
+        Kind::Message => {
+            writer.write(
+                &mut pixels,
+                &words.main,
+                (left, 12.0 * s),
+                room,
+                2,
+                13.0 * s,
+                MAIN,
+                false,
+            );
+        }
+        Kind::Asking => {
+            writer.write(
+                &mut pixels,
+                &words.main,
+                (left, top),
+                room,
+                1,
+                14.0 * s,
+                MAIN,
+                true,
+            );
+            if let Some(seconds) = words.seconds {
+                let text = wording::seconds(seconds);
+                let wide = writer.width(&text, 13.0 * s, false);
+                let at = (right - wide - 8.0 * s, top + 1.0 * s);
+                writer.write(&mut pixels, &text, at, wide + s, 1, 13.0 * s, QUIET, false);
+            }
+            let at = (16.0 * s, 43.0 * s);
+            writer.write(
+                &mut pixels,
+                &words.small,
+                at,
+                w - 32.0 * s,
+                1,
+                13.0 * s,
+                QUIET,
+                false,
+            );
+        }
+        _ => {
+            let size = 14.0 * s;
+            writer.write(
+                &mut pixels,
+                &words.main,
+                (left, top),
+                room,
+                1,
+                size,
+                MAIN,
+                true,
+            );
+            if words.mood == Mood::Thinking {
+                let after = left + writer.width(&words.main, size, true) + 8.0 * s;
+                jumping(
+                    &mut pixels,
+                    (after, row + 4.0 * s),
+                    words.beat,
+                    6.0 * s,
+                    MAIN,
+                );
+            }
+        }
+    }
+    Some(pixels)
+}
+
+/// Our cursor, the soft arrow, with its tip at (4, 4) of a 28 point shape.
+fn arrow() -> Option<Path> {
+    let mut p = PathBuilder::new();
+    p.move_to(3.5, 5.6);
+    p.cubic_to(2.9, 3.9, 4.2, 2.8, 5.9, 3.5);
+    p.line_to(25.0, 11.1);
+    p.cubic_to(27.0, 11.9, 26.9, 14.3, 24.9, 14.9);
+    p.line_to(17.6, 17.2);
+    p.line_to(15.2, 24.6);
+    p.cubic_to(14.5, 26.7, 12.0, 26.8, 11.2, 24.8);
+    p.close();
+    p.finish()
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Arrow {
+    pub mood: Mood,
+    /// Where the pointer has just been, from the tip, in real pixels. Oldest
+    /// first.
+    pub trail: Vec<(i32, i32)>,
+    /// How far a click's ring has spread, 0 to 1.
+    pub ring: Option<f32>,
+    /// The slow glow while thinking, 0 to 1 and round again.
+    pub glow: f32,
+    /// From 0 (gone) to 1.
+    pub solid: f32,
+}
+
+pub fn cursor(look: &Arrow, s: f32) -> Option<Pixmap> {
+    let size = (CURSOR * s) as u32;
+    let mut pixels = Pixmap::new(size, size)?;
+    let tip = size as f32 / 2.0;
+    let color = match look.mood {
+        Mood::Paused => AMBER,
+        Mood::Error => RED,
+        Mood::Done => GREEN,
+        _ => BLUE,
+    };
+    // A short trail that fades towards its end.
+    let mut from = None;
+    for (i, (x, y)) in look.trail.iter().enumerate() {
+        let to = (tip + *x as f32, tip + *y as f32);
+        if let Some(from) = from {
+            let part = (i + 1) as f32 / look.trail.len() as f32;
+            let mut path = PathBuilder::new();
+            let (fx, fy): (f32, f32) = from;
+            path.move_to(fx + 6.0 * s, fy + 6.0 * s);
+            path.line_to(to.0 + 6.0 * s, to.1 + 6.0 * s);
+            let faded = Color::rgba(14, 120, 255, (part * 120.0) as u8);
+            line(&mut pixels, path.finish(), faded, part * 7.0 * s);
+        }
+        from = Some(to);
+    }
+    if let Some(ring) = look.ring {
+        let alpha = ((1.0 - ring) * 200.0) as u8;
+        line(
+            &mut pixels,
+            PathBuilder::from_circle(tip, tip, (5.0 + ring * 18.0) * s),
+            Color::rgba(14, 120, 255, alpha),
+            2.0 * s,
+        );
+    }
+    if look.mood == Mood::Thinking {
+        let breathe = 0.5 + 0.5 * (look.glow * TAU).sin();
+        for step in 0..6 {
+            let radius = (8.0 + step as f32 * 3.5) * s;
+            let alpha = (6.0 + 12.0 * breathe) as u8;
+            fill(
+                &mut pixels,
+                PathBuilder::from_circle(tip + 8.0 * s, tip + 8.0 * s, radius),
+                Color::rgba(14, 120, 255, alpha),
+            );
+        }
+    }
+    // Put the shape's tip on the middle of the window.
+    let place = |dx: f32, dy: f32| {
+        Transform::from_scale(s, s).post_translate(tip - 4.0 * s + dx, tip - 4.0 * s + dy)
+    };
+    let shape = arrow()?;
+    let shadow = shape.clone().transform(place(0.0, 1.8 * s))?;
+    line(
+        &mut pixels,
+        Some(shadow.clone()),
+        Color::rgba(0, 0, 0, 40),
+        4.0 * s,
+    );
+    fill(&mut pixels, Some(shadow), Color::rgba(0, 0, 0, 55));
+    let body = shape.transform(place(0.0, 0.0))?;
+    line(&mut pixels, Some(body.clone()), WHITE, 2.6 * s);
+    fill(&mut pixels, Some(body), color);
+
+    let badge = (tip + 19.0 * s, tip + 19.0 * s);
+    let circle = |pixels: &mut Pixmap, color: Color| {
+        fill(
+            pixels,
+            PathBuilder::from_circle(badge.0, badge.1, 8.0 * s),
+            color,
+        );
+    };
+    let stroke = |points: &[(f32, f32)]| {
+        let mut path = PathBuilder::new();
+        for (i, (x, y)) in points.iter().enumerate() {
+            let (x, y) = (badge.0 + x * s, badge.1 + y * s);
+            if i == 0 {
+                path.move_to(x, y);
+            } else {
+                path.line_to(x, y);
+            }
+        }
+        path.finish()
+    };
+    match look.mood {
+        Mood::Paused => {
+            circle(&mut pixels, GLASS);
+            for x in [-2.4, 2.4] {
+                line(&mut pixels, stroke(&[(x, -3.5), (x, 3.5)]), WHITE, 2.2 * s);
+            }
+        }
+        Mood::Done => {
+            circle(&mut pixels, WHITE);
+            let check = stroke(&[(-3.6, 0.2), (-1.0, 2.8), (3.8, -2.4)]);
+            line(&mut pixels, check, Color::rgb(20, 154, 92), 2.4 * s);
+        }
+        _ => {}
+    }
+    if look.solid < 1.0 {
+        for pixel in pixels.pixels_mut() {
+            let fade = |c: u8| (f32::from(c) * look.solid.max(0.0)) as u8;
+            let alpha = fade(pixel.alpha());
+            if let Some(faded) = PremultipliedColorU8::from_rgba(
+                fade(pixel.red()).min(alpha),
+                fade(pixel.green()).min(alpha),
+                fade(pixel.blue()).min(alpha),
+                alpha,
+            ) {
+                *pixel = faded;
+            }
+        }
+    }
+    Some(pixels)
+}
+
+/// The amber line round what will be clicked. `width` and `height` are of the
+/// thing itself.
+pub fn outline(width: i32, height: i32, s: f32) -> Option<Pixmap> {
+    let edge = OUTLINE_EDGE * s;
+    let (w, h) = (width as f32 + 2.0 * edge, height as f32 + 2.0 * edge);
+    let mut pixels = Pixmap::new(w as u32, h as u32)?;
+    let half = edge / 2.0;
+    line(
+        &mut pixels,
+        round(half, half, w - edge, h - edge, 8.0 * s),
+        AMBER,
+        2.2 * s,
+    );
+    Some(pixels)
+}
+
+/// The X in its circle, on the character's picture.
+pub fn close(pixels: &mut Pixmap, s: f32) {
+    let middle = 14.0 * s;
+    fill(
+        pixels,
+        PathBuilder::from_circle(middle, middle, 12.0 * s),
+        GLASS,
+    );
+    for flip in [1.0, -1.0] {
+        let mut path = PathBuilder::new();
+        path.move_to(middle - 4.0 * s, middle - 4.0 * s * flip);
+        path.line_to(middle + 4.0 * s, middle + 4.0 * s * flip);
+        line(pixels, path.finish(), MAIN, 2.0 * s);
+    }
+}

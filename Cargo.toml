@@ -7,6 +7,9 @@ repository = "https://github.com/ferdousmikdad/Mikuda"
 publish = false
 
 [dependencies]
+cosmic-text = "0.19.0"
+tiny-skia = "0.12.0"
+unicode-segmentation = "1.14.0"
 
 [target.'cfg(windows)'.dependencies]
 # Both from Microsoft, MIT or Apache. `windows` only to ask for button names.
@@ -20,10 +23,13 @@ windows-sys = { version = "0.101", features = [
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Security",
+    "Win32_System_DataExchange",
     "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_UI_HiDpi",
+    "Win32_UI_Input",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",

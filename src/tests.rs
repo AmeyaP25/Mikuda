@@ -707,3 +707,32 @@ fn the_middle_of_every_pixel_on_a_wide_desktop() {
         assert_eq!(n * i64::from(width) / 65536, i64::from(place - start));
     }
 }
+
+#[test]
+fn the_way_to_confirm_does_not_count_after_it() {
+    let (desk, screen, guard, ticket) = working();
+    let (hand, inbox) = (desk.clone(), guard.clone());
+    *screen.on_ask.lock().unwrap() = Some(Box::new(move || {
+        hand.later(ms(20), move_by(40));
+        hand.later(ms(30), Happens::Click(Whose::User, Press::Confirm(1)));
+        // A small shake just after the click.
+        hand.later(ms(40), move_by(2));
+    }));
+    assert_eq!(inbox.ask(ticket, "Delete it"), Ok(()));
+    desk.sleep(ms(50));
+    assert_eq!(guard.state(), State::Running);
+}
+
+#[test]
+fn a_blinking_cursor_does_not_cancel_a_confirmed_action() {
+    let (desk, screen, guard, ticket) = working();
+    let hand = desk.clone();
+    *screen.on_ask.lock().unwrap() = Some(Box::new(move || {
+        // Different when Confirm is clicked, and the same again a bit later.
+        hand.later(ms(10), change(|world| world.shade = 200));
+        hand.later(ms(20), Happens::Click(Whose::User, Press::Confirm(1)));
+        hand.later(ms(300), change(|world| world.shade = 100));
+    }));
+    assert!(act(&guard, ticket, Action::Keys("Delete".into())).is_ok());
+    assert!(!desk.world().inputs().is_empty());
+}

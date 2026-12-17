@@ -1,10 +1,13 @@
 mod act;
+mod app;
+mod character;
 mod guard;
 mod input;
 mod risk;
 mod screen;
 mod system;
 mod trial;
+mod ui;
 
 #[cfg(test)]
 mod pretend;
@@ -13,7 +16,8 @@ mod tests;
 
 use std::process::ExitCode;
 
-const HELP: &str = "Use: mikuda [--help | --version | watch | windows | try notepad|long|drag]";
+const HELP: &str = "Use: mikuda [--help | --version | start | demo | pictures <folder> | \
+                    watch | windows | try notepad|long|drag|ask]";
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args_os()
@@ -23,7 +27,10 @@ fn main() -> ExitCode {
     let done = match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["watch"] => trial::watch(),
         ["windows"] => trial::windows(),
-        ["try", what] => trial::run(what),
+        ["start"] => app::run(app::Mode::Start),
+        ["demo"] => app::run(app::Mode::Demo),
+        ["pictures", folder] => ui::demo::pictures(system::current(), folder),
+        ["try", what] if trial::TASKS.contains(&what) => app::run(app::Mode::Try(what.into())),
         _ => answer(&words, system::current()).map(|text| println!("{text}")),
     };
     match done {

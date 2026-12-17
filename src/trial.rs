@@ -1,14 +1,7 @@
-//! Small commands to try N2 on the real computer, before there is a character
-//! or a bar. There is no Confirm button yet, so anything risky is refused.
+//! Small commands to try Mikuda's hands on the real computer, before there is a
+//! brain to give them work.
 
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    thread,
-    time::Duration,
-};
+use std::time::Duration;
 
 use crate::{
     act::{Action, Request, Seen, look, run as act},
@@ -16,25 +9,6 @@ use crate::{
     input::Button,
     system::{self, Launch},
 };
-
-/// Until N3 draws the window, there is nothing to show.
-struct NoDisplay;
-
-impl Display for NoDisplay {
-    fn can_ask(&self) -> bool {
-        false
-    }
-
-    fn ask(&self, _: u64, _: &str) -> bool {
-        false
-    }
-
-    fn clear(&self) {}
-
-    fn problem(&self, what: &str) {
-        eprintln!("{what}");
-    }
-}
 
 /// Show what the watchers notice, and do nothing else. Never which key.
 pub fn watch() -> Result<(), String> {
@@ -143,6 +117,8 @@ impl Steps<'_> {
     }
 }
 
+pub const TASKS: [&str; 4] = ["notepad", "long", "drag", "ask"];
+
 fn notepad(guard: &Guard, ticket: Ticket, what: &str) -> Result<(), Trouble> {
     guard.wait_for_hands_off(ticket)?;
     let seen = look(guard, ticket)?;
@@ -169,6 +145,9 @@ fn notepad(guard: &Guard, ticket: Ticket, what: &str) -> Result<(), Trouble> {
     })?;
     let line = "Hello from Mikuda. বাংলা 😀 ";
     match what {
+        // "del" is a dangerous word, so this must wait for Confirm. It is
+        // only typed into the new empty tab.
+        "ask" => steps.do_one(Action::Type("del is only a word here ".into())),
         "long" => steps.do_one(Action::Type(line.repeat(20))),
         "drag" => {
             steps.do_one(Action::Type(line.repeat(5)))?;
@@ -187,33 +166,30 @@ fn notepad(guard: &Guard, ticket: Ticket, what: &str) -> Result<(), Trouble> {
     }
 }
 
-pub fn run(what: &str) -> Result<(), String> {
-    if !["notepad", "long", "drag"].contains(&what) {
-        return Err("Use: mikuda try notepad, long or drag".into());
-    }
-    let guard = Arc::new(Guard::new(system::shared(), Arc::new(NoDisplay)).for_trial());
-    guard.start_watching()?;
-    println!("Hands off. Touch the mouse or keyboard to pause me. Esc twice stops.");
-    let ticket = guard.begin(Source::User)?;
-
-    // Stop and takeover work even while a step is busy.
-    let over = Arc::new(AtomicBool::new(false));
-    let pump = {
-        let (guard, over) = (guard.clone(), over.clone());
-        thread::spawn(move || {
-            while !over.load(Ordering::Relaxed) {
-                guard.tick();
-                thread::sleep(Duration::from_millis(5));
-            }
-        })
+/// Do one of the tasks. The bar shows what happens, and so does the terminal.
+pub fn work(guard: &Guard, display: &dyn Display, what: &str) {
+    let ticket = match guard.begin(Source::User) {
+        Ok(ticket) => ticket,
+        Err(why) => {
+            eprintln!("{why}");
+            display.problem(&why);
+            return;
+        }
     };
-    let done = notepad(&guard, ticket, what);
-    if done == Err(Trouble::Ended) {
-        thread::sleep(Duration::from_millis(600));
-    }
-    let done = done.map_err(|trouble| in_words(trouble, &guard));
+    let said = notepad(guard, ticket, what).map_err(|trouble| {
+        let refused = matches!(trouble, Trouble::Refused(_));
+        // Read the state before finishing changes it.
+        (in_words(trouble, guard), refused)
+    });
     guard.finish(ticket);
-    over.store(true, Ordering::Relaxed);
-    let _ = pump.join();
-    done.map(|()| println!("Done."))
+    match said {
+        Ok(()) => println!("Done."),
+        Err((why, refused)) => {
+            println!("{why}");
+            if refused {
+                display.problem(&why);
+            }
+        }
+    }
+    println!("Click the X on Mikuda to close.");
 }

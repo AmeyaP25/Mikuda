@@ -13,7 +13,7 @@ use std::{
 
 use crate::{
     input::{Button, Input, Key},
-    screen::Monitor,
+    screen::{Monitor, Rect},
     system::{Front, System},
 };
 
@@ -45,8 +45,6 @@ pub enum State {
     Running,
     Asking,
     Paused,
-    /// Used from N3.
-    #[allow(dead_code)]
     Typing,
     Stopped,
 }
@@ -163,6 +161,25 @@ pub trait Display: Send + Sync {
     fn clear(&self);
     /// Tell the user something went wrong. One plain sentence.
     fn problem(&self, what: &str);
+    /// Mikuda is about to act at these places. `area` is what is at the
+    /// first one. True if one of Mikuda's windows is in the way and will let
+    /// the click through.
+    fn aim(&self, _places: &[(i32, i32)], _area: Option<Rect>) -> bool {
+        false
+    }
+}
+
+/// How things stand, for the character, bar and cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    pub state: State,
+    pub run: Ticket,
+    /// When something was last sent, in this piece of work.
+    pub acted: Option<Duration>,
+    /// When and where the mouse was last clicked.
+    pub clicked: Option<(Duration, (i32, i32))>,
+    /// When work last ended well.
+    pub done: Option<Duration>,
 }
 
 /// What was on the screen when a screenshot was taken.
@@ -245,6 +262,11 @@ struct Inner {
     esc_down: bool,
     last_esc: Option<Duration>,
     moves: VecDeque<(Duration, i32, i32)>,
+    acted: Option<Duration>,
+    clicked: Option<(Duration, (i32, i32))>,
+    done: Option<Duration>,
+    /// The state from before the user started typing.
+    before_typing: State,
 }
 
 /// Things to tell the display, after the lock is let go.
@@ -285,6 +307,10 @@ impl Guard {
                 esc_down: false,
                 last_esc: None,
                 moves: VecDeque::new(),
+                acted: None,
+                clicked: None,
+                done: None,
+                before_typing: State::Ready,
             }),
         }
     }
@@ -375,6 +401,8 @@ impl Guard {
                             Some(q) if asked && q.number == number && at < q.until => {
                                 q.yes = true;
                                 inner.state = State::Running;
+                                // The way to the button is not a takeover.
+                                inner.moves.clear();
                             }
                             Some(q) if q.number == number && at >= q.until => {
                                 self.end(inner, tell, State::Paused);
@@ -465,6 +493,9 @@ impl Guard {
         inner.last_same = None;
         inner.settling = false;
         inner.moves.clear();
+        inner.acted = None;
+        inner.clicked = None;
+        inner.done = None;
         inner.state = next;
         self.release(inner);
         if inner.stuck {
@@ -510,9 +541,15 @@ impl Guard {
                 State::Running | State::Asking if !user => {
                     return Err("I am already working.".into());
                 }
+                State::Typing if !user => {
+                    return Err("The user is typing.".into());
+                }
                 State::Running | State::Asking => self.end(inner, tell, State::Ready),
                 _ => {}
             }
+            inner.acted = None;
+            inner.clicked = None;
+            inner.done = None;
             inner.run += 1;
             inner.state = State::Running;
             inner.shots.clear();
@@ -541,8 +578,82 @@ impl Guard {
         self.with(|inner, tell| {
             if inner.run == ticket && matches!(inner.state, State::Running | State::Asking) {
                 self.end(inner, tell, State::Ready);
+                inner.done = Some(self.system.now());
             }
         });
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        self.with(|inner, _| Snapshot {
+            state: inner.state,
+            run: inner.run,
+            acted: inner.acted,
+            clicked: inner.clicked,
+            done: inner.done,
+        })
+    }
+
+    /// A real hand let go of one of Mikuda's buttons.
+    pub fn press(&self, from: Whose, press: Press) {
+        let at = self.system.now();
+        self.inbox.push(Event::Click { from, press, at });
+        self.tick();
+    }
+
+    /// The user's own Resume button.
+    pub fn resume(&self) {
+        self.inbox.push(Event::Resume(Source::User));
+        self.tick();
+    }
+
+    /// The user wants to type. Running work pauses first.
+    pub fn start_typing(&self) -> bool {
+        self.with(|inner, tell| {
+            if matches!(inner.state, State::Running | State::Asking) {
+                self.end(inner, tell, State::Paused);
+            }
+            if inner.state != State::Typing {
+                inner.before_typing = inner.state;
+                inner.state = State::Typing;
+                inner.done = None;
+            }
+            true
+        })
+    }
+
+    /// Sending is a new request from the user. Canceling leaves things as they
+    /// were, and paused work stays paused.
+    pub fn end_typing(&self, sent: bool) {
+        self.with(|inner, _| {
+            if inner.state == State::Typing {
+                inner.state = if sent && !inner.stuck {
+                    State::Ready
+                } else {
+                    inner.before_typing
+                };
+            }
+        });
+    }
+
+    /// Something is broken: stop everything and say so.
+    pub fn fail(&self, what: &'static str) {
+        self.with(|inner, tell| {
+            self.end(inner, tell, State::Stopped);
+            tell.problem = Some(what);
+        });
+    }
+
+    /// Tell Mikuda's windows where it is about to act.
+    pub fn aim(&self, ticket: Ticket, places: &[(i32, i32)]) -> Result<(), Trouble> {
+        self.check(ticket)?;
+        let area = places
+            .first()
+            .and_then(|(x, y)| self.system.area_at(*x, *y));
+        if self.display.aim(places, area) {
+            // Give the window a moment to get out of the way.
+            self.wait(ticket, Duration::from_millis(60))?;
+        }
+        Ok(())
     }
 
     /// The only way to send anything to the computer.
@@ -555,9 +666,13 @@ impl Guard {
                 tell.problem = Some("Windows did not take my input, so I stopped that task.");
                 return Err(Trouble::Ended);
             }
+            inner.acted = Some(self.system.now());
             match input {
+                Input::ButtonDown(button) => {
+                    inner.clicked = Some((self.system.now(), self.system.pointer()));
+                    inner.held.push(Held::Button(button));
+                }
                 Input::KeyDown(key) => inner.held.push(Held::Key(key)),
-                Input::ButtonDown(button) => inner.held.push(Held::Button(button)),
                 Input::KeyUp(key) => inner.held.retain(|held| *held != Held::Key(key)),
                 Input::ButtonUp(button) => {
                     inner.held.retain(|held| *held != Held::Button(button));

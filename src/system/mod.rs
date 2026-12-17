@@ -4,10 +4,10 @@
 //! is on. Screen, input, windows and the watchers are added to the trait in the
 //! phase that builds them.
 
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use crate::{
-    guard::Inbox,
+    guard::{Inbox, Whose},
     input::Input,
     screen::{Monitor, Picture, Rect},
 };
@@ -112,6 +112,55 @@ impl Launch {
     }
 }
 
+/// One of Mikuda's own windows, lowest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Piece {
+    Outline,
+    Bar,
+    Character,
+    Cursor,
+}
+
+/// What the user did in the text box.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Typed {
+    Text(String),
+    Backspace,
+    /// `real` is false when a program pressed it.
+    Enter {
+        real: bool,
+    },
+    Escape,
+    /// The box lost the keyboard: the user went somewhere else.
+    Left,
+}
+
+/// The main mouse button going down on Mikuda, or up anywhere.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Touch {
+    pub down: bool,
+    pub x: i32,
+    pub y: i32,
+    pub from: Whose,
+}
+
+/// Mikuda's own windows. Used from one thread only.
+pub trait Stage {
+    /// Put a picture (see-through where empty) with its top left at a place.
+    fn show(&mut self, piece: Piece, at: (i32, i32), picture: &Picture);
+    fn hide(&mut self, piece: Piece);
+    /// Let clicks go through to whatever is underneath.
+    fn pass_through(&mut self, piece: Piece, on: bool);
+    /// Keep the windows working, and say what was typed.
+    fn pump(&mut self) -> Vec<Typed>;
+    /// Give the text box the keyboard. False if it could not be done.
+    fn take_keyboard(&mut self) -> bool;
+    /// Give it back to the app from before, if the user has not switched.
+    fn give_keyboard_back(&mut self);
+}
+
 pub trait System: Send + Sync {
     fn name(&self) -> &'static str;
 
@@ -145,6 +194,35 @@ pub trait System: Send + Sync {
     /// False if it could not be done.
     fn window(&self, action: WindowAction, id: &str) -> bool;
     fn open(&self, launch: &Launch) -> Result<(), String>;
+
+    /// Make Mikuda's windows. `hidden` keeps them out of screenshots.
+    fn stage(&self, _hidden: bool) -> Result<Box<dyn Stage>, String> {
+        Err("Mikuda has no window on this system yet.".into())
+    }
+    /// Clicks on Mikuda since the last time this was asked.
+    fn touches(&self) -> Vec<Touch> {
+        Vec::new()
+    }
+    /// The part of a monitor that the taskbar does not cover.
+    fn free_area(&self, monitor: &Monitor) -> Rect {
+        monitor.area
+    }
+    /// Where the thing at a place is, if the system knows it quickly.
+    fn area_at(&self, _x: i32, _y: i32) -> Option<Rect> {
+        None
+    }
+    /// The system's own font.
+    fn font(&self) -> Option<&'static str> {
+        None
+    }
+    /// False when the user asked for no animations.
+    fn animations(&self) -> bool {
+        true
+    }
+    /// Where Mikuda keeps its own small files.
+    fn data_folder(&self) -> Option<PathBuf> {
+        None
+    }
 }
 /// Everything is "no" until it is built and tested.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

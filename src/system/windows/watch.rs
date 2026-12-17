@@ -18,11 +18,12 @@ use windows_sys::Win32::{
     UI::{
         Input::KeyboardAndMouse::VK_ESCAPE,
         WindowsAndMessaging::{
-            CallNextHookEx, GA_ROOT, GetAncestor, GetCursorPos, GetMessageW,
+            CallNextHookEx, GA_ROOT, GetAncestor, GetCursorPos, GetMessageW, GetSystemMetrics,
             GetWindowThreadProcessId, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLMHF_INJECTED, MSG,
-            MSLLHOOKSTRUCT, SetWindowsHookExW, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP,
-            WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-            WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WindowFromPoint,
+            MSLLHOOKSTRUCT, SM_SWAPBUTTON, SetWindowsHookExW, WH_KEYBOARD_LL, WH_MOUSE_LL,
+            WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEHWHEEL,
+            WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+            WM_XBUTTONDOWN, WindowFromPoint,
         },
     },
 };
@@ -30,7 +31,7 @@ use windows_sys::Win32::{
 use super::{MARK, Windows, real_pixels};
 use crate::{
     guard::{Event, Hand, Inbox, Whose},
-    system::System,
+    system::{System, Touch},
 };
 
 /// An event older than this means the watcher cannot keep up.
@@ -41,6 +42,42 @@ const DEAF: Duration = Duration::from_millis(500);
 static INBOX: OnceLock<Inbox> = OnceLock::new();
 static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 static UNSEEN: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Clicks on Mikuda, for its own windows. Taken from here and not from window
+/// messages, which any program can fake.
+static TOUCHES: Mutex<Vec<Touch>> = Mutex::new(Vec::new());
+
+pub fn touches() -> Vec<Touch> {
+    std::mem::take(&mut *TOUCHES.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+fn touch(message: u32, info: &MSLLHOOKSTRUCT) {
+    // SAFETY: a plain query. A left-handed mouse reports its buttons as they
+    // are built, not as they are used.
+    let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+    let (press, release) = if swapped {
+        (WM_RBUTTONDOWN, WM_RBUTTONUP)
+    } else {
+        (WM_LBUTTONDOWN, WM_LBUTTONUP)
+    };
+    let down = message == press;
+    if !(down && on_mikuda(info.pt) || message == release) {
+        return;
+    }
+    let mut list = TOUCHES.lock().unwrap_or_else(|e| e.into_inner());
+    if list.len() < 64 {
+        list.push(Touch {
+            down,
+            x: info.pt.x,
+            y: info.pt.y,
+            from: if info.flags & LLMHF_INJECTED != 0 {
+                Whose::Program
+            } else {
+                Whose::User
+            },
+        });
+    }
+}
 
 fn unseen() -> MutexGuard<'static, Option<Instant>> {
     UNSEEN.lock().unwrap_or_else(|e| e.into_inner())
@@ -99,6 +136,7 @@ unsafe extern "system" fn mouse(code: i32, message: WPARAM, data: LPARAM) -> LRE
         if info.dwExtraInfo == MARK {
             *unseen() = None;
         } else {
+            touch(message as u32, info);
             let what = match message as u32 {
                 WM_MOUSEMOVE => {
                     let mut now = POINT::default();

@@ -1,0 +1,328 @@
+//! Clicks and typing on the character and bar, on the pretend desktop.
+
+use std::{
+    sync::{Arc, Mutex},
+    thread,
+    time::Duration,
+};
+
+use super::{layout::Button, *};
+use crate::{
+    guard::{Hand, Ticket, Trouble},
+    pretend::{Pretend, ms, user},
+    screen::Picture,
+    system::Touch,
+};
+
+#[derive(Default)]
+struct Record {
+    shown: Vec<(Piece, (i32, i32))>,
+    visible: Vec<Piece>,
+    through: Vec<Piece>,
+    typed: Vec<Typed>,
+    no_keyboard: bool,
+    has_keyboard: bool,
+}
+
+struct Paper(Arc<Mutex<Record>>);
+
+impl Stage for Paper {
+    fn show(&mut self, piece: Piece, at: (i32, i32), _: &Picture) {
+        let mut record = self.0.lock().unwrap();
+        record.shown.push((piece, at));
+        if !record.visible.contains(&piece) {
+            record.visible.push(piece);
+        }
+    }
+
+    fn hide(&mut self, piece: Piece) {
+        self.0.lock().unwrap().visible.retain(|p| *p != piece);
+    }
+
+    fn pass_through(&mut self, piece: Piece, on: bool) {
+        let mut record = self.0.lock().unwrap();
+        record.through.retain(|p| *p != piece);
+        if on {
+            record.through.push(piece);
+        }
+    }
+
+    fn pump(&mut self) -> Vec<Typed> {
+        std::mem::take(&mut self.0.lock().unwrap().typed)
+    }
+
+    fn take_keyboard(&mut self) -> bool {
+        let mut record = self.0.lock().unwrap();
+        record.has_keyboard = !record.no_keyboard;
+        record.has_keyboard
+    }
+
+    fn give_keyboard_back(&mut self) {
+        self.0.lock().unwrap().has_keyboard = false;
+    }
+}
+
+struct Rig {
+    desk: Arc<Pretend>,
+    guard: Arc<Guard>,
+    panel: Panel,
+    record: Arc<Mutex<Record>>,
+    ui: Ui,
+}
+
+fn rig() -> Rig {
+    let desk = Arc::new(Pretend::new());
+    // Time moves only when the test says so.
+    desk.world().frozen = true;
+    let panel = Panel::new(desk.clone());
+    let guard = Arc::new(Guard::new(desk.clone(), Arc::new(panel.clone())));
+    guard.start_watching().unwrap();
+    let record = Arc::new(Mutex::new(Record::default()));
+    let stage = Box::new(Paper(record.clone()));
+    let mut ui = Ui::new(desk.clone(), guard.clone(), panel.clone(), stage, None);
+    assert!(ui.frame());
+    Rig {
+        desk,
+        guard,
+        panel,
+        record,
+        ui,
+    }
+}
+
+impl Rig {
+    fn pass(&mut self, time: Duration) -> bool {
+        self.desk.world().clock += time;
+        self.ui.frame()
+    }
+
+    fn touch(&mut self, down: bool, at: (i32, i32), from: Whose) {
+        let mut world = self.desk.world();
+        world.pointer = at;
+        world.touches.push(Touch {
+            down,
+            x: at.0,
+            y: at.1,
+            from,
+        });
+    }
+
+    fn click_at(&mut self, at: (i32, i32), from: Whose) -> bool {
+        self.touch(true, at, from);
+        self.touch(false, at, from);
+        self.pass(ms(1))
+    }
+
+    fn button(&self, button: Button) -> (i32, i32) {
+        let (_, bar) = self.ui.drawn_bar.as_ref().expect("a bar");
+        bar.buttons
+            .iter()
+            .find(|(b, _)| *b == button)
+            .expect("that button")
+            .1
+            .middle()
+    }
+
+    fn cloud(&self) -> (i32, i32) {
+        layout::room(self.ui.at, 1.0).middle()
+    }
+
+    fn work(&mut self) -> Ticket {
+        let ticket = self.guard.begin(crate::guard::Source::User).unwrap();
+        self.pass(ms(1));
+        ticket
+    }
+
+    /// Ask a question beside the window, and wait until it is on the bar.
+    fn ask(&mut self) -> thread::JoinHandle<Result<(), Trouble>> {
+        let ticket = self.work();
+        let guard = self.guard.clone();
+        let asking = thread::spawn(move || guard.ask(ticket, "Delete 3 files"));
+        while self.panel.lock().question.is_none() {
+            thread::sleep(ms(1));
+        }
+        self.pass(ms(1));
+        asking
+    }
+
+    fn typing(&self) -> String {
+        self.ui.typed.clone()
+    }
+
+    fn send(&mut self, typed: Typed) {
+        self.record.lock().unwrap().typed.push(typed);
+        self.pass(ms(1));
+    }
+}
+
+#[test]
+fn a_real_click_on_confirm_says_yes_once() {
+    let mut rig = rig();
+    let asking = rig.ask();
+    rig.pass(READ_FIRST);
+    let confirm = rig.button(Button::Confirm);
+    rig.click_at(confirm, Whose::User);
+    assert_eq!(asking.join().unwrap(), Ok(()));
+    assert_eq!(rig.guard.state(), State::Running);
+    rig.click_at(confirm, Whose::User);
+    assert_eq!(rig.guard.state(), State::Running);
+}
+
+#[test]
+fn a_program_and_a_click_too_soon_cannot_confirm() {
+    let mut rig = rig();
+    let asking = rig.ask();
+    let confirm = rig.button(Button::Confirm);
+    rig.click_at(confirm, Whose::User);
+    assert_eq!(rig.guard.state(), State::Asking, "too soon to have read it");
+    rig.pass(READ_FIRST);
+    rig.click_at(confirm, Whose::Program);
+    assert_eq!(rig.guard.state(), State::Asking);
+    // Pressed somewhere else, let go on Confirm.
+    let stop = rig.button(Button::Stop);
+    rig.touch(true, stop, Whose::User);
+    rig.touch(false, confirm, Whose::User);
+    rig.pass(ms(1));
+    assert_eq!(rig.guard.state(), State::Asking);
+    let cancel = rig.button(Button::Cancel);
+    rig.click_at(cancel, Whose::User);
+    assert_eq!(asking.join().unwrap(), Err(Trouble::Ended));
+    assert_eq!(rig.guard.state(), State::Paused);
+}
+
+#[test]
+fn stop_and_resume_work_from_the_bar() {
+    let mut rig = rig();
+    rig.work();
+    rig.desk.now_happens(user(Hand::Key));
+    rig.pass(ms(1));
+    assert_eq!(rig.guard.state(), State::Paused);
+    let resume = rig.button(Button::Resume);
+    rig.click_at(resume, Whose::Program);
+    assert_eq!(rig.guard.state(), State::Paused);
+    rig.click_at(resume, Whose::User);
+    assert_eq!(rig.guard.state(), State::Ready);
+
+    rig.work();
+    let stop = rig.button(Button::Stop);
+    rig.click_at(stop, Whose::User);
+    assert_eq!(rig.guard.state(), State::Stopped);
+}
+
+#[test]
+fn typing_takes_whole_characters_and_only_a_real_enter_sends() {
+    let mut rig = rig();
+    let cloud = rig.cloud();
+    rig.click_at(cloud, Whose::User);
+    assert_eq!(rig.guard.state(), State::Typing);
+    assert!(rig.record.lock().unwrap().has_keyboard);
+    // A family is one character made of several parts.
+    rig.send(Typed::Text("বাংলা 👨‍👩‍👧".into()));
+    rig.send(Typed::Backspace);
+    assert_eq!(rig.typing(), "বাংলা ");
+    rig.send(Typed::Enter { real: false });
+    assert_eq!(rig.guard.state(), State::Typing);
+    rig.send(Typed::Enter { real: true });
+    assert_eq!(rig.guard.state(), State::Ready);
+    assert!(!rig.record.lock().unwrap().has_keyboard);
+}
+
+#[test]
+fn typing_pauses_work_and_cancelling_leaves_it_paused() {
+    for leave in [Typed::Escape, Typed::Left] {
+        let mut rig = rig();
+        let ticket = rig.work();
+        let cloud = rig.cloud();
+        rig.click_at(cloud, Whose::User);
+        assert!(rig.guard.check(ticket).is_err());
+        rig.send(leave);
+        assert_eq!(rig.guard.state(), State::Paused);
+    }
+}
+
+#[test]
+fn esc_twice_ends_typing_too() {
+    let mut rig = rig();
+    let cloud = rig.cloud();
+    rig.click_at(cloud, Whose::User);
+    for _ in 0..2 {
+        rig.desk.now_happens(user(Hand::EscDown));
+        rig.desk.now_happens(user(Hand::EscUp));
+        rig.pass(ms(50));
+    }
+    assert_eq!(rig.guard.state(), State::Stopped);
+    assert!(!rig.record.lock().unwrap().has_keyboard);
+}
+
+#[test]
+fn a_small_move_is_a_click_and_a_big_one_drags() {
+    let mut rig = rig();
+    let from = rig.ui.at;
+    let cloud = rig.cloud();
+    rig.touch(true, cloud, Whose::User);
+    rig.pass(ms(1));
+    rig.desk.world().pointer = (cloud.0 - 200, cloud.1 - 100);
+    rig.pass(ms(1));
+    rig.touch(false, (cloud.0 - 200, cloud.1 - 100), Whose::User);
+    rig.pass(ms(1));
+    assert_eq!(rig.ui.at, (from.0 - 200, from.1 - 100));
+    assert_eq!(rig.guard.state(), State::Ready, "a drag is not a click");
+
+    let cloud = rig.cloud();
+    rig.touch(true, cloud, Whose::User);
+    rig.touch(false, (cloud.0 + 3, cloud.1), Whose::User);
+    rig.pass(ms(1));
+    assert_eq!(rig.guard.state(), State::Typing);
+}
+
+#[test]
+fn the_x_closes_and_the_character_never_moves_for_the_bar() {
+    let mut rig = rig();
+    let at = rig.ui.at;
+    rig.work();
+    let cloud = rig.cloud();
+    rig.click_at(cloud, Whose::User);
+    assert_eq!(rig.ui.at, at);
+    for (piece, place) in &rig.record.lock().unwrap().shown {
+        if *piece == Piece::Character {
+            assert_eq!(*place, at);
+        }
+    }
+    let close = layout::close(at, 1.0).middle();
+    rig.desk.world().pointer = close;
+    rig.pass(ms(1));
+    assert!(!rig.click_at(close, Whose::User));
+    assert_eq!(rig.guard.state(), State::Stopped);
+}
+
+#[test]
+fn a_click_under_mikuda_goes_through_only_while_it_aims_there() {
+    let mut rig = rig();
+    let ticket = rig.work();
+    let under = rig.cloud();
+    // Aiming waits a moment for the window, so time must move.
+    rig.desk.world().frozen = false;
+    rig.guard.aim(ticket, &[under]).unwrap();
+    rig.desk.world().frozen = true;
+    rig.pass(ms(1));
+    assert_eq!(rig.record.lock().unwrap().through, [Piece::Character]);
+    rig.pass(AIM);
+    assert!(rig.record.lock().unwrap().through.is_empty());
+}
+
+#[test]
+fn the_cursor_shows_only_while_mikuda_works() {
+    let mut rig = rig();
+    let shown = |rig: &Rig| rig.record.lock().unwrap().visible.contains(&Piece::Cursor);
+    assert!(!shown(&rig));
+    let ticket = rig.work();
+    assert!(!shown(&rig), "nothing has been done yet");
+    rig.guard
+        .send(ticket, crate::input::Input::MoveTo(200, 200))
+        .unwrap();
+    rig.pass(ms(1));
+    assert!(shown(&rig));
+    rig.guard.finish(ticket);
+    rig.pass(DONE + ms(1));
+    assert!(!shown(&rig));
+}

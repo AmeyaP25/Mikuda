@@ -5,22 +5,26 @@ mod names;
 mod open;
 mod open_windows;
 mod screen;
+mod stage;
 mod watch;
 
 use std::{
+    env,
+    path::PathBuf,
     sync::OnceLock,
     time::{Duration, Instant},
 };
 
-use windows_sys::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+use windows_sys::Win32::UI::{
+    HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
+    WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW},
 };
 
-use super::{Abilities, Front, Launch, OpenWindow, System, WindowAction};
+use super::{Abilities, Front, Launch, OpenWindow, Stage, System, Touch, WindowAction};
 use crate::{
     guard::Inbox,
     input::Input,
-    screen::{Monitor, Picture},
+    screen::{Monitor, Picture, Rect},
 };
 
 /// Our private mark on everything we send: "MKDA".
@@ -103,5 +107,36 @@ impl System for Windows {
 
     fn open(&self, launch: &Launch) -> Result<(), String> {
         open::open(launch)
+    }
+
+    fn stage(&self, hidden: bool) -> Result<Box<dyn Stage>, String> {
+        stage::make(hidden)
+    }
+
+    fn touches(&self) -> Vec<Touch> {
+        watch::touches()
+    }
+
+    fn free_area(&self, monitor: &Monitor) -> Rect {
+        screen::free_area(monitor)
+    }
+
+    fn area_at(&self, x: i32, y: i32) -> Option<Rect> {
+        names::area(x, y)
+    }
+
+    fn font(&self) -> Option<&'static str> {
+        Some("Segoe UI")
+    }
+
+    fn animations(&self) -> bool {
+        let mut on: i32 = 1;
+        // SAFETY: this question fills one owned whole number.
+        unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
+        on != 0
+    }
+
+    fn data_folder(&self) -> Option<PathBuf> {
+        Some(PathBuf::from(env::var_os("APPDATA")?).join("Mikuda"))
     }
 }
