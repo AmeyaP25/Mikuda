@@ -159,6 +159,17 @@ pub trait Display: Send + Sync {
     /// Work ended: drop the question, the drawings and the queued voice, and
     /// show Mikuda's windows again if they were hidden.
     fn clear(&self);
+    /// Work ended well. What was said and drawn may stay for a while.
+    fn finished(&self) {
+        self.clear();
+    }
+    /// Show the answer as far as it has come. Replaces the last one.
+    fn say(&self, _words: &str) {}
+    /// Add a drawing, or with `None` remove them all. False if it could not
+    /// be shown.
+    fn draw(&self, _drawing: Option<Drawing>) -> bool {
+        false
+    }
     /// Tell the user something went wrong. One plain sentence.
     fn problem(&self, what: &str);
     /// Mikuda is about to act at these places. `area` is what is at the
@@ -167,6 +178,25 @@ pub trait Display: Send + Sync {
     fn aim(&self, _places: &[(i32, i32)], _area: Option<Rect>) -> bool {
         false
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    Circle,
+    Box,
+    Arrow,
+    Words,
+}
+
+/// Something shown on the screen to point the user to it. In real pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drawing {
+    pub shape: Shape,
+    /// One corner, where an arrow starts, or the top left of words.
+    pub from: (i32, i32),
+    /// The other corner, or where an arrow points.
+    pub to: (i32, i32),
+    pub words: String,
 }
 
 /// How things stand, for the character, bar and cursor.
@@ -200,6 +230,19 @@ pub enum Trouble {
     Ended,
 }
 
+/// How much a hand counts while work runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Care {
+    /// An action runs: everything in section 3 of safety.md takes over.
+    Full,
+    /// The brain thinks between two actions. Moving the mouse is fine then;
+    /// keys, clicks and scrolling still take over.
+    Between,
+    /// Nothing on the screen was used yet, so the user may go on working.
+    /// Stop and Esc twice still end it.
+    Talking,
+}
+
 /// The number of one piece of work. Old numbers are refused.
 pub type Ticket = u64;
 
@@ -223,6 +266,8 @@ struct Question {
     until: Duration,
     yes: bool,
 }
+
+const WORDS_ONLY: &str = "This work may only answer, not use the computer.";
 
 /// What two actions share when they count as the same.
 #[derive(Clone, Debug)]
@@ -258,6 +303,9 @@ struct Inner {
     last_same: Option<(Sameness, u32)>,
     /// Waiting for the hands to come off: nothing counts as a takeover yet.
     settling: bool,
+    care: Care,
+    /// This work may only answer: nothing can be looked at or sent.
+    words_only: bool,
     last_hand: Option<Duration>,
     esc_down: bool,
     last_esc: Option<Duration>,
@@ -273,6 +321,8 @@ struct Inner {
 #[derive(Default)]
 struct Tell {
     clear: bool,
+    /// The work ended well, so what it said may stay for a while.
+    finished: bool,
     problem: Option<&'static str>,
 }
 
@@ -303,6 +353,8 @@ impl Guard {
                 shot_count: 0,
                 last_same: None,
                 settling: false,
+                care: Care::Full,
+                words_only: false,
                 last_hand: None,
                 esc_down: false,
                 last_esc: None,
@@ -342,7 +394,9 @@ impl Guard {
             self.read(&mut inner, &mut tell);
             then(&mut inner, &mut tell)
         };
-        if tell.clear {
+        if tell.finished {
+            self.display.finished();
+        } else if tell.clear {
             self.display.clear();
         }
         if let Some(problem) = tell.problem {
@@ -469,7 +523,8 @@ impl Guard {
                     return;
                 }
                 // While asking, the hand must be free to reach Confirm.
-                if inner.state == State::Asking {
+                let resting = inner.state == State::Running && inner.care != Care::Full;
+                if inner.state == State::Asking || resting {
                     inner.last_hand = Some(at);
                     return;
                 }
@@ -480,6 +535,9 @@ impl Guard {
             return;
         }
         inner.last_hand = Some(at);
+        if inner.state == State::Running && inner.care == Care::Talking {
+            return;
+        }
         if matches!(inner.state, State::Running | State::Asking) && !inner.settling {
             self.end(inner, tell, State::Paused);
         }
@@ -523,8 +581,27 @@ impl Guard {
 
     /// Start a piece of work. A newer request from the user ends the old one.
     pub fn begin(&self, source: Source) -> Result<Ticket, String> {
+        self.start(source, Care::Full, false)
+    }
+
+    /// The same for a brain, which may turn out to only answer.
+    pub fn begin_talking(&self) -> Result<Ticket, String> {
+        self.start(Source::User, Care::Talking, false)
+    }
+
+    /// Work that may never look at or touch the computer.
+    pub fn begin_words(&self) -> Result<Ticket, String> {
+        self.start(Source::User, Care::Talking, true)
+    }
+
+    /// Whether work on the screen may be started at all.
+    pub fn may_act(&self) -> bool {
+        self.trial || self.system.abilities().may_act()
+    }
+
+    fn start(&self, source: Source, care: Care, words_only: bool) -> Result<Ticket, String> {
         self.with(|inner, tell| {
-            if !self.trial && !self.system.abilities().may_act() {
+            if !words_only && !self.may_act() {
                 return Err("Mikuda cannot control this computer yet.".into());
             }
             if !self.system.watching() {
@@ -556,6 +633,10 @@ impl Guard {
             inner.last_same = None;
             inner.moves.clear();
             inner.settling = false;
+            inner.care = care;
+            inner.words_only = words_only;
+            // What the last work said or drew.
+            tell.clear = true;
             Ok(inner.run)
         })
     }
@@ -578,9 +659,75 @@ impl Guard {
         self.with(|inner, tell| {
             if inner.run == ticket && matches!(inner.state, State::Running | State::Asking) {
                 self.end(inner, tell, State::Ready);
+                tell.finished = true;
                 inner.done = Some(self.system.now());
             }
         });
+    }
+
+    /// The work cannot go on. Says why, in one plain sentence.
+    pub fn give_up(&self, ticket: Ticket, why: &str) {
+        if self.leave(ticket) {
+            self.display.problem(why);
+        }
+    }
+
+    /// Whoever asked for this work is gone. False if it was over already.
+    pub fn leave(&self, ticket: Ticket) -> bool {
+        self.with(|inner, tell| {
+            let ours = inner.run == ticket && matches!(inner.state, State::Running | State::Asking);
+            if ours {
+                self.end(inner, tell, State::Ready);
+            }
+            ours
+        })
+    }
+
+    /// Whether this work has ended, in any way. Waiting for Confirm is not
+    /// the end.
+    pub fn is_over(&self, ticket: Ticket) -> bool {
+        self.with(|inner, _| {
+            inner.run != ticket || !matches!(inner.state, State::Running | State::Asking)
+        })
+    }
+
+    /// Stop everything. Anyone may ask for this.
+    pub fn stop(&self) {
+        self.with(|inner, tell| self.end(inner, tell, State::Stopped));
+    }
+
+    /// An action is about to start: wait until the hands are off, for at most
+    /// 2.5 s, and from then on count every touch as taking over.
+    pub fn hands_off(&self, ticket: Ticket) -> Result<(), Trouble> {
+        let start = self.system.now();
+        loop {
+            let now = self.system.now();
+            let quiet = self.with(|inner, _| {
+                Self::alive(inner, ticket)?;
+                Ok(inner
+                    .last_hand
+                    .is_none_or(|last| now.saturating_sub(last) >= QUIET))
+            })?;
+            let free = quiet && !self.system.hands_down();
+            if free || now.saturating_sub(start) >= QUIET_AT_MOST {
+                return self.with(|inner, _| {
+                    Self::alive(inner, ticket)?;
+                    inner.moves.clear();
+                    inner.care = Care::Full;
+                    Ok(())
+                });
+            }
+            self.system.sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// The brain has used the screen and is thinking again.
+    pub fn between_actions(&self, ticket: Ticket) -> Result<(), Trouble> {
+        self.with(|inner, _| {
+            Self::alive(inner, ticket)?;
+            inner.care = Care::Between;
+            Ok(())
+        })
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -660,6 +807,9 @@ impl Guard {
     pub fn send(&self, ticket: Ticket, input: Input) -> Result<(), Trouble> {
         self.with(|inner, tell| {
             Self::alive(inner, ticket)?;
+            if inner.words_only {
+                return Err(Trouble::Refused(WORDS_ONLY.into()));
+            }
             if self.system.send(input).is_err() {
                 // What was typed is never written down.
                 self.end(inner, tell, State::Ready);
@@ -727,6 +877,9 @@ impl Guard {
     pub fn keep_shot(&self, ticket: Ticket, mut shot: Shot) -> Result<Shot, Trouble> {
         self.with(|inner, _| {
             Self::alive(inner, ticket)?;
+            if inner.words_only {
+                return Err(Trouble::Refused(WORDS_ONLY.into()));
+            }
             inner.shot_count += 1;
             shot.id = inner.shot_count;
             inner.shots.push_back(shot.clone());
@@ -816,7 +969,6 @@ impl Guard {
     }
 
     /// The model took its request back: Confirm must not run it.
-    #[allow(dead_code)]
     pub fn withdraw(&self) {
         self.with(|inner, _| {
             if inner.question.take().is_some() && inner.state == State::Asking {

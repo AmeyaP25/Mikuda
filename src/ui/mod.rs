@@ -27,7 +27,7 @@ use crate::{
         face::{Face, Mood, character},
         motion::{motion, turned},
     },
-    guard::{Display, Guard, Press, QUESTION_TIME, Snapshot, State, Whose},
+    guard::{Display, Drawing, Guard, Press, QUESTION_TIME, Snapshot, State, Whose},
     screen::{Monitor, Rect},
     system::{Piece, Stage, System, Touch, Typed},
 };
@@ -42,6 +42,12 @@ const READ_FIRST: Duration = Duration::from_millis(400);
 /// How long Mikuda's windows let a click through after aiming at them.
 const AIM: Duration = Duration::from_millis(700);
 const NOTE: Duration = Duration::from_secs(4);
+/// How long an answer stays: a moment, and time to read each letter.
+const REPLY: Duration = Duration::from_secs(4);
+const LETTER: Duration = Duration::from_millis(60);
+/// How long drawings stay after the work.
+const DRAWN: Duration = Duration::from_secs(10);
+const DRAWINGS_AT_MOST: usize = 20;
 /// A move under this many pixels is a click, not a drag.
 const DRAG: i32 = 5;
 const RING: Duration = Duration::from_millis(400);
@@ -57,6 +63,12 @@ struct Question {
     since: Duration,
 }
 
+/// What the brain said, and until when it stays. `None` while it works.
+struct Said {
+    words: String,
+    until: Option<Duration>,
+}
+
 #[derive(Default)]
 struct Shared {
     /// When the window thread last ran.
@@ -64,6 +76,9 @@ struct Shared {
     question: Option<Question>,
     problem: Option<String>,
     aim: Option<Aim>,
+    said: Option<Said>,
+    drawings: Vec<Drawing>,
+    drawn_until: Option<Duration>,
     /// Where Mikuda's clickable windows are.
     covers: Vec<Rect>,
 }
@@ -113,6 +128,41 @@ impl Display for Panel {
         shared.question = None;
         shared.problem = None;
         shared.aim = None;
+        shared.said = None;
+        shared.drawings.clear();
+        shared.drawn_until = None;
+    }
+
+    fn finished(&self) {
+        let now = self.system.now();
+        let mut shared = self.lock();
+        shared.question = None;
+        shared.problem = None;
+        shared.aim = None;
+        if let Some(said) = &mut shared.said {
+            let letters = said.words.chars().count() as u32;
+            said.until = Some(now + REPLY + LETTER * letters);
+        }
+        shared.drawn_until = Some(now + DRAWN);
+    }
+
+    fn say(&self, words: &str) {
+        self.lock().said = (!words.is_empty()).then(|| Said {
+            words: words.into(),
+            until: None,
+        });
+    }
+
+    fn draw(&self, drawing: Option<Drawing>) -> bool {
+        let mut shared = self.lock();
+        match drawing {
+            None => shared.drawings.clear(),
+            Some(_) if shared.drawings.len() >= DRAWINGS_AT_MOST => return false,
+            Some(drawing) => shared.drawings.push(drawing),
+        }
+        shared.drawn_until = None;
+        drop(shared);
+        self.alive()
     }
 
     fn problem(&self, what: &str) {
@@ -194,7 +244,12 @@ pub struct Ui {
     drawn_face: Option<(Face, Mood, (i32, i32), bool)>,
     drawn_bar: Option<(Words, layout::Bar)>,
     drawn_cursor: Option<(Arrow, (i32, i32))>,
+    drawn: Vec<Drawing>,
     closed: bool,
+    /// A request the user just sent.
+    asked: Option<String>,
+    /// Whether anybody answers requests.
+    pub answers: bool,
     pub busy: bool,
 }
 
@@ -239,7 +294,10 @@ impl Ui {
             drawn_face: None,
             drawn_bar: None,
             drawn_cursor: None,
+            drawn: Vec::new(),
             closed: false,
+            asked: None,
+            answers: false,
             busy: false,
         };
         ui.first_place();
@@ -313,6 +371,11 @@ impl Ui {
             self.free = self.system.free_area(&monitor);
             self.at = layout::keep_inside(self.at, self.free, self.scale);
         }
+    }
+
+    /// The request the user just sent, once.
+    pub fn take_request(&mut self) -> Option<String> {
+        self.asked.take()
     }
 
     /// One picture's worth of time. False once the user closed Mikuda.
@@ -488,7 +551,7 @@ impl Ui {
             return;
         }
         self.note = None;
-        self.panel.lock().problem = None;
+        self.panel.clear();
         // Running work pauses before the bar takes the keyboard.
         self.guard.start_typing();
         if self.stage.take_keyboard() {
@@ -538,10 +601,14 @@ impl Ui {
                 }
             }
             Typed::Enter { real } => {
-                if real && !self.typed.trim().is_empty() {
+                let request = self.typed.trim().to_string();
+                if real && !request.is_empty() {
                     self.stop_typing(true);
-                    // The request is not kept or logged: nothing reads it yet.
-                    self.say(wording::NO_BRAIN);
+                    if self.answers {
+                        self.asked = Some(request);
+                    } else {
+                        self.say(wording::ONLY_A_TEST);
+                    }
                 }
             }
             Typed::Escape => self.stop_typing(false),
@@ -552,12 +619,21 @@ impl Ui {
     /// Decide what to show.
     fn view(&mut self, snapshot: &Snapshot) -> View {
         let now = self.system.now();
-        let (question, mut problem, aim) = {
-            let shared = self.panel.lock();
+        let (question, mut problem, aim, said) = {
+            let mut shared = self.panel.lock();
+            let over = |until: Option<Duration>| until.is_some_and(|until| now >= until);
+            if shared.said.as_ref().is_some_and(|said| over(said.until)) {
+                shared.said = None;
+            }
+            if over(shared.drawn_until) {
+                shared.drawings.clear();
+                shared.drawn_until = None;
+            }
             (
                 shared.question.as_ref().map(|q| (q.what.clone(), q.since)),
                 shared.problem.clone(),
                 shared.aim.clone(),
+                shared.said.as_ref().map(|said| said.words.clone()),
             )
         };
         // Esc twice, or a newer request, ended the typing.
@@ -618,6 +694,15 @@ impl Ui {
             words.kind = Kind::Message;
             words.main = note.into();
             true
+        } else if let Some(said) = said.filter(|_| {
+            matches!(
+                mood,
+                Mood::Thinking | Mood::Working | Mood::Done | Mood::Idle
+            )
+        }) {
+            words.kind = Kind::Reply;
+            words.main = said;
+            true
         } else {
             match mood {
                 Mood::Idle => false,
@@ -666,7 +751,7 @@ impl Ui {
             }
         };
         // Only thinking moves the dots, so nothing else is redrawn for them.
-        if mood != Mood::Thinking {
+        if mood != Mood::Thinking || words.kind != Kind::Busy {
             words.beat = 0;
         }
         let cursor = self.cursor(snapshot, mood, aim);
@@ -832,6 +917,16 @@ impl Ui {
                 None => self.stage.hide(Piece::Outline),
             }
             self.drawn_cursor = cursor;
+        }
+        let drawings = self.panel.lock().drawings.clone();
+        if drawings != self.drawn {
+            match draw::drawings(self.writer.as_mut(), &drawings, s) {
+                Some((pixels, at)) => {
+                    self.stage.show(Piece::Drawing, at, &draw::picture(pixels));
+                }
+                None => self.stage.hide(Piece::Drawing),
+            }
+            self.drawn = drawings;
         }
         self.busy = matches!(view.mood, Mood::Working);
         self.let_clicks_through(now);

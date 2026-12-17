@@ -1,0 +1,938 @@
+//! Brains and the tool server, against a pretend server on this PC and the
+//! pretend desktop. Nothing leaves this PC and nothing real is touched.
+
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::{TcpListener, TcpStream},
+    sync::{
+        Arc, Mutex,
+        mpsc::{Receiver, Sender, channel},
+    },
+    thread,
+    time::Duration,
+};
+
+use serde_json::{Value, json};
+
+use super::{
+    Choice, Ending, Past,
+    messages::{Got, Secret, Server, ask},
+    work::Talk,
+};
+use crate::{
+    door::Service,
+    guard::{Guard, Hand, Press, State, Ticket, Trouble, Whose},
+    hands::{self, Hands},
+    input::{Button, Input},
+    mcp::{self, Visitor},
+    pretend::{self, Happens, Pretend, Screen, change, ms, user},
+};
+
+/// What the pretend server does with one request.
+enum Play {
+    /// Send these pieces, with a little time between them.
+    Send(u16, Vec<Vec<u8>>),
+    /// Close at once.
+    HangUp,
+    /// Say nothing until the other side leaves.
+    Silence,
+}
+
+/// A server that plays one thing for each request, and keeps what it was sent.
+struct Pretended {
+    server: Arc<Server>,
+    heard: Arc<Mutex<Vec<(String, Value)>>>,
+}
+
+fn request(stream: &TcpStream) -> Option<(String, Value)> {
+    let mut reader = BufReader::new(stream);
+    let (mut head, mut length) = (String::new(), 0);
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).ok().filter(|n| *n > 0)?;
+        if line.trim().is_empty() {
+            break;
+        }
+        if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
+            length = value.trim().parse().ok()?;
+        }
+        head += &line;
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).ok()?;
+    Some((head, serde_json::from_slice(&body).ok()?))
+}
+
+fn server(cloud: bool, limit: Duration, plays: Vec<Play>) -> Pretended {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let keep = heard.clone();
+    thread::spawn(move || {
+        for play in plays {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            if matches!(play, Play::HangUp) {
+                continue;
+            }
+            let Some(asked) = request(&stream) else {
+                return;
+            };
+            keep.lock().unwrap().push(asked);
+            match play {
+                Play::Send(status, pieces) => {
+                    let head = format!(
+                        "HTTP/1.1 {status} X\r\nconnection: close\r\nlocation: /elsewhere\r\n\r\n"
+                    );
+                    let _ = stream.write_all(head.as_bytes());
+                    for piece in pieces {
+                        let _ = stream.write_all(&piece);
+                        let _ = stream.flush();
+                        thread::sleep(ms(2));
+                    }
+                }
+                _ => {
+                    let _ = stream.read(&mut [0]);
+                }
+            }
+        }
+    });
+    Pretended {
+        server: Arc::new(Server {
+            url: format!("http://127.0.0.1:{port}/v1/messages"),
+            key: Secret::new("sk-secret-key"),
+            cloud,
+            limit,
+        }),
+        heard,
+    }
+}
+
+fn event(value: Value) -> String {
+    format!(
+        "event: {}\ndata: {value}\n\n",
+        value["type"].as_str().unwrap()
+    )
+}
+
+fn words(text: &str) -> String {
+    event(
+        json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+    ) + &event(
+        json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}),
+    ) + &event(json!({"type": "content_block_stop", "index": 0}))
+}
+
+/// A request, with its parts sent as text in two halves.
+fn call_text(id: &str, tool: &str, input: &str) -> String {
+    let (a, b) = input.split_at(input.len() / 2);
+    let half = |text: &str| {
+        event(
+            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": text}}),
+        )
+    };
+    event(
+        json!({"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": id, "name": tool, "input": {}}}),
+    ) + &half(a)
+        + &half(b)
+        + &event(json!({"type": "content_block_stop", "index": 0}))
+}
+
+fn call(id: &str, tool: &str, input: Value) -> String {
+    call_text(id, tool, &input.to_string())
+}
+
+fn end(why: &str) -> String {
+    event(json!({"type": "message_delta", "delta": {"stop_reason": why}, "usage": {}}))
+        + &event(json!({"type": "message_stop"}))
+}
+
+/// A good reply, sent in one piece for each part.
+fn play(parts: &[String]) -> Play {
+    Play::Send(200, parts.iter().map(|p| p.clone().into_bytes()).collect())
+}
+
+struct Rig {
+    desk: Arc<Pretend>,
+    screen: Arc<Screen>,
+    guard: Arc<Guard>,
+    ticket: Ticket,
+    hands: Arc<Hands>,
+}
+
+fn rig() -> Rig {
+    let (desk, screen, guard) = pretend::rig();
+    let ticket = guard.begin_talking().unwrap();
+    let hands = Arc::new(Hands::new(guard.clone(), screen.clone(), Some(256)));
+    Rig {
+        desk,
+        screen,
+        guard,
+        ticket,
+        hands,
+    }
+}
+
+impl Rig {
+    fn talk(&self, server: &Pretended, past: &[Past]) -> Ending {
+        Talk {
+            guard: &self.guard,
+            display: &*self.screen,
+            hands: Some(&self.hands),
+            server: &server.server,
+            model: "pretend",
+            about: "You are Mikuda.",
+            past,
+        }
+        .run(self.ticket, "type hello")
+    }
+
+    fn typed(&self) -> String {
+        let world = self.desk.world();
+        world
+            .inputs()
+            .iter()
+            .filter_map(|input| match input {
+                Input::Text(letter) => Some(*letter),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn problem(&self) -> String {
+        self.screen
+            .problems
+            .lock()
+            .unwrap()
+            .last()
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
+const LONG: Duration = Duration::from_secs(20);
+
+fn typing(id: &str, picture: u64, text: &str) -> String {
+    call(
+        id,
+        "act",
+        json!({"action": "type", "picture": picture, "text": text}),
+    )
+}
+
+#[test]
+fn looks_acts_checks_and_answers() {
+    let rig = rig();
+    let server = server(
+        true,
+        LONG,
+        vec![
+            play(&[
+                words("I will."),
+                call("a", "look", json!({})),
+                end("tool_use"),
+            ]),
+            play(&[typing("b", 1, "hello"), end("tool_use")]),
+            play(&[words("I typed hello."), end("end_turn")]),
+        ],
+    );
+    let past = [Past {
+        request: "hi".into(),
+        answer: "Hello!".into(),
+    }];
+    let ending = rig.talk(&server, &past);
+    assert!(ending.finished, "{}", rig.problem());
+    assert_eq!(ending.answer, "I typed hello.");
+    assert_eq!(ending.replies, 3);
+    assert_eq!(rig.typed(), "hello");
+    assert!(rig.hands.first_action().is_some());
+
+    let heard = server.heard.lock().unwrap();
+    let last = heard[2].1["messages"].as_array().unwrap();
+    assert_eq!(last[0]["content"], "hi");
+    // What was sent before is sent again exactly the same.
+    let first = heard[0].1["messages"].as_array().unwrap();
+    let second = heard[1].1["messages"].as_array().unwrap();
+    assert_eq!(second[..first.len()], first[..]);
+    assert_eq!(last[..second.len()], second[..]);
+    // The result, then the picture.
+    let result = &second[first.len() + 1]["content"][0];
+    assert_eq!(result["tool_use_id"], "a");
+    assert_eq!(second[first.len() + 2]["content"][0]["type"], "image");
+}
+
+#[test]
+fn an_action_runs_before_the_reply_is_over_and_a_cut_reply_is_an_error() {
+    let rig = rig();
+    let half = r#"{"action": "type", "picture": 1, "te"#;
+    let server = server(
+        true,
+        LONG,
+        vec![play(&[
+            call("a", "look", json!({})),
+            typing("b", 1, "one"),
+            // The next request never arrives whole, and the reply breaks off.
+            event(
+                json!({"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "c", "name": "act", "input": {}}}),
+            ),
+            event(
+                json!({"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": half}}),
+            ),
+        ])],
+    );
+    let ending = rig.talk(&server, &[]);
+    assert!(!ending.finished);
+    assert_eq!(
+        rig.typed(),
+        "one",
+        "the whole one ran, the half one did not"
+    );
+    assert!(rig.problem().contains("middle"), "{}", rig.problem());
+    assert_eq!(server.heard.lock().unwrap().len(), 1, "never asked again");
+    assert_eq!(rig.guard.state(), State::Ready);
+}
+
+#[test]
+fn a_bad_action_stops_the_ones_after_it() {
+    let rig = rig();
+    let server = server(
+        true,
+        LONG,
+        vec![
+            play(&[call("a", "look", json!({})), end("tool_use")]),
+            play(&[
+                typing("b", 1, "good"),
+                call(
+                    "c",
+                    "act",
+                    json!({"action": "click", "picture": 1, "x": 0.5, "y": 0.5}),
+                ),
+                typing("d", 1, "never"),
+                end("tool_use"),
+            ]),
+            play(&[words("Sorry."), end("end_turn")]),
+        ],
+    );
+    assert!(rig.talk(&server, &[]).finished);
+    assert_eq!(rig.typed(), "good");
+    let heard = server.heard.lock().unwrap();
+    let messages = heard[2].1["messages"].as_array().unwrap();
+    let results = messages
+        .iter()
+        .rev()
+        .find(|m| m["content"][0]["type"] == "tool_result")
+        .unwrap();
+    let failed: Vec<bool> = (0..3)
+        .map(|i| results["content"][i]["is_error"] == true)
+        .collect();
+    assert_eq!(failed, [false, true, true]);
+    let why = results["content"][1]["content"].as_str().unwrap();
+    assert!(why.contains("what you are clicking"), "{why}");
+}
+
+#[test]
+fn three_bad_requests_in_a_row_end_it() {
+    let rig = rig();
+    let broken = || play(&[call_text("a", "act", r#"{"action": "#), end("tool_use")]);
+    let server = server(true, LONG, vec![broken(), broken(), broken(), broken()]);
+    assert!(!rig.talk(&server, &[]).finished);
+    assert_eq!(server.heard.lock().unwrap().len(), 3);
+    assert!(rig.problem().contains("3 times"), "{}", rig.problem());
+    assert!(rig.desk.world().sent.is_empty());
+}
+
+#[test]
+fn a_letter_cut_in_two_is_put_together() {
+    let text = words("বাংলা 😀") + &end("end_turn");
+    let bytes: Vec<Vec<u8>> = text.bytes().map(|byte| vec![byte]).collect();
+    let server = server(true, LONG, vec![Play::Send(200, bytes)]);
+    let got: Vec<Got> = ask(&server.server, json!({})).iter().collect();
+    assert!(matches!(&got[0], Got::Words(words) if words == "বাংলা 😀"));
+    assert!(matches!(got.last(), Some(Got::End(Ok(_)))));
+}
+
+fn failure(plays: Vec<Play>, cloud: bool, limit: Duration) -> (String, usize) {
+    let server = server(cloud, limit, plays);
+    let end = ask(&server.server, json!({"request": "private words"}))
+        .iter()
+        .last();
+    let heard = server.heard.lock().unwrap().len();
+    match end {
+        Some(Got::End(Err(why))) => {
+            for hidden in ["sk-secret-key", "private words"] {
+                assert!(!why.contains(hidden), "{why}");
+            }
+            (why, heard)
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn errors_are_plain_words_without_the_key_or_request() {
+    let echo = || vec![b"{\"error\": \"sk-secret-key private words\"}".to_vec()];
+    for (status, part) in [
+        (401, "key"),
+        (404, "not found"),
+        (429, "limit"),
+        (529, "busy"),
+        (400, "400"),
+        // The key never goes on to another address.
+        (307, "307"),
+    ] {
+        let (why, heard) = failure(vec![Play::Send(status, echo())], true, LONG);
+        assert!(why.contains(part), "{status}: {why}");
+        assert_eq!(heard, 1, "{status}");
+    }
+    for (stop, part) in [("max_tokens", "too long"), ("refusal", "declined")] {
+        let (why, _) = failure(vec![play(&[words("Hm"), end(stop)])], true, LONG);
+        assert!(why.contains(part), "{why}");
+    }
+    let busy = event(json!({"type": "error", "error": {"type": "overloaded_error"}}));
+    let (why, _) = failure(vec![play(&[words("Hm"), busy])], true, LONG);
+    assert!(why.contains("busy"), "{why}");
+    let (why, _) = failure(vec![Play::Silence], true, ms(200));
+    assert!(why.contains("too long"), "{why}");
+}
+
+#[test]
+fn a_connection_that_breaks_at_the_start_is_tried_once_more() {
+    let good = play(&[words("Hi"), end("end_turn")]);
+    let server = server(true, LONG, vec![Play::HangUp, good]);
+    let end = ask(&server.server, json!({})).iter().last();
+    assert!(matches!(end, Some(Got::End(Ok(_)))), "{end:?}");
+    let (why, _) = failure(vec![Play::HangUp, Play::HangUp], true, LONG);
+    assert!(why.contains("cannot reach"), "{why}");
+}
+
+#[test]
+fn stopping_ends_a_silent_brain_at_once() {
+    let rig = rig();
+    let server = server(true, LONG, vec![Play::Silence]);
+    let guard = rig.guard.clone();
+    thread::spawn(move || {
+        thread::sleep(ms(50));
+        guard.press(Whose::User, Press::Stop);
+    });
+    let start = std::time::Instant::now();
+    assert!(!rig.talk(&server, &[]).finished);
+    assert!(start.elapsed() < Duration::from_secs(2));
+    assert_eq!(rig.guard.state(), State::Stopped);
+}
+
+#[test]
+fn a_silent_brain_reaches_its_limit() {
+    let rig = rig();
+    let server = server(true, ms(150), vec![Play::Silence]);
+    assert!(!rig.talk(&server, &[]).finished);
+    assert!(rig.problem().contains("too long"), "{}", rig.problem());
+}
+
+#[test]
+fn only_the_cloud_gets_what_only_it_understands_and_old_pictures_go_locally() {
+    for cloud in [true, false] {
+        let rig = rig();
+        let looks = |id: &str| play(&[call(id, "look", json!({})), end("tool_use")]);
+        let plays = vec![
+            looks("a"),
+            looks("b"),
+            looks("c"),
+            play(&[words("Done."), end("end_turn")]),
+        ];
+        let server = server(cloud, LONG, plays);
+        assert!(rig.talk(&server, &[]).finished);
+        let heard = server.heard.lock().unwrap();
+        let (head, body) = &heard[3];
+        assert!(head.contains("2026-10-21"));
+        assert_eq!(body.get("cache_control").is_some(), cloud);
+        assert_eq!(body.get("output_config").is_some(), cloud);
+        let pictures = body.to_string().matches("\"image/jpeg\"").count();
+        assert_eq!(pictures, if cloud { 3 } else { 2 });
+    }
+}
+
+#[test]
+fn hands_count_only_once_the_screen_is_used() {
+    let rig = rig();
+    let keys = || rig.desk.now_happens(user(Hand::Key));
+    // Only talking: the user may go on working.
+    keys();
+    rig.desk.now_happens(user(Hand::Press { on_mikuda: false }));
+    assert_eq!(rig.guard.state(), State::Running);
+    rig.desk.world().clock += ms(400);
+
+    // Between actions the mouse may move, but not click.
+    let look = hands::read("look", &json!({}));
+    rig.hands.run(rig.ticket, look).unwrap();
+    rig.desk.now_happens(user(Hand::Move { dx: 90, dy: 0 }));
+    assert_eq!(rig.guard.state(), State::Running);
+
+    // During an action a move takes over.
+    rig.desk.world().clock += ms(400);
+    rig.desk.after_inputs(3, user(Hand::Move { dx: 90, dy: 0 }));
+    let act = json!({"action": "type", "picture": 1, "text": "hello there"});
+    let done = rig.hands.run(rig.ticket, hands::read("act", &act));
+    assert_eq!(done.unwrap_err(), Trouble::Ended);
+    assert_eq!(rig.guard.state(), State::Paused);
+    assert_eq!(rig.typed().len(), 3);
+}
+
+#[test]
+fn esc_twice_and_a_key_between_actions_end_it() {
+    let one = rig();
+    for _ in 0..2 {
+        one.desk.now_happens(user(Hand::EscDown));
+        one.desk.now_happens(user(Hand::EscUp));
+        one.desk.world().clock += ms(50);
+    }
+    assert_eq!(one.guard.state(), State::Stopped, "while only talking");
+
+    let two = rig();
+    let look = hands::read("look", &json!({}));
+    two.hands.run(two.ticket, look).unwrap();
+    two.desk.now_happens(user(Hand::Key));
+    assert_eq!(two.guard.state(), State::Paused);
+}
+
+#[test]
+fn an_action_waits_until_the_hands_are_off() {
+    let rig = rig();
+    let look = hands::read("look", &json!({}));
+    rig.hands.run(rig.ticket, look).unwrap();
+    rig.desk.world().hands_down = true;
+    let start = rig.desk.world().clock;
+    rig.desk
+        .later(ms(700), change(|world| world.hands_down = false));
+    let act = json!({"action": "type", "picture": 1, "text": "x"});
+    rig.hands.run(rig.ticket, hands::read("act", &act)).unwrap();
+    let first = rig.desk.world().sent[0].0;
+    assert!(first - start >= ms(700), "{:?}", first - start);
+}
+
+#[test]
+fn words_only_work_can_never_look_or_act() {
+    let (desk, screen, guard) = pretend::rig();
+    let ticket = guard.begin_words().unwrap();
+    let hands = Hands::new(guard.clone(), screen, None);
+    let look = hands.run(ticket, hands::read("look", &json!({}))).unwrap();
+    assert!(look.failed && look.pictures.is_empty());
+    let sent = guard.send(ticket, Input::ButtonDown(Button::Left));
+    assert!(matches!(sent, Err(Trouble::Refused(_))));
+    assert!(desk.world().sent.is_empty());
+}
+
+#[test]
+fn wrong_requests_are_refused_with_a_reason() {
+    for (tool, input, part) in [
+        ("act", json!({"action": "fly"}), "no such action"),
+        (
+            "act",
+            json!({"action": "type", "text": "x"}),
+            "which picture",
+        ),
+        (
+            "act",
+            json!({"action": "type", "picture": 1, "text": "x", "steps": 2}),
+            "\"steps\"",
+        ),
+        (
+            "act",
+            json!({"action": "move", "picture": 1, "x": 1.2, "y": 0.1}),
+            "between 0 and 1",
+        ),
+        (
+            "act",
+            json!({"action": "move", "picture": 1, "x": "left", "y": 0.1}),
+            "\"x\"",
+        ),
+        (
+            "act",
+            json!({"action": "click", "picture": 1, "x": 0.1, "y": 0.1, "name": " "}),
+            "clicking",
+        ),
+        (
+            "act",
+            json!({"action": "app", "target": "C:\\x.exe"}),
+            "not a path",
+        ),
+        (
+            "act",
+            json!({"action": "website", "target": "file:///c"}),
+            "http",
+        ),
+        (
+            "act",
+            json!({"confirm": true, "action": "wait", "ms": 1}),
+            "\"confirm\"",
+        ),
+        ("look", json!({"monitor": "left one"}), "no such monitor"),
+        ("look", json!({"size": 3}), "256"),
+        (
+            "draw",
+            json!({"shape": "box", "picture": 1, "x": 0.1, "y": 0.1}),
+            "\"to_x\"",
+        ),
+        ("stop", json!({"all": true}), "\"all\""),
+        ("resume", json!({}), "no such tool"),
+    ] {
+        match hands::read(tool, &input) {
+            Err(why) => assert!(why.contains(part), "{input}: {why}"),
+            Ok(_) => panic!("{tool} {input} was accepted"),
+        }
+    }
+    // Left out on purpose counts as left out.
+    let free = json!({"action": "wait", "ms": 5.0, "picture": null});
+    assert!(hands::read("act", &free).is_ok());
+}
+
+#[test]
+fn a_wrong_monitor_is_an_error_and_all_gives_each() {
+    let rig = rig();
+    let second = pretend::monitor("two", 1280, 0, 1920, 1080, 96);
+    rig.desk.world().monitors.push(second);
+    let look = |input: Value| {
+        rig.hands
+            .run(rig.ticket, hands::read("look", &input))
+            .unwrap()
+    };
+    for wrong in ["0", "3"] {
+        let answer = look(json!({"monitor": wrong}));
+        assert!(answer.failed && answer.pictures.is_empty(), "{wrong}");
+    }
+    assert!(
+        look(json!({"monitor": "2"}))
+            .text
+            .contains("monitor 2 of 2")
+    );
+    assert_eq!(look(json!({"monitor": "all"})).pictures.len(), 2);
+}
+
+#[test]
+fn pasting_uses_the_clipboard_and_dangerous_text_asks() {
+    let rig = rig();
+    let look = hands::read("look", &json!({}));
+    rig.hands.run(rig.ticket, look).unwrap();
+    let paste = |text: &str| {
+        let input = json!({"action": "paste", "picture": 1, "text": text});
+        rig.hands.run(rig.ticket, hands::read("act", &input))
+    };
+    assert!(!paste("a long text").unwrap().failed);
+    assert_eq!(rig.desk.world().copied, ["a long text"]);
+    // Nobody clicks Confirm, so the time runs out.
+    assert_eq!(paste("rm -rf /").unwrap_err(), Trouble::Ended);
+    assert_eq!(rig.screen.asked.lock().unwrap().len(), 1);
+    assert_eq!(rig.desk.world().copied.len(), 1);
+}
+
+#[test]
+fn drawings_land_where_the_picture_showed_it() {
+    let rig = rig();
+    rig.desk.world().monitors = vec![pretend::monitor("one", -1000, 0, 1000, 500, 96)];
+    let run = |tool: &str, input: Value| {
+        rig.hands
+            .run(rig.ticket, hands::read(tool, &input))
+            .unwrap()
+    };
+    run("look", json!({}));
+    let arrow =
+        json!({"shape": "arrow", "picture": 1, "x": 0.1, "y": 0.1, "to_x": 0.5, "to_y": 0.5});
+    assert!(!run("draw", arrow).failed);
+    assert_eq!(rig.screen.drawn.lock().unwrap()[0].to, (-500, 250));
+    assert!(!run("draw", json!({"shape": "clear"})).failed);
+    assert!(rig.screen.drawn.lock().unwrap().is_empty());
+    assert!(rig.desk.world().sent.is_empty());
+}
+
+#[test]
+fn choices_are_read_back_as_written() {
+    for choice in [
+        Choice::ClaudeCode,
+        Choice::Claude,
+        Choice::Local("C:\\AI Models\\One".into()),
+    ] {
+        assert_eq!(Choice::read(&choice.written()), Some(choice));
+    }
+    for wrong in ["", "local", "local  ", "gemini"] {
+        assert_eq!(Choice::read(wrong), None, "{wrong}");
+    }
+}
+
+/// The other end of the tool server.
+struct Client {
+    desk: Arc<Pretend>,
+    screen: Arc<Screen>,
+    guard: Arc<Guard>,
+    to: Option<Sender<Vec<u8>>>,
+    lines: Receiver<String>,
+    serving: Option<thread::JoinHandle<()>>,
+}
+
+struct Pipe(Receiver<Vec<u8>>, Vec<u8>);
+
+impl Read for Pipe {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        if self.1.is_empty() {
+            self.1 = self.0.recv().unwrap_or_default();
+        }
+        let count = into.len().min(self.1.len());
+        into[..count].copy_from_slice(&self.1[..count]);
+        self.1.drain(..count);
+        Ok(count)
+    }
+}
+
+struct Lines(Sender<String>, Vec<u8>);
+
+impl Write for Lines {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.1.extend(bytes);
+        while let Some(at) = self.1.iter().position(|b| *b == b'\n') {
+            let line: Vec<u8> = self.1.drain(..=at).collect();
+            let _ = self.0.send(String::from_utf8(line).unwrap());
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn client() -> Client {
+    let (desk, screen, guard) = pretend::rig();
+    let service = Service::new(guard.clone(), screen.clone());
+    let (to, from) = channel();
+    let (give, lines) = channel();
+    let serving = thread::spawn(move || {
+        let input = BufReader::new(Pipe(from, Vec::new()));
+        mcp::serve(&service, input, Lines(give, Vec::new()), Visitor::Outside);
+    });
+    Client {
+        desk,
+        screen,
+        guard,
+        to: Some(to),
+        lines,
+        serving: Some(serving),
+    }
+}
+
+impl Client {
+    fn say(&self, line: &str) {
+        let to = self.to.as_ref().unwrap();
+        to.send(format!("{line}\n").into_bytes()).unwrap();
+    }
+
+    /// Every line that comes out must be one proper message.
+    fn hear(&self) -> Value {
+        let line = self.lines.recv_timeout(LONG).expect("an answer");
+        let message: Value = serde_json::from_str(&line).expect("a proper message");
+        assert_eq!(message["jsonrpc"], "2.0");
+        message
+    }
+
+    fn ask(&self, id: u64, method: &str, parts: Value) {
+        self.say(
+            &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": parts}).to_string(),
+        );
+    }
+
+    fn tool(&self, id: u64, name: &str, parts: Value) {
+        self.ask(id, "tools/call", json!({"name": name, "arguments": parts}));
+    }
+
+    fn text(&self) -> String {
+        self.hear()["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .into()
+    }
+
+    /// Click Confirm as soon as the next question is shown.
+    fn will_confirm(&self) {
+        let desk = self.desk.clone();
+        let number = self.screen.asked.lock().unwrap().len() as u64 + 1;
+        *self.screen.on_ask.lock().unwrap() = Some(Box::new(move || {
+            desk.now_happens(Happens::Click(Whose::User, Press::Confirm(number)));
+        }));
+    }
+
+    fn close(&mut self) {
+        self.to = None;
+        self.serving.take().unwrap().join().unwrap();
+    }
+}
+
+#[test]
+fn another_assistant_starts_lists_looks_asks_and_acts() {
+    let mut client = client();
+    client.ask(
+        1,
+        "initialize",
+        json!({"protocolVersion": "2025-03-26", "clientInfo": {"name": "codex\n\"x"}}),
+    );
+    let hello = client.hear();
+    assert_eq!(hello["result"]["protocolVersion"], "2025-03-26");
+    assert_eq!(hello["result"]["serverInfo"]["name"], "mikuda");
+    client.say(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+    client.ask(2, "tools/list", json!({}));
+    let list = client.hear();
+    let names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["look", "act", "draw", "status", "stop"]);
+
+    client.tool(3, "look", json!({}));
+    let seen = client.hear();
+    let content = &seen["result"]["content"];
+    assert!(content[0]["text"].as_str().unwrap().contains("Picture 1"));
+    assert_eq!(content[1]["type"], "image");
+    // With a picture, no structured data, or Codex drops the picture.
+    assert!(seen["result"].get("structuredContent").is_none());
+
+    client.will_confirm();
+    let act = json!({"action": "type", "picture": 1, "text": "hi"});
+    client.tool(4, "act", act.clone());
+    assert!(client.text().starts_with("Done"));
+    assert!(client.screen.asked.lock().unwrap()[0].1.contains("codexx"));
+    // Asked once, not for every action.
+    client.tool(5, "act", act);
+    assert!(client.text().starts_with("Done"));
+    assert_eq!(client.screen.asked.lock().unwrap().len(), 1);
+    client.close();
+    assert_eq!(client.guard.state(), State::Ready);
+}
+
+#[test]
+fn risky_things_ask_and_no_tool_can_say_yes() {
+    let mut client = client();
+    client.tool(1, "look", json!({}));
+    client.hear();
+    client.will_confirm();
+    let delete = json!({"action": "keys", "picture": 1, "keys": "Delete"});
+    client.tool(2, "act", delete);
+    // The first question is answered, the one about Delete is not.
+    assert!(client.text().contains("took over"));
+    let asked = client.screen.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 2);
+    assert!(asked[1].1.contains("Delete"));
+    assert!(client.desk.world().sent.is_empty());
+    for tool in ["confirm", "resume"] {
+        client.tool(3, tool, json!({}));
+        assert_eq!(client.hear()["error"]["code"], -32602);
+    }
+    // Paused: only the user can go on.
+    client.tool(4, "look", json!({}));
+    assert!(client.text().contains("Only the user"));
+    client.tool(5, "status", json!({}));
+    assert!(client.text().contains("Paused"));
+    client.close();
+}
+
+#[test]
+fn stop_gets_through_and_what_waits_does_not_run() {
+    let mut client = client();
+    client.tool(1, "look", json!({}));
+    client.hear();
+    client.will_confirm();
+    // Each letter takes real time, so that stop comes in the middle.
+    client.desk.world().send_fails = Some(Box::new(|_| {
+        thread::sleep(ms(5));
+        false
+    }));
+    let long = json!({"action": "type", "picture": 1, "text": "x".repeat(2000)});
+    client.tool(2, "act", long);
+    client.tool(3, "look", json!({}));
+    while client.desk.world().sent.len() < 3 {
+        thread::sleep(ms(1));
+    }
+    client.tool(4, "stop", json!({}));
+    let mut answers = [client.hear(), client.hear(), client.hear()];
+    answers.sort_by_key(|answer| answer["id"].as_u64());
+    for answer in &answers[..2] {
+        assert_eq!(answer["result"]["isError"], true, "{answer}");
+    }
+    assert!(client.desk.world().sent.len() < 2000);
+    assert_eq!(client.guard.state(), State::Stopped);
+    client.close();
+}
+
+#[test]
+fn closing_the_pipe_stops_and_lets_go() {
+    let mut client = client();
+    client.tool(1, "look", json!({}));
+    client.hear();
+    client.will_confirm();
+    client.desk.world().send_fails = Some(Box::new(|_| {
+        thread::sleep(ms(5));
+        false
+    }));
+    let drag = json!({"action": "drag", "picture": 1, "x": 0.1, "y": 0.1, "to_x": 0.9, "to_y": 0.9, "name": "line"});
+    client.tool(2, "act", drag);
+    let pressed = |input: &Input| matches!(input, Input::ButtonDown(_));
+    while !client.desk.world().inputs().iter().any(pressed) {
+        thread::sleep(ms(1));
+    }
+    client.close();
+    let last = client.desk.world().inputs().pop();
+    assert_eq!(last, Some(Input::ButtonUp(Button::Left)));
+    assert_eq!(client.guard.state(), State::Ready);
+}
+
+#[test]
+fn broken_lines_get_an_error_and_spoil_nothing() {
+    let mut client = client();
+    for (line, code) in [
+        ("{oops", -32700),
+        ("[1, 2]", -32600),
+        (r#"{"id": 5}"#, -32600),
+        (r#"{"jsonrpc":"2.0","id":6,"method":"dance"}"#, -32601),
+    ] {
+        client.say(line);
+        assert_eq!(client.hear()["error"]["code"], code, "{line}");
+    }
+    client.say("");
+    // No answer wanted: none given, and nothing done.
+    client
+        .say(r#"{"jsonrpc":"2.0","method":"tools/call","params":{"name":"stop","arguments":{}}}"#);
+    client.tool(7, "look", json!({"colour": "blue"}));
+    assert!(client.text().contains("\"colour\""));
+    client.ask(8, "ping", json!({}));
+    assert_eq!(client.hear()["id"], 8);
+    assert_eq!(client.guard.state(), State::Running);
+    client.tool(
+        9,
+        "act",
+        json!({"action": "type", "picture": 999, "text": "x"}),
+    );
+    client.will_confirm();
+    client.close();
+}
+
+#[test]
+fn a_question_taken_back_cannot_be_confirmed() {
+    let mut client = client();
+    client.desk.world().frozen = true;
+    client.tool(1, "look", json!({}));
+    client.hear();
+    client.tool(
+        2,
+        "act",
+        json!({"action": "type", "picture": 1, "text": "x"}),
+    );
+    while client.screen.asked.lock().unwrap().is_empty() {
+        thread::sleep(ms(1));
+    }
+    client.say(r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}"#);
+    assert!(client.text().contains("taken back"));
+    client
+        .desk
+        .now_happens(Happens::Click(Whose::User, Press::Confirm(1)));
+    assert_eq!(client.guard.state(), State::Running);
+    assert!(client.desk.world().sent.is_empty());
+    client.close();
+}

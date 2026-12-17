@@ -4,7 +4,7 @@
 //! is on. Screen, input, windows and the watchers are added to the trait in the
 //! phase that builds them.
 
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, process::Child, time::Duration};
 
 use crate::{
     guard::{Inbox, Whose},
@@ -115,6 +115,8 @@ impl Launch {
 /// One of Mikuda's own windows, lowest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Piece {
+    /// Circles, arrows and words that show the user something.
+    Drawing,
     Outline,
     Bar,
     Character,
@@ -218,6 +220,16 @@ pub trait System: Send + Sync {
     /// False when the user asked for no animations.
     fn animations(&self) -> bool {
         true
+    }
+    /// Put text on the clipboard.
+    fn copy(&self, _text: &str) -> Result<(), String> {
+        Err("Pasting is not built on this system yet.".into())
+    }
+    /// End this program together with Mikuda, even if Mikuda is killed.
+    fn keep_with_us(&self, _child: &Child) {}
+    /// Where Mikuda keeps big things, such as llama.cpp.
+    fn big_folder(&self) -> Option<PathBuf> {
+        None
     }
     /// Where Mikuda keeps its own small files.
     fn data_folder(&self) -> Option<PathBuf> {

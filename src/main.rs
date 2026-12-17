@@ -1,8 +1,13 @@
 mod act;
 mod app;
+mod brain;
 mod character;
+mod door;
 mod guard;
+mod hands;
 mod input;
+mod jpeg;
+mod mcp;
 mod risk;
 mod screen;
 mod system;
@@ -17,7 +22,8 @@ mod tests;
 use std::process::ExitCode;
 
 const HELP: &str = "Use: mikuda [--help | --version | start | demo | pictures <folder> | \
-                    watch | windows | try notepad|long|drag|ask]";
+                    watch | windows | brain [claude-code | claude | local <folder>] | mcp | \
+                    try notepad|long|drag|ask|brain]";
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args_os()
@@ -30,6 +36,18 @@ fn main() -> ExitCode {
         ["start"] => app::run(app::Mode::Start),
         ["demo"] => app::run(app::Mode::Demo),
         ["pictures", folder] => ui::demo::pictures(system::current(), folder),
+        ["brain", ref rest @ ..] => {
+            brain::choose(system::current(), rest).map(|text| println!("{text}"))
+        }
+        // Nothing but messages may be written to the output from here on.
+        ["mcp"] => door::pass_through(system::current()).and_then(|found| {
+            if found {
+                Ok(())
+            } else {
+                app::run(app::Mode::Tools)
+            }
+        }),
+        ["try", "brain"] => app::run(app::Mode::TryBrain),
         ["try", what] if trial::TASKS.contains(&what) => app::run(app::Mode::Try(what.into())),
         _ => answer(&words, system::current()).map(|text| println!("{text}")),
     };

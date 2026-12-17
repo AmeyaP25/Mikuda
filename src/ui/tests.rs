@@ -311,6 +311,65 @@ fn a_click_under_mikuda_goes_through_only_while_it_aims_there() {
 }
 
 #[test]
+fn a_request_goes_out_once_and_the_answer_stays_to_be_read() {
+    let mut rig = rig();
+    rig.ui.answers = true;
+    let cloud = rig.cloud();
+    rig.click_at(cloud, Whose::User);
+    rig.send(Typed::Text("  open Paint ".into()));
+    rig.send(Typed::Enter { real: false });
+    assert_eq!(rig.ui.take_request(), None, "a program cannot send");
+    rig.send(Typed::Enter { real: true });
+    assert_eq!(rig.ui.take_request(), Some("open Paint".into()));
+    assert_eq!(rig.ui.take_request(), None);
+
+    let ticket = rig.guard.begin_talking().unwrap();
+    rig.panel.say("It is");
+    rig.pass(ms(1));
+    let bar = |rig: &Rig| {
+        rig.ui
+            .drawn_bar
+            .as_ref()
+            .map(|(w, _)| (w.kind, w.main.clone()))
+    };
+    assert_eq!(bar(&rig), Some((Kind::Reply, "It is".into())));
+    rig.panel.say("It is open.");
+    rig.guard.finish(ticket);
+    rig.pass(REPLY);
+    assert_eq!(bar(&rig), Some((Kind::Reply, "It is open.".into())));
+    rig.pass(LETTER * 12);
+    assert_eq!(bar(&rig), None);
+}
+
+#[test]
+fn drawings_stay_a_while_after_the_work_but_not_after_a_stop() {
+    let drawing = || Drawing {
+        shape: crate::guard::Shape::Box,
+        from: (10, 10),
+        to: (90, 60),
+        words: String::new(),
+    };
+    let shown = |rig: &Rig| rig.record.lock().unwrap().visible.contains(&Piece::Drawing);
+    let mut rig = rig();
+    let ticket = rig.work();
+    assert!(rig.panel.draw(Some(drawing())));
+    rig.pass(ms(1));
+    assert!(shown(&rig));
+    rig.guard.finish(ticket);
+    rig.pass(DRAWN - ms(1));
+    assert!(shown(&rig));
+    rig.pass(ms(2));
+    assert!(!shown(&rig));
+
+    rig.work();
+    rig.panel.draw(Some(drawing()));
+    rig.pass(ms(1));
+    rig.guard.stop();
+    rig.pass(ms(1));
+    assert!(!shown(&rig));
+}
+
+#[test]
 fn the_cursor_shows_only_while_mikuda_works() {
     let mut rig = rig();
     let shown = |rig: &Rig| rig.record.lock().unwrap().visible.contains(&Piece::Cursor);

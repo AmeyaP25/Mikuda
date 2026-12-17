@@ -282,10 +282,11 @@ fn stop_works_while_a_capture_hangs() {
     while desk.world().hang_capture.is_some() {
         thread::yield_now();
     }
+    let before = *screen.cleared.lock().unwrap();
     esc_twice(&desk, 100);
     assert_eq!(guard.state(), State::Stopped);
     assert!(down(&desk).is_empty());
-    assert_eq!(*screen.cleared.lock().unwrap(), 1);
+    assert_eq!(*screen.cleared.lock().unwrap(), before + 1);
     go.send(()).unwrap();
     assert_eq!(work.join().unwrap(), Err(Trouble::Ended));
 }

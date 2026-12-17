@@ -25,6 +25,8 @@ pub enum Kind {
     /// An error or another message.
     Message,
     Asking,
+    /// What the brain says.
+    Reply,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -86,7 +88,7 @@ pub fn bar(kind: Kind, at: (i32, i32), free: Rect, scale: f32) -> Bar {
         Kind::Paused => (330.0, 44.0),
         Kind::Typing => (WIDEST, 44.0),
         Kind::Message => (WIDEST, 60.0),
-        Kind::Asking => (WIDEST, TALLEST),
+        Kind::Asking | Kind::Reply => (WIDEST, TALLEST),
     };
     let (width, height, widest) = (px(width, scale), px(height, scale), px(WIDEST, scale));
     let middle = at.0 + px(CENTRE.0, scale);
@@ -170,13 +172,14 @@ pub fn on_cloud(at: (i32, i32), scale: f32, x: i32, y: i32) -> bool {
 mod tests {
     use super::*;
 
-    const KINDS: [Kind; 6] = [
+    const KINDS: [Kind; 7] = [
         Kind::Stopped,
         Kind::Busy,
         Kind::Paused,
         Kind::Typing,
         Kind::Message,
         Kind::Asking,
+        Kind::Reply,
     ];
 
     fn inside(inner: Rect, outer: Rect) -> bool {

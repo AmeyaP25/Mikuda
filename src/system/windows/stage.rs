@@ -8,16 +8,18 @@ use std::{
 };
 
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM},
+    Foundation::{GlobalFree, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM},
     Graphics::Gdi::{
         AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
         CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC,
         ReleaseDC, SelectObject,
     },
     System::{
-        DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard},
+        DataExchange::{
+            CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+        },
         LibraryLoader::GetModuleHandleW,
-        Memory::{GlobalLock, GlobalSize, GlobalUnlock},
+        Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
     },
     UI::{
         Input::{
@@ -45,7 +47,13 @@ use crate::{
 };
 
 /// Lowest first.
-const PIECES: [Piece; 4] = [Piece::Outline, Piece::Bar, Piece::Character, Piece::Cursor];
+const PIECES: [Piece; 5] = [
+    Piece::Drawing,
+    Piece::Outline,
+    Piece::Bar,
+    Piece::Character,
+    Piece::Cursor,
+];
 /// Not in screenshots. Windows 10 (2004) and newer.
 const LEFT_OUT: u32 = 0x11;
 const CF_UNICODETEXT: u32 = 13;
@@ -91,6 +99,44 @@ fn clipboard() -> Option<String> {
         }
         CloseClipboard();
         text
+    }
+}
+
+/// Put text on the clipboard.
+pub fn copy(text: &str) -> Result<(), String> {
+    const WHY: &str = "Windows did not let me use the clipboard.";
+    let units = wide(text);
+    // Another program may hold the clipboard for a moment.
+    // SAFETY: plain calls, and every open is closed below.
+    let open = (0..10).any(|_| unsafe {
+        let open = OpenClipboard(null_mut()) != 0;
+        if !open {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        open
+    });
+    if !open {
+        return Err(WHY.into());
+    }
+    // SAFETY: the memory is as large as what is copied into it. Windows owns
+    // it once it was taken, and it is freed here if it was not.
+    unsafe {
+        let mut done = false;
+        EmptyClipboard();
+        let memory = GlobalAlloc(GMEM_MOVEABLE, units.len() * 2);
+        if !memory.is_null() {
+            let start = GlobalLock(memory).cast::<u16>();
+            if !start.is_null() {
+                std::ptr::copy_nonoverlapping(units.as_ptr(), start, units.len());
+                GlobalUnlock(memory);
+                done = !SetClipboardData(CF_UNICODETEXT, memory).is_null();
+            }
+            if !done {
+                GlobalFree(memory);
+            }
+        }
+        CloseClipboard();
+        if done { Ok(()) } else { Err(WHY.into()) }
     }
 }
 
@@ -145,7 +191,7 @@ struct Window {
 }
 
 pub struct Windows {
-    windows: [Window; 4],
+    windows: [Window; 5],
     /// The app in front before the text box.
     before: HWND,
 }
@@ -185,7 +231,7 @@ pub fn make(hidden: bool) -> Result<Box<dyn Stage>, String> {
         RegisterClassW(&about);
         for (piece, window) in PIECES.iter().zip(&mut windows) {
             let mut extra = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-            if matches!(piece, Piece::Cursor | Piece::Outline) {
+            if matches!(piece, Piece::Cursor | Piece::Outline | Piece::Drawing) {
                 extra |= WS_EX_TRANSPARENT;
             }
             window.handle = CreateWindowExW(

@@ -1,6 +1,7 @@
 //! Windows. Everything works in real pixels.
 
 mod input;
+mod job;
 mod names;
 mod open;
 mod open_windows;
@@ -11,6 +12,7 @@ mod watch;
 use std::{
     env,
     path::PathBuf,
+    process::Child,
     sync::OnceLock,
     time::{Duration, Instant},
 };
@@ -134,6 +136,18 @@ impl System for Windows {
         // SAFETY: this question fills one owned whole number.
         unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
         on != 0
+    }
+
+    fn copy(&self, text: &str) -> Result<(), String> {
+        stage::copy(text)
+    }
+
+    fn keep_with_us(&self, child: &Child) {
+        job::add(child);
+    }
+
+    fn big_folder(&self) -> Option<PathBuf> {
+        Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("Mikuda"))
     }
 
     fn data_folder(&self) -> Option<PathBuf> {

@@ -4,14 +4,17 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
+        mpsc::channel,
     },
     thread,
     time::Duration,
 };
 
 use crate::{
+    brain::Worker,
+    door::{self, Service},
     guard::{Guard, State},
-    system, trial,
+    mcp, system, trial,
     ui::{Panel, Ui, demo, draw::Writer, wording},
 };
 
@@ -22,6 +25,11 @@ pub enum Mode {
     Demo,
     /// One of the `try` tasks.
     Try(String),
+    /// Like `Start`, but a brain may use the mouse and keyboard although that
+    /// was not tested yet.
+    TryBrain,
+    /// Started by another assistant, with no other Mikuda open.
+    Tools,
 }
 
 pub fn run(mode: Mode) -> Result<(), String> {
@@ -29,7 +37,7 @@ pub fn run(mode: Mode) -> Result<(), String> {
     let panel = Panel::new(system.clone());
     let guard = Guard::new(system.clone(), Arc::new(panel.clone()));
     let guard = Arc::new(match mode {
-        Mode::Try(_) => guard.for_trial(),
+        Mode::Try(_) | Mode::TryBrain => guard.for_trial(),
         _ => guard,
     });
     // The demo is for looking at, so it may be in screenshots.
@@ -59,6 +67,31 @@ pub fn run(mode: Mode) -> Result<(), String> {
         })
     };
 
+    // Requests go to the brain, and other assistants come in by the door.
+    let (ask, requests) = channel();
+    let service = Service::new(guard.clone(), Arc::new(panel.clone()));
+    let mut brain = None;
+    let mut _door = None;
+    if matches!(mode, Mode::Start | Mode::TryBrain | Mode::Tools) {
+        _door = Some(door::open(&service, system.data_folder())?);
+        ui.answers = true;
+        let worker = Worker {
+            guard: guard.clone(),
+            service: service.clone(),
+            system: system.clone(),
+        };
+        brain = Some(thread::spawn(move || worker.run(&requests)));
+    }
+    let gone = Arc::new(AtomicBool::new(false));
+    if mode == Mode::Tools {
+        let (service, gone) = (service.clone(), gone.clone());
+        thread::spawn(move || {
+            let input = std::io::stdin().lock();
+            mcp::serve(&service, input, std::io::stdout(), mcp::Visitor::Outside);
+            gone.store(true, Ordering::Relaxed);
+        });
+    }
+
     let start = system.now();
     let mut work = None;
     loop {
@@ -66,8 +99,11 @@ pub fn run(mode: Mode) -> Result<(), String> {
             Mode::Demo => demo::frame(&mut ui, system.now().saturating_sub(start)),
             _ => ui.frame(),
         };
-        if !open {
+        if !open || gone.load(Ordering::Relaxed) {
             break;
+        }
+        if let Some(request) = ui.take_request() {
+            let _ = ask.send(request);
         }
         // A moment for the character to appear first.
         if let Mode::Try(what) = &mode
@@ -81,8 +117,15 @@ pub fn run(mode: Mode) -> Result<(), String> {
         // Faster while our cursor moves.
         system.sleep(Duration::from_millis(if ui.busy { 8 } else { 16 }));
     }
+    // Nothing may go on without the window.
+    guard.stop();
+    drop(ask);
     over.store(true, Ordering::Relaxed);
     let _ = pump.join();
+    if let Some(brain) = brain {
+        // This also ends the local model.
+        let _ = brain.join();
+    }
     if let Some(work) = work {
         let _ = work.join();
     }

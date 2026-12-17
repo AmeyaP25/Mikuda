@@ -7,7 +7,7 @@ use std::{
 };
 
 use crate::{
-    guard::{Display, Event, Guard, Hand, Inbox, Press, Source, Ticket, Whose},
+    guard::{Display, Drawing, Event, Guard, Hand, Inbox, Press, Source, Ticket, Whose},
     input::Input,
     screen::{Monitor, Picture, Rect},
     system::{Abilities, Front, Launch, OpenWindow, System, Touch, WindowAction},
@@ -43,6 +43,7 @@ pub struct World {
     /// Every input, in order.
     pub sent: Vec<(Duration, Input)>,
     pub opened: Vec<Launch>,
+    pub copied: Vec<String>,
     pub window_acts: Vec<(WindowAction, String)>,
     pub names: Vec<(Rect, String)>,
     pub watch_fails: bool,
@@ -133,6 +134,7 @@ impl Pretend {
             pointer: (10, 10),
             sent: Vec::new(),
             opened: Vec::new(),
+            copied: Vec::new(),
             window_acts: Vec::new(),
             names: Vec::new(),
             watch_fails: false,
@@ -285,6 +287,11 @@ impl System for Pretend {
         true
     }
 
+    fn copy(&self, text: &str) -> Result<(), String> {
+        self.world().copied.push(text.into());
+        Ok(())
+    }
+
     fn open(&self, launch: &Launch) -> Result<(), String> {
         self.world().opened.push(launch.clone());
         Ok(())
@@ -298,6 +305,7 @@ pub struct Screen {
     pub asked: Mutex<Vec<(u64, String)>>,
     pub cleared: Mutex<u32>,
     pub problems: Mutex<Vec<String>>,
+    pub drawn: Mutex<Vec<Drawing>>,
     /// Runs as soon as a question is shown.
     pub on_ask: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -317,6 +325,15 @@ impl Display for Screen {
 
     fn clear(&self) {
         *self.cleared.lock().unwrap() += 1;
+    }
+
+    fn draw(&self, drawing: Option<Drawing>) -> bool {
+        let mut drawn = self.drawn.lock().unwrap();
+        match drawing {
+            Some(drawing) => drawn.push(drawing),
+            None => drawn.clear(),
+        }
+        true
     }
 
     fn problem(&self, what: &str) {

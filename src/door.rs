@@ -1,0 +1,280 @@
+//! The way from `mikuda mcp` to the Mikuda that is already open. Only one of
+//! them decides what is safe, so every assistant goes through the same guard.
+//!
+//! It is a connection that never leaves this PC, and the first line must be a
+//! secret that only this user's programs can read.
+
+use std::{
+    fs,
+    io::{self, BufReader, Read, Write},
+    net::{Ipv4Addr, Shutdown, TcpListener, TcpStream},
+    path::PathBuf,
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicUsize, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+
+use crate::{
+    guard::{Display, Guard, Ticket},
+    hands::Hands,
+    mcp::{self, Visitor},
+    system::System,
+};
+
+/// Where `mikuda mcp` finds the address, when Mikuda itself started it.
+pub const ADDRESS: &str = "MIKUDA_DOOR";
+const FILE: &str = "door.txt";
+/// How long either side waits for the first line.
+const HELLO: Duration = Duration::from_secs(2);
+const WELCOME: &[u8] = b"ok\n";
+
+/// The brain the user chose, doing the user's own request.
+struct Inside {
+    secret: String,
+    ticket: Ticket,
+    hands: Arc<Hands>,
+}
+
+/// What every visitor shares.
+pub struct Service {
+    guard: Arc<Guard>,
+    display: Arc<dyn Display>,
+    inside: Mutex<Option<Inside>>,
+    /// How many actions run now.
+    busy: AtomicUsize,
+    port: Mutex<u16>,
+}
+
+/// The chosen brain may come in while this lives.
+pub struct Visit {
+    pub address: String,
+    service: Arc<Service>,
+}
+
+impl Drop for Visit {
+    fn drop(&mut self) {
+        *self.service.inside() = None;
+    }
+}
+
+fn secret() -> Result<String, String> {
+    let mut bytes = [0_u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| "The system gave me no random numbers.")?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+impl Service {
+    pub fn new(guard: Arc<Guard>, display: Arc<dyn Display>) -> Arc<Self> {
+        Arc::new(Self {
+            guard,
+            display,
+            inside: Mutex::new(None),
+            busy: AtomicUsize::new(0),
+            port: Mutex::new(0),
+        })
+    }
+
+    fn inside(&self) -> MutexGuard<'_, Option<Inside>> {
+        self.inside.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn guard(&self) -> &Arc<Guard> {
+        &self.guard
+    }
+
+    pub fn display(&self) -> &Arc<dyn Display> {
+        &self.display
+    }
+
+    /// Whether an action runs now.
+    pub fn busy(&self) -> bool {
+        self.busy.load(Ordering::Relaxed) > 0
+    }
+
+    /// Count as busy while `work` runs.
+    pub fn while_busy<T>(&self, work: impl FnOnce() -> T) -> T {
+        self.busy.fetch_add(1, Ordering::Relaxed);
+        let result = work();
+        self.busy.fetch_sub(1, Ordering::Relaxed);
+        result
+    }
+
+    /// Let the chosen brain use these hands for this piece of work only.
+    pub fn let_in(self: &Arc<Self>, ticket: Ticket, hands: Arc<Hands>) -> Result<Visit, String> {
+        let secret = secret()?;
+        let port = *self.port.lock().unwrap_or_else(|e| e.into_inner());
+        if port == 0 {
+            return Err("My tool server is not running.".into());
+        }
+        let address = format!("{port} {secret}");
+        *self.inside() = Some(Inside {
+            secret,
+            ticket,
+            hands,
+        });
+        Ok(Visit {
+            address,
+            service: self.clone(),
+        })
+    }
+
+    fn welcome(self: &Arc<Self>, said: &str, outside: &str) -> Option<Visitor> {
+        if let Some(inside) = self.inside().as_ref()
+            && inside.secret == said
+        {
+            return Some(Visitor::Inside {
+                ticket: inside.ticket,
+                hands: inside.hands.clone(),
+            });
+        }
+        (said == outside).then_some(Visitor::Outside)
+    }
+}
+
+/// Open while this lives. Other assistants find it through a file only this
+/// user can read.
+pub struct Door {
+    file: Option<PathBuf>,
+    said: String,
+}
+
+impl Drop for Door {
+    fn drop(&mut self) {
+        // Another Mikuda may have written its own in the meantime.
+        if let Some(file) = &self.file
+            && fs::read_to_string(file).is_ok_and(|text| text == self.said)
+        {
+            let _ = fs::remove_file(file);
+        }
+    }
+}
+
+pub fn open(service: &Arc<Service>, folder: Option<PathBuf>) -> Result<Door, String> {
+    const WHY: &str = "My tool server could not start.";
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| WHY)?;
+    let port = listener.local_addr().map_err(|_| WHY)?.port();
+    let outside = secret()?;
+    *service.port.lock().unwrap_or_else(|e| e.into_inner()) = port;
+    let said = format!("{port} {outside}");
+    let file = folder.map(|folder| {
+        let _ = fs::create_dir_all(&folder);
+        folder.join(FILE)
+    });
+    if let Some(file) = &file {
+        fs::write(file, &said).map_err(|_| WHY)?;
+    }
+    let service = service.clone();
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let (service, outside) = (service.clone(), outside.clone());
+            thread::spawn(move || {
+                let _ = visit(&service, stream, &outside);
+            });
+        }
+    });
+    Ok(Door { file, said })
+}
+
+/// One short line, read byte by byte so nothing after it is lost.
+fn first_line(stream: &mut TcpStream) -> io::Result<String> {
+    stream.set_read_timeout(Some(HELLO))?;
+    let mut line = Vec::new();
+    let mut byte = [0];
+    while line.len() < 100 {
+        stream.read_exact(&mut byte)?;
+        if byte[0] == b'\n' {
+            break;
+        }
+        line.push(byte[0]);
+    }
+    stream.set_read_timeout(None)?;
+    Ok(String::from_utf8_lossy(&line).into_owned())
+}
+
+fn visit(service: &Arc<Service>, mut stream: TcpStream, outside: &str) -> io::Result<()> {
+    let said = first_line(&mut stream)?;
+    // Anything else, such as a web page trying its luck, is simply dropped.
+    let Some(visitor) = service.welcome(&said, outside) else {
+        return Ok(());
+    };
+    stream.write_all(WELCOME)?;
+    let output = stream.try_clone()?;
+    mcp::serve(service, BufReader::new(&stream), output, visitor);
+    stream.shutdown(Shutdown::Both)
+}
+
+fn knock(address: &str) -> Option<TcpStream> {
+    let (port, secret) = address.trim().split_once(' ')?;
+    let port: u16 = port.parse().ok()?;
+    let mut stream = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), HELLO).ok()?;
+    stream.write_all(format!("{secret}\n").as_bytes()).ok()?;
+    (first_line(&mut stream).ok()? == "ok").then_some(stream)
+}
+
+/// Join this program's input and output to the Mikuda that is open. False if
+/// none is. Nothing is changed or added on the way.
+pub fn pass_through(system: &dyn System) -> Result<bool, String> {
+    let given = std::env::var(ADDRESS).ok();
+    let found = given.clone().or_else(|| {
+        let file = system.data_folder()?.join(FILE);
+        fs::read_to_string(file).ok()
+    });
+    let Some(mut stream) = found.as_deref().and_then(knock) else {
+        return if given.is_some() {
+            Err("The Mikuda that started this is gone.".into())
+        } else {
+            Ok(false)
+        };
+    };
+    let mut to = stream.try_clone().map_err(|e| e.kind().to_string())?;
+    thread::spawn(move || {
+        let _ = copy(&mut io::stdin().lock(), &mut to);
+        // The other side is done: Mikuda must stop and let go.
+        let _ = to.shutdown(Shutdown::Write);
+    });
+    let _ = copy(&mut stream, &mut io::stdout().lock());
+    Ok(true)
+}
+
+/// Each piece goes on at once.
+fn copy(from: &mut impl Read, to: &mut impl Write) -> io::Result<()> {
+    let mut piece = vec![0; 64 * 1024];
+    loop {
+        let count = match from.read(&mut piece) {
+            Ok(0) => return Ok(()),
+            Ok(count) => count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        to.write_all(&piece[..count])?;
+        to.flush()?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pretend;
+
+    #[test]
+    fn only_the_right_secret_opens_the_door() {
+        let (_, screen, guard) = pretend::rig();
+        let service = Service::new(guard.clone(), screen.clone());
+        let door = open(&service, None).unwrap();
+        assert!(knock(&door.said).is_some());
+        let port = door.said.split(' ').next().unwrap();
+        assert!(knock(&format!("{port} 00000000000000000000000000000000")).is_none());
+        assert!(knock(&format!("{port} GET / HTTP/1.1")).is_none());
+
+        let ticket = guard.begin_talking().unwrap();
+        let hands = Arc::new(Hands::new(guard, screen, None));
+        let visit = service.let_in(ticket, hands).unwrap();
+        let address = visit.address.clone();
+        assert!(knock(&address).is_some());
+        drop(visit);
+        assert!(knock(&address).is_none(), "only during its own work");
+    }
+}

@@ -13,6 +13,7 @@ use super::{
 };
 use crate::{
     character::face::{Face, Mood, character},
+    guard::{Drawing, Shape},
     screen::Rect,
     system::System,
 };
@@ -211,6 +212,54 @@ fn cell(writer: &mut Writer, mood: Mood, shade: (u8, u8, u8), s: f32) -> Option<
     Some(cell)
 }
 
+/// An answer on the bar, and every kind of drawing.
+fn answer(writer: &mut Writer) -> Option<Pixmap> {
+    let s = 1.5;
+    let free = Rect {
+        x: 0,
+        y: 0,
+        width: 1100,
+        height: 620,
+    };
+    let mut sheet = Pixmap::new(free.width as u32, free.height as u32)?;
+    sheet.fill(Color::from_rgba8(225, 228, 232, 255));
+    let one = |shape, from, to, words: &str| Drawing {
+        shape,
+        from,
+        to,
+        words: words.into(),
+    };
+    let list = [
+        one(Shape::Circle, (60, 60), (220, 160), ""),
+        one(Shape::Box, (280, 60), (460, 160), ""),
+        one(Shape::Arrow, (140, 330), (330, 190), ""),
+        one(
+            Shape::Words,
+            (60, 360),
+            (60, 360),
+            "Click here to save. বাংলা 😀",
+        ),
+    ];
+    let (pixels, at) = draw::drawings(Some(writer), &list, s)?;
+    put(&mut sheet, &pixels, at);
+    for (row, text) in [
+        "I typed hello in Notepad.",
+        "The invoice is in your Downloads folder. It is from 3 December and the amount is 42 \
+         euros. Shall I open it, or do you want me to move it to your Documents folder first?",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut words = view(Mood::Done, (0, 0), s, EACH).words?;
+        words.kind = Kind::Reply;
+        words.main = text.into();
+        let place = layout::bar(Kind::Reply, (850, row as i32 * 200), free, s);
+        let bar = draw::bar(Some(writer), &words, &place, s)?;
+        put(&mut sheet, &bar, (place.area.x, place.area.y));
+    }
+    Some(sheet)
+}
+
 /// Every state beside each other, on a light and a dark background.
 pub fn pictures(system: &dyn System, folder: &str) -> Result<(), String> {
     let failed = || "I could not write the pictures.".to_string();
@@ -234,6 +283,12 @@ pub fn pictures(system: &dyn System, folder: &str) -> Result<(), String> {
     let file = Path::new(folder).join("mikuda-states.png");
     fs::create_dir_all(folder).map_err(|_| failed())?;
     sheet
+        .ok_or_else(failed)?
+        .save_png(&file)
+        .map_err(|_| failed())?;
+    println!("Wrote {}", file.display());
+    let file = Path::new(folder).join("mikuda-answer.png");
+    answer(&mut writer)
         .ok_or_else(failed)?
         .save_png(&file)
         .map_err(|_| failed())?;

@@ -17,6 +17,7 @@ use crate::{
         face::{Mood, jumping},
         shapes::{fill, line, round},
     },
+    guard::{Drawing, Shape},
     screen::Picture,
 };
 
@@ -327,6 +328,18 @@ pub fn bar(
                 false,
             );
         }
+        Kind::Reply => {
+            writer.write(
+                &mut pixels,
+                &words.main,
+                (left, 12.0 * s),
+                room,
+                5,
+                13.0 * s,
+                MAIN,
+                false,
+            );
+        }
         Kind::Asking => {
             writer.write(
                 &mut pixels,
@@ -539,6 +552,91 @@ pub fn outline(width: i32, height: i32, s: f32) -> Option<Pixmap> {
         2.2 * s,
     );
     Some(pixels)
+}
+
+/// All drawings in one picture, and where it goes. Only as big as it must be.
+pub fn drawings(
+    mut writer: Option<&mut Writer>,
+    list: &[Drawing],
+    s: f32,
+) -> Option<(Pixmap, (i32, i32))> {
+    const SIZE: f32 = 18.0;
+    const WIDEST: f32 = 420.0;
+    const LINES: usize = 4;
+    let (wide, size) = (4.0 * s, SIZE * s);
+    let edge = (24.0 * s) as i32;
+    let mut areas = Vec::new();
+    for one in list {
+        let (a, b) = (one.from, one.to);
+        let (mut right, mut bottom) = (a.0.max(b.0), a.1.max(b.1));
+        if one.shape == Shape::Words
+            && let Some(writer) = writer.as_deref_mut()
+        {
+            let buffer = writer.set(&one.words, size, true, Some(WIDEST * s));
+            let runs: Vec<f32> = buffer.layout_runs().map(|run| run.line_w).collect();
+            right = a.0 + runs.iter().copied().fold(0.0, f32::max).ceil() as i32 + 1;
+            bottom = a.1 + (runs.len().min(LINES) as f32 * size * 1.35).ceil() as i32;
+        }
+        areas.push((a.0.min(b.0), a.1.min(b.1), right, bottom));
+    }
+    let left = areas.iter().map(|a| a.0).min()? - edge;
+    let top = areas.iter().map(|a| a.1).min()? - edge;
+    let right = areas.iter().map(|a| a.2).max()? + edge;
+    let bottom = areas.iter().map(|a| a.3).max()? + edge;
+    let mut pixels = Pixmap::new(
+        u32::try_from(right - left).ok()?,
+        u32::try_from(bottom - top).ok()?,
+    )?;
+    for (one, area) in list.iter().zip(areas) {
+        let at = |place: (i32, i32)| ((place.0 - left) as f32, (place.1 - top) as f32);
+        let (from, to) = (at(one.from), at(one.to));
+        let (x, y) = at((area.0, area.1));
+        let (w, h) = ((area.2 - area.0) as f32, (area.3 - area.1) as f32);
+        // White underneath, so it can be seen on any colour.
+        let mut both = |path: Option<Path>| {
+            line(&mut pixels, path.clone(), WHITE, wide * 2.0);
+            line(&mut pixels, path, BLUE, wide);
+        };
+        match one.shape {
+            Shape::Box => both(round(x, y, w.max(1.0), h.max(1.0), 8.0 * s)),
+            Shape::Circle => both(
+                tiny_skia::Rect::from_xywh(x, y, w.max(1.0), h.max(1.0))
+                    .and_then(PathBuilder::from_oval),
+            ),
+            Shape::Arrow => {
+                let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+                let long = dx.hypot(dy).max(1.0);
+                let head = (16.0 * s).min(long);
+                let (ux, uy) = (dx / long * head, dy / long * head);
+                let mut path = PathBuilder::new();
+                path.move_to(from.0, from.1);
+                path.line_to(to.0, to.1);
+                path.move_to(to.0 - ux - uy * 0.6, to.1 - uy + ux * 0.6);
+                path.line_to(to.0, to.1);
+                path.line_to(to.0 - ux + uy * 0.6, to.1 - uy - ux * 0.6);
+                both(path.finish());
+            }
+            Shape::Words => {
+                let room = 10.0 * s;
+                let back = round(x - room, y - room / 2.0, w + 2.0 * room, h + room, 12.0 * s);
+                fill(&mut pixels, back, BLUE);
+                if let Some(writer) = writer.as_deref_mut() {
+                    let width = (WIDEST * s).max(w);
+                    writer.write(
+                        &mut pixels,
+                        &one.words,
+                        (x, y),
+                        width,
+                        LINES,
+                        size,
+                        WHITE,
+                        true,
+                    );
+                }
+            }
+        }
+    }
+    Some((pixels, (left, top)))
 }
 
 /// The X in its circle, on the character's picture.

@@ -11,7 +11,7 @@ pub const CONFIRM: &str = "Confirm";
 pub const CANCEL: &str = "Cancel";
 pub const RESUME: &str = "Resume";
 pub const EMPTY_BOX: &str = "What can I do for you?";
-pub const NO_BRAIN: &str = "No brain yet. It comes in N4.";
+pub const ONLY_A_TEST: &str = "This is only a test. Use \"start\" to get an answer.";
 pub const NO_KEYBOARD: &str = "I could not take the keyboard.";
 pub const STUCK_WINDOW: &str = "My window stopped answering, so I stopped.";
 

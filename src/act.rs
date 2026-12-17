@@ -50,6 +50,8 @@ pub enum Action {
     /// One combination, such as `Ctrl+L`.
     Keys(String),
     Type(String),
+    /// Put text on the clipboard and paste it. For long text.
+    Paste(String),
     Wait(u64),
     Open(Launch),
     Window {
@@ -67,10 +69,8 @@ pub struct Request {
 }
 
 /// The new screenshot after an action.
-#[allow(dead_code)] // Some are first used by a later phase.
 pub struct Seen {
     pub shot: Shot,
-    #[allow(dead_code)] // Some are first used by a later phase.
     pub picture: Picture,
 }
 
@@ -86,7 +86,7 @@ fn inside(point: Point) -> bool {
 }
 
 /// Check every value before doing anything.
-fn check(action: &Action) -> Result<(), Trouble> {
+pub fn check(action: &Action) -> Result<(), Trouble> {
     let points = match action {
         Action::Move(at) | Action::Scroll { at, .. } | Action::Click { at, .. } => vec![*at],
         Action::Drag { from, to, .. } => vec![*from, *to],
@@ -106,7 +106,9 @@ fn check(action: &Action) -> Result<(), Trouble> {
         Action::Scroll { steps, .. } if steps.unsigned_abs() > 100 => {
             refused("Scroll at most 100 steps.")
         }
-        Action::Type(text) if text.is_empty() => refused("There is no text to type."),
+        Action::Type(text) | Action::Paste(text) if text.is_empty() => {
+            refused("There is no text to type.")
+        }
         Action::Wait(time) if *time > 60_000 => refused("Wait at most 60 seconds."),
         Action::Keys(keys) => combination(keys).map(|_| ()).or_else(refused),
         Action::Open(launch) => launch.check().or_else(refused),
@@ -131,20 +133,29 @@ fn sameness(action: &Action) -> Option<Sameness> {
 
 /// Take a screenshot of the monitor the front window is on.
 pub fn look(guard: &Guard, ticket: Ticket) -> Result<Seen, Trouble> {
+    look_at(guard, ticket, None)
+}
+
+/// Take a screenshot of one monitor, counted from 1. A wrong number is an
+/// error, never some other screen.
+pub fn look_at(guard: &Guard, ticket: Ticket, which: Option<usize>) -> Result<Seen, Trouble> {
     guard.check(ticket)?;
     let system = guard.system();
     let monitors = system.monitors().or_else(refused)?;
     let front = system.front();
-    let monitor = front
-        .as_ref()
-        .and_then(|front| {
-            let (x, y) = front.area.middle();
-            monitors.iter().find(|m| m.area.contains(x, y))
-        })
-        .or_else(|| monitors.iter().find(|m| m.area.contains(0, 0)))
-        .or_else(|| monitors.first())
-        .ok_or_else(|| Trouble::Refused("There is no screen.".into()))?
-        .clone();
+    let monitor = match which {
+        Some(number) => number.checked_sub(1).and_then(|at| monitors.get(at)),
+        None => front
+            .as_ref()
+            .and_then(|front| {
+                let (x, y) = front.area.middle();
+                monitors.iter().find(|m| m.area.contains(x, y))
+            })
+            .or_else(|| monitors.iter().find(|m| m.area.contains(0, 0)))
+            .or_else(|| monitors.first()),
+    }
+    .ok_or_else(|| Trouble::Refused("There is no such monitor.".into()))?
+    .clone();
     let picture = system.capture(&monitor).or_else(refused)?;
     let shot = guard.keep_shot(
         ticket,
@@ -307,7 +318,7 @@ fn needs_confirm(
             let pressed = combination(keys).or_else(refused)?;
             (reason || risk::risky_keys(&pressed, in_chat, reason)).then(|| format!("Press {keys}"))
         }
-        Action::Type(text) => {
+        Action::Type(text) | Action::Paste(text) => {
             // A new line is sent as Enter, which sends the message in chat.
             (reason || risk::risky_text(text) || (in_chat && text.contains('\n')))
                 .then(|| format!("Type \"{}\"", short(text)))
@@ -497,6 +508,13 @@ fn perform(
                 guard.wait(ticket, LETTER_GAP)?;
             }
             Ok(())
+        }
+        Action::Paste(text) => {
+            same_front()?;
+            guard.check(ticket)?;
+            guard.system().copy(text).or_else(refused)?;
+            same_front()?;
+            press(guard, ticket, &[Key::Ctrl, Key::Char('v')])
         }
         Action::Open(launch) => {
             guard.check(ticket)?;

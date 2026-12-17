@@ -7,7 +7,7 @@
 | N1 | Empty project on three systems | program, desktop-windows | 🟦 |
 | N2 | See, control and stop safely (Windows) | **safety**, action-loop, desktop-windows | 🟨 |
 | N3 | Character, bar and cursor | look, character-and-bar, safety | 🟦 |
-| N4 | Brains and tool server | brains, tool-server, action-loop, safety | ⬜ |
+| N4 | Brains and tool server | brains, tool-server, action-loop, safety | 🟦 |
 | N5 | Voice | voice, safety | ⬜ |
 | N6 | Instant commands, actions, timers, app window | instant-and-direct, program, look | ⬜ |
 | N7 | Switch over, final check | all | ⬜ |
@@ -61,8 +61,8 @@
 **Done when:** every state was seen on the real screen, and real Confirm and Stop clicks work.
 
 ### N4: Brains and tool server
-- [ ] The loop, with each action run as it arrives
-- [ ] Local model, Claude API, Claude Code, tool server, task times
+- [ ] The loop, with each action run as it arrives (built, tested only with a pretend brain and desktop)
+- [ ] Local model, Claude API, Claude Code, tool server, task times (built, no real brain was called)
 
 **Done when:** each brain types a line in Notepad.
 
@@ -133,3 +133,7 @@ Rules: only apps on a short trusted list. The user approves and signs in once, a
 | 2026-12-18 | N2 | The user's picture of the GitHub run for `b28ded8`: Windows and Linux green, Mac still waiting for a machine. The user chose to do the live tests later, so N2 is not ticked and Windows `Abilities` still says "no". Two N2 faults found by reading and fixed with tests: the hand's way to Confirm was counted as a takeover right after the click, and a blinking text cursor could cancel a confirmed action (the screen may now take up to 1.2 s to match again, just as closely) |
 | 2026-12-18 | N3 | Built: character, bar, cursor, outline, typing box, real-click buttons, `start`, `demo`, `pictures` and `try ask`. On Windows: format, lint, 59 tests and release build pass; lint also passes for the Linux and Mac targets, checked from Windows. Every state was drawn to a picture and looked at. Program grew from 624 KB to 2.9 MB; libraries: `tiny-skia` (BSD 3, keep its notice), `cosmic-text`, `unicode-segmentation` (MIT or Apache). **Not tested:** anything on the real screen: the windows, every click, dragging, typing, 150% and 200% scaling, two monitors, staying out of screenshots; the GitHub builds of this commit |
 | 2026-12-18 | N3 | **Changed from the descriptions:** the bar starts 106 below the top (not 102) and the character's room is 120 high (not 116), so the cloud does not cover Resume or lose its shadow. The same end of the bar stays put in every state, so Stop never moves; near the left edge the bar grows to the right. Confirm ignores clicks in its first 0.4 s. If Windows cannot keep Mikuda out of screenshots, it does not start (no hide-and-show fallback). **Left for later:** a real blur, the voice swelling (N5), a brain for typed requests (N4). A program typing into the box is accepted as text, but only a real Enter sends. **To check:** one running Mikuda was seen using about 150 MB of memory |
+| 2026-12-18 | N2, N3 | The user chose to do the live tests later, again. Both stay unticked and Windows `Abilities` still says "no". The `mikuda.exe` found running today was started from another folder, not from this project, so the memory use of this Mikuda is still not measured |
+| 2026-12-18 | N4 | Built: the loop, Claude API, local model, Claude Code, tool server (`mikuda mcp`), task times, answers on the bar, drawings, paste, smaller JPEG pictures, stopping after 3 bad requests; commands `brain` and `try brain`. While Mikuda only talks, the user's mouse and keys do not end the work; between actions the mouse may move; during an action everything takes over. On Windows: format, lint, 93 tests and release build pass, lint also passes for the Mac target. The answer and the drawings were drawn to a picture and looked at. Program grew from 2.9 MB to 4.0 MB; libraries: `ureq` with `native-tls`, `serde_json`, `base64`, `getrandom` (MIT or Apache), `jpeg-encoder` (the same, and the IJG license: keep its notice) |
+| 2026-12-18 | N4 | llama.cpp (MIT) from its official GitHub page, build b13368 for NVIDIA cards, is in Mikuda's data folder, 1.4 GB. Its checksum was right and it starts. **Not tested:** any real brain: no model was loaded, Claude's API and Claude Code were not called, so their flags and answers are unproven; Claude Code and Codex with the tool server; anything on the real screen; times, costs and memory; the Linux lint (needs OpenSSL, which this PC does not have for Linux) and the GitHub builds of this commit |
+| 2026-12-18 | N4 | **Decided:** Claude's API uses Sonnet 5.5 with low effort. If it declines a request, Mikuda says so and does not switch to another model in the middle of actions. Another assistant is asked about once on the screen before its first action; the brain the user chose is not. **Left for later:** Claude Code starts again for each message (7); pasting replaces what was on the clipboard; the best picture size is not measured (10); answers are only shown, not spoken (N5); the key is read from `ANTHROPIC_API_KEY` (9) |
