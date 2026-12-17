@@ -23,6 +23,7 @@
 | Mikuda should know what is open without asking a model | 2026-12-17 |
 | The assistant may commit to the new repository, and asks before the first push | 2026-12-17 |
 | The repository is private, and becomes public when Mikuda is done | 2026-12-18 |
+| Live tests come together, after all the N phases are built, not after each one | 2026-12-18 |
 
 ## 3. Chosen while building, not disputed
 
