@@ -50,7 +50,7 @@ struct Reply {
     results: Vec<(String, Answer)>,
 }
 
-fn picture(file: &[u8]) -> Value {
+pub(super) fn picture(file: &[u8]) -> Value {
     json!({
         "type": "image",
         "source": {

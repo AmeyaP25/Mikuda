@@ -36,9 +36,9 @@ Aim: faster than by hand, where that is possible.
 | Instant and direct commands | N6 |
 | Keep Claude Code, Codex and the local model running between messages | 7 |
 | A small local model that can see, for simple steps | 7 |
-| Get a list of buttons from Windows, so the model picks one instead of guessing a place | 10 |
-| The best picture size for each brain | 10 |
-| Saved routines | 10 |
+| Get a list of buttons from Windows, so the model picks one instead of guessing a place | F2, F3, F8 |
+| The best picture size for each brain | 10: `mikuda try sizes` |
+| Saved routines | F8: saved steps |
 
 **Phase F** (roadmap section 6) does the cloud parts of this first: the screen as text, a plan in one answer, short ways, warm brains.
 
@@ -48,6 +48,7 @@ The safety check in N2 already asks Windows for the name of one button. Build it
 
 - Use the [test tasks](test-tasks.md): the user by hand, then Mikuda.
 - Note the time to the first action, the whole time, the number of model replies, and whether it was right. **A fast wrong click does not count.**
+- `task-times.csv` notes these for every request, with the picture size and how long Windows took for the list of things. `mikuda times` makes the table from it and from `hand-times.csv`; `mikuda times --since <day>` says what got faster since that day and what did not. Only finished tries give a time.
 - Published times of other apps often use a pretend model. Do not compare with them.
 
 ## 5. Never give up for speed

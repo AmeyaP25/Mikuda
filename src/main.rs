@@ -19,6 +19,7 @@ mod routines;
 mod screen;
 mod setting_words;
 mod settings;
+mod speed;
 mod system;
 mod trial;
 mod ui;
@@ -34,9 +35,10 @@ use std::process::ExitCode;
 
 const HELP: &str = "Use: mikuda [--help | --version | app [--toggle] | start | do \"...\" | \
                     doctor [--json] | demo | pictures <folder> | watch | windows | \
-                    brain [claude-code | claude | local <folder>] | \
+                    brain [claude-code | codex | claude | gemini-live | local <folder>] | \
                     voice [wake on|off | speak on|off | girl | boy | key <keys>] | \
-                    mcp [--print-config] | try notepad|long|drag|ask|brain|voice|instant|app|screen-text]";
+                    times [--since YYYY-MM-DD] | mcp [--print-config] | \
+                    try notepad|long|drag|ask|brain|voice|instant|app|screen-text|sizes]";
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args_os()
@@ -71,7 +73,11 @@ fn main() -> ExitCode {
                 app::run(app::Mode::Tools, false)
             }
         }),
+        ["times", ref rest @ ..] => {
+            speed::run(system::current(), rest).map(|text| println!("{text}"))
+        }
         ["try", "screen-text"] => trial::screen_text(),
+        ["try", "sizes"] => brain::sizes::run(system::current()),
         ["try", "voice"] => app::run(app::Mode::TryVoice, false),
         ["try", "brain"] => app::run(app::Mode::TryBrain, false),
         ["try", "app"] => app::run(app::Mode::TryApp, false),

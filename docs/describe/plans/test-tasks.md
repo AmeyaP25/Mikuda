@@ -17,9 +17,11 @@
 | 11 | Find 4 YouTube videos about cats and list their titles and links in a new Google Sheet | A sheet with 4 rows, each a real cat video with its link | Browser open, signed in to Google |
 | 12 | In an app the user has never used with Mikuda, a small job the user picks (for example: crop this picture to a square) | The user says it is right | The app open with a file |
 
-**By hand:** start a stopwatch, do it, stop when "Done when" is true.
+**By hand:** start a stopwatch, do it, stop when "Done when" is true. Write the seconds in `hand-times.csv` in Mikuda's folder (`number,seconds`; for task 12 also its exact words: `12,40,crop this picture to a square`).
 
-**With Mikuda:** set up "Before each try", send the task, and leave the mouse and keyboard alone. The time is saved on this PC. Write yes or no for "correct" yourself: Mikuda cannot know.
+**With Mikuda:** set up "Before each try", send the task, and leave the mouse and keyboard alone. The time is saved on this PC in `task-times.csv`. Write yes or no for "correct" there yourself: Mikuda cannot know.
+
+**The table:** `mikuda times` fills the table below from both files; a request counts as a task when its words are the same, without "Hey Mikuda", small letters and punctuation.
 
 | # | By hand (s) | First action (s) | Whole time (s) | Model replies | Correct | Brain |
 |---|---|---|---|---|---|---|

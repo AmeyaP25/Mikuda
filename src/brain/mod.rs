@@ -7,6 +7,7 @@ pub mod live;
 pub mod local_model;
 pub mod messages;
 pub mod quick;
+pub mod sizes;
 pub mod times;
 pub mod work;
 
@@ -179,6 +180,31 @@ impl Choice {
         }
         settings::set(system, &changes)
     }
+}
+
+/// The setting that keeps the measured picture size of a brain, if it has one.
+pub fn picture_setting(choice: &Choice) -> Option<&'static str> {
+    match choice {
+        Choice::Claude => Some("picture_claude"),
+        Choice::Local(_) => Some("picture_local"),
+        _ => None,
+    }
+}
+
+/// The smallest and biggest picture size a setting may ask for.
+pub const PICTURE_SIZES: std::ops::RangeInclusive<u32> = 256..=2576;
+
+/// The longest side of the pictures for this brain: what `mikuda try sizes`
+/// measured and saved, or else the usual size.
+pub fn picture_size(system: &dyn System, choice: &Choice) -> u32 {
+    if *choice == Choice::ClaudeCode {
+        return CLAUDE_CODE_PICTURE;
+    }
+    picture_setting(choice)
+        .and_then(|name| settings::get(system, name))
+        .and_then(|value| value.trim().parse().ok())
+        .filter(|size| PICTURE_SIZES.contains(size))
+        .unwrap_or(PICTURE)
 }
 
 /// The user's Claude key, from the environment or Credential Manager.
@@ -575,7 +601,6 @@ impl Worker {
             }
         };
         let start = self.system.now();
-        let full = choice == Choice::ClaudeCode;
         // A simple request starts on the quick model. Going on with work that
         // was cut off is never simple.
         let quick = matches!(choice, Choice::Claude | Choice::ClaudeCode)
@@ -584,7 +609,7 @@ impl Worker {
         let mut hands = Hands::new(
             self.guard.clone(),
             display.clone(),
-            Some(if full { CLAUDE_CODE_PICTURE } else { PICTURE }),
+            Some(picture_size(&*self.system, &choice)),
         )
         .keeping(kept.notes.clone());
         if quick {
@@ -716,6 +741,8 @@ impl Worker {
                 all: self.system.now().saturating_sub(start),
                 replies: ending.replies,
                 how,
+                picture: acts.then(|| hands.picture_size()),
+                listing: hands.listing(),
             },
             &answer,
             hands.done(),
@@ -750,18 +777,16 @@ impl Worker {
         let took = self.system.now().saturating_sub(start);
         self.story.add(Who::Mikuda, &done.said, Some(took));
         self.record(
-            &times::Task {
-                brain: "settings",
+            &times::Task::plain(
+                "settings",
                 request,
-                first: None,
-                all: took,
-                replies: 0,
-                how: if change.needs_click().is_some() {
+                took,
+                if change.needs_click().is_some() {
                     "needs a click"
                 } else {
                     "finished"
                 },
-            },
+            ),
             &done.said,
             Vec::new(),
         );
@@ -880,6 +905,8 @@ impl Worker {
                 all: self.system.now().saturating_sub(start),
                 replies: 0,
                 how,
+                picture: None,
+                listing: hands.listing(),
             },
             said.unwrap_or("(The saved steps did not finish it.)"),
             hands.done(),
@@ -979,6 +1006,8 @@ impl Worker {
                 all: self.system.now().saturating_sub(start),
                 replies: 0,
                 how,
+                picture: None,
+                listing: hands.listing(),
             },
             &said,
             hands.done(),
@@ -1036,14 +1065,12 @@ impl Worker {
             },
         };
         self.record(
-            &times::Task {
-                brain: "instant",
+            &times::Task::plain(
+                "instant",
                 request,
-                first: None,
-                all: self.system.now().saturating_sub(start),
-                replies: 0,
+                self.system.now().saturating_sub(start),
                 how,
-            },
+            ),
             &said,
             Vec::new(),
         );

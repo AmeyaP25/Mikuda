@@ -2,15 +2,18 @@
 
 use std::{
     fs::{self, OpenOptions},
-    io::Write,
+    io::{BufRead, BufReader, Write},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use crate::system::System;
 
-const FILE: &str = "task-times.csv";
+pub const FILE: &str = "task-times.csv";
 /// "Finished" does not mean correct: the user fills in the last column.
-const HEAD: &str = "time (UTC),brain,request,first action (s),all (s),replies,ended,correct\n";
+/// The picture is the longest side sent; the list is how long Windows took,
+/// on average, to name the things in the front window.
+pub const HEAD: &str = "time (UTC),brain,request,first action (s),all (s),replies,ended,\
+                        picture,list (ms),correct\n";
 
 pub struct Task<'a> {
     pub brain: &'a str,
@@ -20,6 +23,26 @@ pub struct Task<'a> {
     pub all: Duration,
     pub replies: u32,
     pub how: &'a str,
+    /// The longest side of the pictures, if any could be sent.
+    pub picture: Option<u32>,
+    /// How long one list of things took, if there was one.
+    pub listing: Option<Duration>,
+}
+
+impl<'a> Task<'a> {
+    /// A task that needed no picture.
+    pub fn plain(brain: &'a str, request: &'a str, all: Duration, how: &'a str) -> Self {
+        Self {
+            brain,
+            request,
+            first: None,
+            all,
+            replies: 0,
+            how,
+            picture: None,
+            listing: None,
+        }
+    }
 }
 
 fn line(now: Duration, task: &Task) -> String {
@@ -30,13 +53,19 @@ fn line(now: Duration, task: &Task) -> String {
         .replace(['\r', '\n'], " ")
         .replace('"', "\"\"");
     format!(
-        "{},{},\"{request}\",{},{},{},{},\n",
+        "{},{},\"{request}\",{},{},{},{},{},{},\n",
         date(now.as_secs()),
         task.brain,
         task.first.map(seconds).unwrap_or_default(),
         seconds(task.all),
         task.replies,
-        task.how
+        task.how,
+        task.picture
+            .map(|size| size.to_string())
+            .unwrap_or_default(),
+        task.listing
+            .map(|took| took.as_millis().to_string())
+            .unwrap_or_default(),
     )
 }
 
@@ -73,6 +102,19 @@ pub fn add(system: &dyn System, task: &Task) {
     // Not writing a time down is no reason to stop.
     let _ = fs::create_dir_all(&folder);
     let file = folder.join(FILE);
+    // A file from before these columns is kept beside, under its own head,
+    // so no line ends up under the wrong column.
+    let first = fs::File::open(&file).ok().and_then(|opened| {
+        let mut head = String::new();
+        BufReader::new(opened).read_line(&mut head).ok()?;
+        Some(head)
+    });
+    if let Some(head) = &first
+        && head.trim_end() != HEAD.trim_end()
+    {
+        let stamp = date(now.as_secs()).replace([' ', ':'], "-");
+        let _ = fs::rename(&file, folder.join(format!("task-times-before-{stamp}.csv")));
+    }
     let new = !file.exists();
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(file) {
         let head = if new { HEAD } else { "" };
@@ -96,10 +138,54 @@ mod tests {
             all: Duration::from_millis(2340),
             replies: 2,
             how: "finished",
+            picture: Some(1024),
+            listing: Some(Duration::from_millis(183)),
         };
         assert_eq!(
             line(Duration::ZERO, &task),
-            "1970-01-01 00:00:00,claude,\"'=say \"\"hi\"\" now\",,2.3,2,finished,\n"
+            "1970-01-01 00:00:00,claude,\"'=say \"\"hi\"\" now\",,2.3,2,finished,1024,183,\n"
         );
+        let plain = Task::plain(
+            "instant",
+            "scroll down",
+            Duration::from_millis(400),
+            "finished",
+        );
+        assert_eq!(
+            line(Duration::ZERO, &plain),
+            "1970-01-01 00:00:00,instant,\"scroll down\",,0.4,0,finished,,,\n"
+        );
+    }
+
+    #[test]
+    fn an_older_file_is_kept_beside_and_a_new_one_begins() {
+        let dir = tempfile::tempdir().unwrap();
+        let desk = crate::pretend::Pretend::new();
+        desk.world().folder = Some(dir.path().to_owned());
+        let old = "time (UTC),brain,request,first action (s),all (s),replies,ended,correct\n\
+                   2026-12-18 10:00:00,claude-code,\"open youtube.com\",1.0,3.0,1,finished,yes\n";
+        fs::write(dir.path().join(FILE), old).unwrap();
+        add(
+            &desk,
+            &Task::plain("instant", "scroll down", Duration::ZERO, "finished"),
+        );
+        add(
+            &desk,
+            &Task::plain("instant", "scroll up", Duration::ZERO, "finished"),
+        );
+        let text = fs::read_to_string(dir.path().join(FILE)).unwrap();
+        assert!(text.starts_with(HEAD), "{text}");
+        assert_eq!(text.lines().count(), 3, "{text}");
+        let kept: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("task-times-before-")
+            })
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(fs::read_to_string(kept[0].path()).unwrap(), old);
     }
 }

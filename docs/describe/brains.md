@@ -28,12 +28,18 @@ The picker shows Claude Code only if it is installed, then Claude API, then the 
 
 ## 3. Pictures
 
+Longest side, JPEG quality 85. Since phase F2 most clicks are by name from the list of things, so the picture matters less; it still matters for what the list does not name.
+
 | Brain | Size |
 |---|---|
-| Chat models | Longest side 512, JPEG quality 85. Small is fast, but small buttons get missed. Test 1024 in N4 |
-| Local vision models | The same, but llama.cpp must use at least **1024 image tokens**, or clicks land beside the button |
-| Claude Code | Full size through the tool server |
+| Claude API | 1024, or what `mikuda try sizes` measured best (`picture_claude`) |
+| Local vision models | The same (`picture_local`), but llama.cpp must use at least **1024 image tokens**, or clicks land beside the button |
+| Claude Code | 1568, the size Claude uses anyway: more is only slower to send |
+| Codex | 1024. Not measured yet |
 | Gemini Live | 1024, about 1 a second |
+| Any brain, when the job is about how something looks | 1568, when it asks with `look` |
+
+**Measuring (phase 10):** `mikuda try sizes` only looks. Windows names up to 10 buttons in the window in front and knows where they are. The chosen brain gets the picture at 512, 768, 1024 and 1568, without the list, and is asked for each button's middle. The smallest size that finds at least 90% as many as the best is saved. The Claude API is asked with Haiku and Sonnet, both counted. It says first what is sent, and follows private mode.
 
 If a model cannot see pictures, tell the user.
 

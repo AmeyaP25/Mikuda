@@ -790,6 +790,8 @@ pub struct Hands {
     /// app they began in. `None` once one cannot be saved.
     recorded: Mutex<Option<Vec<Value>>>,
     recorded_app: Mutex<Option<String>>,
+    /// How long Windows took for the lists of things, and how many.
+    listing: Mutex<(Duration, u32)>,
 }
 
 impl Hands {
@@ -808,7 +810,30 @@ impl Hands {
             done: Mutex::new(Vec::new()),
             recorded: Mutex::new(Some(Vec::new())),
             recorded_app: Mutex::new(None),
+            listing: Mutex::new((Duration::ZERO, 0)),
         }
+    }
+
+    /// The longest side of the pictures this work sends, as it began.
+    pub fn picture_size(&self) -> u32 {
+        self.size.load(Ordering::Relaxed)
+    }
+
+    /// How long one list of things took, on average, if there was one.
+    pub fn listing(&self) -> Option<Duration> {
+        let (all, count) = *self.listing.lock().unwrap_or_else(|e| e.into_inner());
+        (count > 0).then(|| all / count)
+    }
+
+    /// The things in the front window, timed.
+    fn things(&self, shot: &Shot) -> Listed {
+        let start = self.guard.system().now();
+        let listed = things(&self.guard, shot);
+        let took = self.guard.system().now().saturating_sub(start);
+        let mut listing = self.listing.lock().unwrap_or_else(|e| e.into_inner());
+        listing.0 += took;
+        listing.1 += 1;
+        listed
     }
 
     /// Note what is done here, for later requests.
@@ -1325,7 +1350,7 @@ impl Hands {
 
     /// The list of a picture, kept in the work memory.
     fn list(&self, shot: &Shot) -> Listed {
-        let listed = things(&self.guard, shot);
+        let listed = self.things(shot);
         self.remember(shot, &listed);
         listed
     }
@@ -1372,7 +1397,7 @@ impl Hands {
     pub fn glance(&self, ticket: Ticket) -> Result<Glance, Trouble> {
         act::leave_own(&self.guard, ticket)?;
         let seen = act::look(&self.guard, ticket)?;
-        let listed = things(&self.guard, &seen.shot);
+        let listed = self.things(&seen.shot);
         self.remember(&seen.shot, &listed);
         let id = seen.shot.id;
         let mut text = facts(&self.guard, &seen.shot);
@@ -1407,7 +1432,7 @@ impl Hands {
             answer.text += &facts(&self.guard, &seen.shot);
             // Windows lists the things while the picture is made smaller.
             let (listed, file) = std::thread::scope(|scope| {
-                let listed = scope.spawn(|| things(&self.guard, &seen.shot));
+                let listed = scope.spawn(|| self.things(&seen.shot));
                 let file = jpeg::shrink(&seen.picture, size);
                 (listed.join().unwrap_or_default(), file)
             });

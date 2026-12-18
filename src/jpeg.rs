@@ -7,7 +7,7 @@ use crate::screen::Picture;
 const QUALITY: u8 = 85;
 
 /// The size that fits in `longest` with the same shape. Never bigger.
-fn smaller(width: usize, height: usize, longest: usize) -> (usize, usize) {
+pub fn smaller(width: usize, height: usize, longest: usize) -> (usize, usize) {
     let long = width.max(height).max(1);
     if long <= longest {
         return (width, height);
