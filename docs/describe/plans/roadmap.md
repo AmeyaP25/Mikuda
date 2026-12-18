@@ -17,6 +17,7 @@
 | 9 | First setup and settings | look, program | 🟦 |
 | 10 | Faster, more exact screen control | speed, test-tasks | 🟦 |
 | 11 | More modes and features | features, **safety** | 🟨 |
+| 12 | App skills: Figma, Photoshop, Google Sheets first | features, **safety**, section 3 below | ⬜ |
 | N8 | Mac | mac | ⬜ |
 | N9 | Linux | linux | ⬜ |
 
@@ -129,12 +130,27 @@
 
 **Done when:** the user has tried each one.
 
+### 12: App skills
+Read first: `skills.md`, `safety.md` 12f (proposed; **nothing is built before the user approves it**), section 3 below. Pictures of Settings > Skills come first, as always.
+
+- [ ] **S1. Skill files.** `skills/<app>/` with guide, recipes, taste and direct line; found by the app in front; only the matching part of the guide is sent. The saved steps of F8 become recipes, with blanks filled from the request or the taste
+- [ ] **S2. Settings > Skills.** The list, on or off, read, edit, delete, export and add from a file, how often each recipe worked. Keep after a job that worked
+- [ ] **S3. Ready-made guides** for Figma, Photoshop and Google Sheets, written by us. Shared design taste, set in Settings or by "remember that my brand colour is …"
+- [ ] **S4. Learning.** "Watch me" (shortcuts and names only) and "Learn an app" (reads menus, runs nothing). A replay that fails asks the brain once and fixes the recipe
+- [ ] **S5. Figma direct line.** Mikuda's own Figma plugin through the door, with a fixed list of commands. Works on a copied frame, ends with one look to check
+- [ ] **S6. Photoshop direct line.** Try a plugin and Windows' own way to drive Photoshop; keep the one that is safer and faster. Works on a copy of the file
+- [ ] **S7. Measure.** Test tasks 13 to 15 (design jobs), by hand, without a skill, and with it
+
+Live tests are added to `live-tests.md` as each piece is built. Mac and Linux keep building; the direct lines are Windows only at first, the rest works on all three.
+
+**Done when:** a design job in Figma is correct, and the table shows it faster with the skill than without, and than by hand.
+
 ### N8 and N9: Mac and Linux
 - [ ] Screen, control, safety, character, voice, actions, in that order. An installer for each system, Windows too
 
 **Done when:** someone with that computer has tried it.
 
-## 3. App skills and learning (asked for on 2026-12-17, no phase yet)
+## 3. App skills and learning (asked for on 2026-12-17, phase 12)
 
 - [ ] Connect apps that have their own official connector, **Figma first**. Check sign-in and plan limits before
 - [ ] A skill is a written guide for one app, which the user can read, change and delete. Also the user's own design taste
@@ -269,3 +285,4 @@ Rules: every agent obeys `safety.md` as Mikuda does. Only one may use the mouse 
 | 2026-12-19 | F, N6 | **The user tried it:** live test 100 in part: "open calculator" 0.3 s (10.4 s before), "I told you, open calculator" 0.1 s with it open already. Answers were far too long, and "close it" closed all of Chrome. **Built:** answers are a title of at most 8 words unless an explanation is asked for; "close it" in a browser closes the tab; "open the YouTube tab" goes to the only open tab with that name, else the brain looks. **Approved by the user, not built yet:** `safety.md` 7a, Confirm in a box beside the target, and Tab for sending only; a bar of one row as wide as its text; one-line messages beside Mikuda's cursor. Pictures come first. **Not tested:** live tests 101 to 105 |
 | 2026-12-19 | F, N3 | **Built, as approved by the user with pictures:** the bar is one row, 44 high, only as wide as its words; while the mouse is over it, Stop does not move. The bar shows a title of the work made from the request ("Playing 2048"), and the whole answer stays in the chat. `safety.md` 7a: a question about a place shows in a black box with a ring beside it; a click on the box confirms, and for sending, posting, replying and sharing a real Tab does too, which the app never gets. A question or a problem for the user shows in the same box, without a ring, beside Mikuda's cursor. If a box cannot be shown, all of it is on the bar, and only a click confirms. No new library. **Decided by Claude, for the user to check:** a box with a question goes above the target first; words with money signs or about payments, accounts or keys never get Tab. **Not tested:** live tests 106 to 110, on the real screen; Tab is kept from the app only by the keyboard watcher, tried with unit tests only; Mac and Linux show the question on the bar and never offer Tab; the Linux lint (no OpenSSL here) |
 | 2026-12-19 | F, N3 | **The user tried it:** 19 requests, the first action after 2.7 s on average (quick model 1.3 to 1.6 s), answers short. The box showed beside Gmail's Send, but Tab did not send: the window's title was the subject of the mail open behind the new one ("subscription", "access"), so only a click was offered. **Changed:** the title no longer counts for Tab, only the button's name and the model's name and reason, as `safety.md` 7a says. **Not tested:** Tab on the real screen after this change (live test 108) |
+| 2026-12-19 | 12 | **Decided by the user:** app skills come now, as phase 12, not after phase 7 (what is left of 7 is mostly measuring). Figma, Photoshop and Google Sheets first. **Written, not built:** `skills.md`, the plan above, and `safety.md` 12f with lines in sections 13 and 14, all marked proposed until the user approves them. No code, no new library |

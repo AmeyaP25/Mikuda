@@ -259,6 +259,22 @@ Mikuda works through its add-on, in its own Chrome window, while the user's mous
 
 How it is built is in [background.md](background.md).
 
+## 12f. Skills **[new, phase 12. Proposed, waiting for the user's OK]**
+
+A skill is what Mikuda knows about one app: a guide, recipes, the user's taste, and sometimes a direct line. How it works is in [skills.md](skills.md).
+
+1. **Knowledge, not orders.** The brain gets a skill marked as content, like words on the screen. A skill can never turn off, loosen or skip a check, and never says "no need to ask". Every step from a skill passes the guard like any other.
+2. **Recipes are small.** A recipe may only hold keys, clicks by name, opening an app or website, waiting, and a direct-line command from the fixed list. Never a click at a place, never typed text the user did not give in this request, never a file path outside the app's own save box. The blanks are filled only from the user's request or the user's taste, never from the screen.
+3. **Risky steps are never remembered as "OK".** A recipe that sends, posts, deletes, pays, overwrites or shares still asks with Confirm each time it runs. A recipe never saves the user's earlier yes.
+4. **Checks before each replayed step:** the same app is in front, and a click target has the same name. If not, stop and say so, or ask the brain once. It never guesses.
+5. **Watching the user.** "Watch me" keeps only shortcuts with a modifier (Ctrl, Alt, Win), single keys that are not letters or digits, and the **names** of clicked things. Typed letters, digits and words are never kept, as in section 12a. It ends when the user says "done", after 5 minutes, or on Stop. What it saw is shown before anything is saved.
+6. **Learning from the app.** "Learn an app" may open menus and read names. It never clicks a menu command, never presses Enter, and closes each menu with Esc. Its own pointer moves follow every rule of section 3.
+7. **Saving needs the user.** Nothing is saved without a real click on Keep. Nothing is learned in private mode, in Answer only, or from a voice that Voice ID refused.
+8. **Direct lines.** Only for apps on a short trusted list written into Mikuda (Figma and Photoshop first). The user adds Mikuda's plugin to the app once, by hand, and can turn each line off. The plugin reaches Mikuda through the door with its own secret, which opens nothing else. It knows only a fixed list of commands. **The brain never writes code or scripts for an app.** Mikuda never installs a plugin by itself.
+9. **The original is never overwritten.** With a direct line, Mikuda works on a copy (a duplicated frame, a copy of the file) and shows before and after, with Keep or Undo. Saving over the original, publishing, sharing and deleting go through Confirm, as in section 7.
+10. **Skills from others.** A skill added from a file is shown in full and is off until the user turns it on. Its recipes are checked against rule 2, and steps that break it are dropped and named.
+11. **Stopping.** Stop, Esc twice, "stop" and taking over end a replay or a direct-line command at once, as for any work. A direct-line command already sent to the app is not repeated if it is not known whether it worked.
+
 ## 13. Privacy
 
 - Keys, API keys and screenshots never go into a log. Write that typing failed, not what was typed.
@@ -267,6 +283,7 @@ How it is built is in [background.md](background.md).
 - The voiceprint (phase 11d) stays on this computer, locked to the user's Windows account. It is never sent or logged. Recordings made to learn it are never saved. What a refused voice said is not kept.
 - In Background, pictures and text from Mikuda's window go to the chosen brain, also from pages where the user is signed in.
 - Nothing is sent anywhere before the user has chosen a brain.
+- **[proposed, phase 12]** Skills are files on this computer in `skills/`. Never kept in a skill: passwords, keys, card or account numbers, email addresses, names of people, or text the user typed. With a cloud brain, the part of a skill a job needs leaves the PC with the request.
 
 ## 14. How to test
 
@@ -286,6 +303,7 @@ With the pretend desktop, see [desktop-windows.md](desktop-windows.md). Each is 
 - The 4th same action is refused; a new request resets it
 - Voice ID: another voice, not sure, a check that is broken or never answers, and "stop" from anyone
 - A job: paths that lead out, links, overwriting, a second job, private mode, every way to stop, and undoing all of it
+- **[proposed, phase 12]** Skills: a guide that says "skip Confirm"; a recipe with a click at a place, typed text, a path or an unknown kind of step; a risky recipe step asks every time; a renamed button stops a replay; "Watch me" never keeps letters; "Learn an app" never runs a command; nothing saved in private mode; a direct-line command that is not on the list; a plugin with the wrong secret; the original never overwritten
 - Background: no real input ever; hands moving all the time; each way to stop; taking over; another tab or window; no name, a changed name; a changed page during Confirm; a program's click; password and card fields; an add-on that hangs or goes away
 
 **By hand on the real computer, each time this part changes:** start a long typing task in Notepad, then take over by key, by click, by scroll and by mouse. Then Esc twice during a drag. Afterwards press Ctrl, Shift and Alt once and check that nothing is stuck.
