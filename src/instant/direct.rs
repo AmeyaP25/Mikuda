@@ -68,6 +68,22 @@ pub fn wanted(request: &str) -> Option<Vec<String>> {
     (!words.is_empty() && words.len() <= 12).then_some(words)
 }
 
+/// "Open YouTube tab" means a tab that is open already: the only one whose
+/// name has all the words, however long it is. Browsers add to tab names.
+pub fn pick_tab(query: &[String], things: &[Thing]) -> Option<usize> {
+    let mut found = things.iter().enumerate().filter(|(_, thing)| {
+        let name = plain_words(&thing.name);
+        thing.kind == "tab"
+            && thing.area.width > 0
+            && thing.area.height > 0
+            && query
+                .iter()
+                .all(|word| name.iter().any(|n| same_word(n, word)))
+    });
+    let (only, _) = found.next()?;
+    found.next().is_none().then_some(only)
+}
+
 /// The one thing that is meant, or `None` when it is not clear.
 pub fn pick(query: &[String], things: &[Thing]) -> Option<usize> {
     let has = |name: &[String], word: &String| name.iter().any(|n| same_word(n, word));
@@ -175,6 +191,21 @@ mod tests {
         // "Export" is exactly one of them.
         assert_eq!(pick(&query("click export"), &page), Some(4));
         assert_eq!(pick(&query("click export as pdf"), &page), Some(5));
+    }
+
+    #[test]
+    fn a_named_tab_is_one_that_is_open() {
+        let mut tabs = vec![
+            thing("link", "YouTube", Some("https://youtube.com")),
+            thing("tab", "YouTube - High memory usage - 1.2 GB", None),
+            thing("tab", "Facebook", None),
+        ];
+        assert_eq!(pick_tab(&query("open youtube tab"), &tabs), Some(1));
+        assert_eq!(pick_tab(&query("open new youtube tab"), &tabs), None);
+        // Two of them: the brain looks or asks.
+        tabs.push(thing("tab", "Cats - YouTube", None));
+        assert_eq!(pick_tab(&query("open youtube tab"), &tabs), None);
+        assert_eq!(pick_tab(&query("open cats youtube tab"), &tabs), Some(3));
     }
 
     #[test]

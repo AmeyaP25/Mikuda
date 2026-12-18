@@ -8,7 +8,7 @@ Lines marked **[new]** are better than the old version. They close holes found w
 
 - The user is always in charge. Touching the mouse or keyboard stops Mikuda's hands at once.
 - **Esc twice** stops everything, at any moment.
-- Risky actions wait for a **real click** on Confirm. Nothing else can say yes: no voice, model, tool or app window.
+- Risky actions wait for a **real click** on Confirm. Nothing else can say yes: no voice, model, tool or app window. For some actions a real press of Tab will also do (section 7a, approved, not built yet).
 - Whatever way work ends, no key or mouse button stays held down.
 - If Mikuda cannot watch for the user, it does not act.
 - In Background (12e) the user's hands are free, and using them does not pause it. Stop, Esc twice and a spoken "stop" always end it.
@@ -143,6 +143,27 @@ Never trust only the model's name: a page could trick it into calling "Pay" some
 - When the user says yes, what runs is exactly what was shown.
 - **Only a real hand can press Confirm.** A click made by any program does nothing. So does a tool, a voice, the app window and a model.
 
+## 7a. Confirm beside the target
+
+**Approved by the user on 2026-12-19. Not built yet: until then only a real click on the bar confirms.**
+
+The question shows in a small black box beside what will be clicked, with a ring that runs down with the time. Section 7 stays as it is, with one addition:
+
+| Action | What confirms it |
+|---|---|
+| Others see it: send, publish, submit, post, reply, share | A real click on the box, or a real press of **Tab** |
+| Everything else that asks: deleting, recycling, paying, giving access, risky keys, commands and jobs | Only a real click on the box |
+
+- If a name or reason fits both rows, or it is not clear, only a click counts.
+- Only Tab from the real keyboard counts, alone, with no other key held. Keys made by a program do nothing, as do a voice, a model, a tool and the app window.
+- Tab counts only if it was pressed after the box had been shown for 0.4 s, and no key was held when it came. Holding Tab down is not a press. The app in front never gets that Tab.
+- If the user was typing in the last second, the box waits for a pause before Tab counts.
+- Any other key still cancels and pauses, and one Esc cancels.
+- After yes, the screen is compared as in section 7, point 3.
+- If the box cannot be shown beside the target, or Tab cannot be watched, the question shows on the bar and only a click counts.
+- In Background only a click counts, as the keyboard is the user's own.
+- The box never covers what it asks about, and the text is made by Mikuda from the real name, never by a web page or the model alone.
+
 ## 8. Old information is never used
 
 - Every action says which screenshot it was decided on. If that one is too old, or the monitors changed since, refuse it.
@@ -258,6 +279,7 @@ With the pretend desktop, see [desktop-windows.md](desktop-windows.md). Each is 
 - A late reply, late click or old screenshot does nothing
 - Each row of the table in section 7 asks; "model" and "senders" do not
 - Confirm: wrong number, double click, after time, changed window, changed picture, a program's click, a request taken back
+- Tab (7a): a program's Tab, too early, held down, with Shift or Alt, while typing, after time, on a delete or payment, in Background
 - A click by position on a pretend button named "Send" asks, even if the model calls it "Next"
 - Stop works while the window is stuck, while capturing, and while the voice is talking
 - A failed capture still brings Mikuda's windows back

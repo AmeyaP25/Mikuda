@@ -201,3 +201,6 @@ Use `target\release\mikuda.exe app` with Claude Code chosen. Chrome must be inst
 | 100 | With `app`, Calculator closed each time: "open calculator", "I told you, open calculator", "I need calculator" | Each opens it with no brain (`instant` in `task-times.csv`). Note the times | ⬜ |
 | 101 | With Claude Code, Calculator closed: "open calculator and type 2 plus 3" | Calculator opens at once, then the numbers go into it. No Run box | ⬜ |
 | 102 | "open YouTube" | Faster than the 3.4 s of 2026-12-18. The first action in `task-times.csv` says how long it waited for hands off | ⬜ |
+| 103 | Chrome in front with several tabs: "close it". Then "close this window" in a window you can lose | Only the tab closes; then the whole window | ⬜ |
+| 104 | Chrome in front, one YouTube tab open behind another tab: "open YouTube tab" | It goes to that tab with no brain, and opens no new one | ⬜ |
+| 105 | With Claude Code: "play 2048", "what can you see?", "explain what a layer mask is" | The first two answers are at most about 8 words; the last is one or two short sentences | ⬜ |

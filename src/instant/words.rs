@@ -468,8 +468,13 @@ fn search(words: &str, apps: &[(String, Launch)], windows: &[OpenWindow]) -> Opt
     (!query.is_empty() && !here && !inside).then(|| search_url(site, query))?
 }
 
+/// Programs whose windows hold many pages.
+const BROWSERS: [&str; 7] = [
+    "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc",
+];
+
 /// "minimize it", "close Figma".
-fn arrange(words: &str, windows: &[OpenWindow]) -> Option<Command> {
+fn arrange(words: &str, windows: &[OpenWindow], main: &str) -> Option<Command> {
     let (verb, name) = words.split_once(' ')?;
     let action = match verb {
         "minimize" | "minimise" => WindowAction::Minimize,
@@ -481,6 +486,16 @@ fn arrange(words: &str, windows: &[OpenWindow]) -> Option<Command> {
         return Some(Command::Keys("win+d".into()));
     }
     let front = ["it", "this", "that", "this window", "the window", "window"];
+    // In a browser "it" is the page, never all the other tabs with it.
+    if action == WindowAction::Close
+        && ["it", "this", "that"].contains(&name)
+        && windows
+            .iter()
+            .find(|w| w.front)
+            .is_some_and(|w| BROWSERS.contains(&w.app.to_lowercase().as_str()))
+    {
+        return Some(Command::Keys(keys("mod+w", main)));
+    }
     // Only an exact name, so a misheard one cannot close the wrong thing.
     let found = if front.contains(&name) {
         windows.iter().find(|w| w.front)?
@@ -606,7 +621,9 @@ pub fn parse(text: &str, around: &Around) -> Option<Command> {
     {
         return Some(listing(windows));
     }
-    if let Some(command) = search(words, apps, windows).or_else(|| arrange(words, windows)) {
+    if let Some(command) =
+        search(words, apps, windows).or_else(|| arrange(words, windows, around.main_key))
+    {
         return Some(command);
     }
     // "I need calculator". Only an exact name: much else can be needed.
@@ -856,6 +873,21 @@ mod tests {
         assert_eq!(
             parse("minimize it"),
             act(WindowAction::Minimize, "1", "the window")
+        );
+        // Chrome is in front: only its tab closes, unless the window is meant.
+        for text in ["Okay, close it", "close this", "close that"] {
+            assert_eq!(parse(text), Some(Command::Keys("ctrl+w".into())), "{text}");
+        }
+        assert_eq!(
+            parse("close this window"),
+            act(WindowAction::Close, "1", "the window")
+        );
+        let mut notes = taskbar();
+        notes[0].front = false;
+        notes[2].front = true;
+        assert_eq!(
+            read("close it", &notes),
+            act(WindowAction::Close, "3", "the window")
         );
         assert_eq!(
             parse("close notepad"),
