@@ -34,6 +34,8 @@ const BIG: u64 = 150_000;
 const AWAY: Duration = Duration::from_secs(30 * 60);
 /// How many of the last requests a fresh session is told about.
 const CARRY: usize = 3;
+/// After this many failed tries, stop and say why instead of waiting.
+const TRIES: u32 = 3;
 /// What it may use. Not `stop`, and nothing can resume.
 pub const TOOLS: [&str; 4] = ["look", "act", "draw", "status"];
 
@@ -54,6 +56,8 @@ enum Line {
     /// Gives how many tokens the session carries now.
     NewMessage(u64),
     Words(String),
+    /// It could not reach Claude and tries again. Says why, in our words.
+    Retry(String),
     End(Result<String, String>),
     Other,
 }
@@ -65,6 +69,29 @@ fn read(line: &str) -> Line {
     let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
     match line["type"].as_str().unwrap_or_default() {
         "system" if line["subtype"] == "init" => Line::Session(text(&line["session_id"])),
+        "system"
+            if line["subtype"]
+                .as_str()
+                .is_some_and(|kind| kind.contains("retry") || kind.contains("error")) =>
+        {
+            let error = &line["error"];
+            let said = [
+                &error["formatted"],
+                &error["message"],
+                error,
+                &line["message"],
+            ]
+            .iter()
+            .find_map(|value| value.as_str())
+            .unwrap_or_default()
+            .to_string();
+            let network = error["isNetworkDown"] == true || !error["connection"].is_null();
+            Line::Retry(if network {
+                "I cannot reach Claude. Check the internet connection.".into()
+            } else {
+                in_words(&said)
+            })
+        }
         "stream_event" => match line["event"]["type"].as_str().unwrap_or_default() {
             "message_start" => {
                 let usage = &line["event"]["message"]["usage"];
@@ -355,6 +382,7 @@ fn listen(
 ) -> Result<(), String> {
     let mut said = String::new();
     let mut silent = Duration::ZERO;
+    let mut tries = 0;
     loop {
         // Stopped or taken over: leaving here ends the program.
         if guard.is_over(ticket) {
@@ -370,9 +398,21 @@ fn listen(
         match line {
             Ok(Line::Session(id)) if !id.is_empty() => *session = Some(id),
             Ok(Line::NewMessage(tokens)) => {
+                if tries > 0 {
+                    // It got through after all.
+                    tries = 0;
+                    service.display().note("");
+                }
                 *size = tokens;
                 ending.replies += 1;
                 said.clear();
+            }
+            Ok(Line::Retry(why)) => {
+                tries += 1;
+                if tries >= TRIES {
+                    return Err(why);
+                }
+                service.display().note(&format!("{why} Trying again."));
             }
             Ok(Line::Words(words)) => {
                 said += &words;
@@ -484,6 +524,16 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert_eq!(read("not json"), Line::Other);
+        let down = r#"{"type":"system","subtype":"api_error","error":{"message":"Connection error.","connection":{"code":"ENOTFOUND"},"isNetworkDown":true},"retryAttempt":3}"#;
+        assert_eq!(
+            read(down),
+            Line::Retry("I cannot reach Claude. Check the internet connection.".into())
+        );
+        let busy = r#"{"type":"system","subtype":"api_retry","error":"rate limit reached"}"#;
+        assert_eq!(
+            read(busy),
+            Line::Retry("The limit of your Claude plan is reached. Try again later.".into())
+        );
         let start = r#"{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":40000,"cache_creation_input_tokens":2000}}}}"#;
         assert_eq!(read(start), Line::NewMessage(42_005));
     }
