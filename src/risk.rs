@@ -190,8 +190,8 @@ pub fn risky_name(name: &str) -> bool {
 }
 
 /// Whether pressing `name` only lets others see something, so that Tab will
-/// do. `about` is everything else said about it: the model's name and reason,
-/// and the window's title. Anything unclear is a no.
+/// do. `about` is everything else said about it: the model's name and reason.
+/// Anything unclear is a no.
 pub fn only_seen(name: &str, about: &[&str]) -> bool {
     const LONGEST: usize = 40;
     if !has(name, SEEN) || name.chars().count() > LONGEST {

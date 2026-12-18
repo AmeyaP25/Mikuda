@@ -331,8 +331,10 @@ fn needs_confirm(
                 .collect();
             let risky = real.iter().find(|name| risk::risky_name(name));
             if let Some(real) = risky {
-                // Only a plain click on one thing, by the name Windows gives.
-                let title = shot.front.as_ref().map_or("", |f| f.title.as_str());
+                // Only a plain click on one thing, by the name Windows gives,
+                // and the model's name and reason for it. The window's title
+                // is not about the button: Gmail keeps the open mail's
+                // subject there while a new mail is written.
                 tab = matches!(
                     request.action,
                     Action::Click {
@@ -341,7 +343,7 @@ fn needs_confirm(
                         ..
                     }
                 ) && shot.front.is_some()
-                    && risk::only_seen(real, &[name, &request.reason, title]);
+                    && risk::only_seen(real, &[name, &request.reason]);
                 Some(format!("Click \"{}\"", short(real)))
             } else if reason || risk::risky_name(name) {
                 Some(format!("Click \"{}\"", short(name)))

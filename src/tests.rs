@@ -845,6 +845,19 @@ fn a_real_tab_sends() {
 type Case = (&'static str, fn(&Pretend));
 
 #[test]
+fn the_mail_open_behind_a_new_one_does_not_matter() {
+    let (done, _, offered) = sending("Send", |desk| {
+        let mut world = desk.world();
+        if let Some(front) = &mut world.front {
+            front.title = "Your subscription access has been paused - Gmail".into();
+        }
+        drop(world);
+        desk.later(ms(1000), user(Hand::Tab));
+    });
+    assert_eq!((done, offered), (Ok(()), true));
+}
+
+#[test]
 fn no_other_tab_says_yes() {
     let cases: [Case; 8] = [
         ("a program's", |desk| {

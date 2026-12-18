@@ -154,7 +154,7 @@ The question shows in a small black box beside what will be clicked, with a ring
 | Others see it: send, publish, submit, post, reply, share | A real click on the box, or a real press of **Tab** |
 | Everything else that asks: deleting, recycling, paying, giving access, risky keys, commands and jobs | Only a real click on the box |
 
-- If a name or reason fits both rows, or it is not clear, only a click counts.
+- If a name or reason fits both rows, or it is not clear, only a click counts. The window's title is not part of it: it is often about something else, such as the mail open behind a new one.
 - Only Tab from the real keyboard counts, alone, with no other key held. Keys made by a program do nothing, as do a voice, a model, a tool and the app window.
 - Tab counts only if it was pressed after the box had been shown for 0.4 s, and no key was held when it came. Holding Tab down is not a press. The app in front never gets that Tab.
 - If the user was typing in the last second, the box waits for a pause before Tab counts.
