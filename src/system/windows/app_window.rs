@@ -5,12 +5,13 @@ use std::{
     env,
     path::PathBuf,
     process::{Command, Stdio},
+    sync::mpsc::Sender,
 };
 
-use super::{Windows, job, screen};
-use crate::system::System;
+use super::{Windows, job, native_window, screen};
+use crate::system::{Shell, System};
 
-fn edge() -> Option<PathBuf> {
+fn edge_file() -> Option<PathBuf> {
     ["ProgramFiles(x86)", "ProgramFiles"]
         .into_iter()
         .filter_map(env::var_os)
@@ -18,8 +19,19 @@ fn edge() -> Option<PathBuf> {
         .find(|file| file.is_file())
 }
 
-pub fn open(address: &str) -> Result<(), String> {
-    let edge = edge().ok_or("My window needs Microsoft Edge, which I did not find.")?;
+/// Our own window if WebView2 is there: true. Otherwise Edge: false.
+pub fn open(first: &str, quick: &str, shell: Sender<Shell>) -> Result<bool, String> {
+    if let Some(folder) = Windows.big_folder() {
+        match native_window::start(first, quick, shell, folder.join("webview")) {
+            Ok(()) => return Ok(true),
+            Err(why) => eprintln!("{why} My window opens in Edge instead."),
+        }
+    }
+    edge(first).map(|()| false)
+}
+
+fn edge(address: &str) -> Result<(), String> {
+    let edge = edge_file().ok_or("My window needs Microsoft Edge, which I did not find.")?;
     let profile = Windows
         .big_folder()
         .ok_or("I have no place for my window's files.")?

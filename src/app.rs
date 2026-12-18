@@ -15,9 +15,12 @@ use crate::{
     brain::Worker,
     door::{self, Service},
     guard::{Guard, State},
+    history::History,
     instant::{Instant, timers::Timers},
-    mcp, settings,
-    system::{self, System},
+    mcp,
+    routines::Routines,
+    settings,
+    system::{self, Shell, Shown, System},
     trial,
     ui::{Panel, Ui, demo, draw::Writer, wording},
     window::{
@@ -180,6 +183,9 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     }
     let service = Service::new(guard.clone(), Arc::new(panel.clone()));
     let story: Arc<Story> = panel.story().clone();
+    let history = Arc::new(History::new(&*system));
+    let answer_only = Arc::new(AtomicBool::new(false));
+    let routines = Arc::new(Routines::new(&*system));
     let mut brain = None;
     let mut _door = None;
     let mut ringer = None;
@@ -202,6 +208,9 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             instant: Some(instant),
             brains: mode != Mode::TryInstant,
             story: story.clone(),
+            history: history.clone(),
+            answer_only: answer_only.clone(),
+            routines: routines.clone(),
         };
         let requests = requests.take();
         brain = Some(thread::spawn(move || {
@@ -237,6 +246,9 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
         });
     }
     let mut window = None;
+    // Mikuda's own window, with the tray icon, stays until Mikuda closes.
+    let mut native = false;
+    let (shell_tx, shell) = channel();
     if mode.window()
         && let Some(sender) = &ask
     {
@@ -247,11 +259,16 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             ask: Mutex::new(Some(sender.clone())),
             controls: voice.as_ref().map(|voice| voice.controls().clone()),
             brains: true,
+            history: history.clone(),
+            routines: routines.clone(),
+            answer_only: answer_only.clone(),
+            quit: gone.clone(),
         };
         match window::Window::open(parts) {
             Ok((ours, first)) => {
-                if let Err(why) = system.app_window(&first) {
-                    eprintln!("{why} Mikuda runs without its window.");
+                match system.app_window(&first, &ours.quick_address(), shell_tx.clone()) {
+                    Ok(own) => native = own,
+                    Err(why) => eprintln!("{why} Mikuda runs without its window."),
                 }
                 window = Some(ours);
             }
@@ -269,7 +286,16 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
         if !open || gone.load(Ordering::Relaxed) || close_asked() {
             break;
         }
-        if window.as_ref().is_some_and(|window| window.gone()) {
+        if let Ok(asked) = shell.try_recv() {
+            match asked {
+                Shell::Stop => guard.stop(),
+                Shell::Quit => break,
+            }
+        }
+        if native && ui.take_quick() {
+            system.show_window(Shown::Quick);
+        }
+        if !native && window.as_ref().is_some_and(|window| window.gone()) {
             println!("The app window was closed, so Mikuda closes too.");
             break;
         }
@@ -307,6 +333,9 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     }
     if let Some(window) = &window {
         window.close();
+    }
+    if native {
+        system.show_window(Shown::Gone);
     }
     // Nothing may go on without the window.
     guard.stop();

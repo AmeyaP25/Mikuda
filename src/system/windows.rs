@@ -6,6 +6,7 @@ mod files;
 mod input;
 mod job;
 mod names;
+mod native_window;
 mod open;
 mod open_windows;
 mod screen;
@@ -34,8 +35,8 @@ use windows_sys::Win32::UI::{
 };
 
 use super::{
-    Abilities, Caught, CloseAsked, Files, Front, Launch, OpenWindow, Speaker, Stage, System, Thing,
-    Touch, WindowAction,
+    Abilities, Caught, CloseAsked, Files, Front, Launch, OpenWindow, Shell, Shown, Speaker, Stage,
+    System, Thing, Touch, WindowAction,
 };
 use crate::{
     guard::Inbox,
@@ -228,8 +229,12 @@ impl System for Windows {
         single::claim(close)
     }
 
-    fn app_window(&self, address: &str) -> Result<(), String> {
-        app_window::open(address)
+    fn app_window(&self, first: &str, quick: &str, shell: Sender<Shell>) -> Result<bool, String> {
+        app_window::open(first, quick, shell)
+    }
+
+    fn show_window(&self, which: Shown) {
+        native_window::show(which);
     }
 
     fn sound_devices(&self) -> (bool, bool) {

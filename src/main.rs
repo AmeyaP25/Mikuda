@@ -6,6 +6,7 @@ mod doctor;
 mod door;
 mod guard;
 mod hands;
+mod history;
 mod input;
 mod instant;
 mod jpeg;

@@ -4,7 +4,7 @@
 use std::{
     fs,
     path::PathBuf,
-    sync::{Arc, mpsc::channel},
+    sync::{Arc, atomic::AtomicBool, mpsc::channel},
 };
 
 use super::*;
@@ -12,6 +12,7 @@ use crate::{
     brain::Worker,
     door::Service,
     guard::{Hand, Press, Source, State, Whose},
+    history::History,
     input::{Input, Key},
     pretend::{Drawer, Happens, Pretend, Screen, change, ms, rig, user},
     system::{Abilities, OpenWindow},
@@ -216,7 +217,18 @@ fn a_timer_is_set_without_touching_anything() {
 
 /// The whole way, as a typed request goes.
 fn worker(rig: &Rig, instant: Instant, request: &str) -> Arc<Story> {
+    worker_with(rig, instant, &[request], false).0
+}
+
+/// The same for several requests, with the history kept in the rig's folder.
+fn worker_with(
+    rig: &Rig,
+    instant: Instant,
+    requests: &[&str],
+    answer_only: bool,
+) -> (Arc<Story>, Arc<History>) {
     let story = Arc::new(Story::default());
+    let history = Arc::new(History::new(&*rig.desk));
     let worker = Worker {
         guard: rig.guard.clone(),
         service: Service::new(rig.guard.clone(), rig.screen.clone()),
@@ -224,12 +236,18 @@ fn worker(rig: &Rig, instant: Instant, request: &str) -> Arc<Story> {
         instant: Some(Arc::new(instant)),
         brains: false,
         story: story.clone(),
+        history: history.clone(),
+        answer_only: Arc::new(AtomicBool::new(answer_only)),
+        routines: Arc::new(crate::routines::Routines::new(&*rig.desk)),
     };
-    let (ask, requests) = channel();
-    ask.send(request.to_owned()).unwrap();
-    drop(ask);
-    worker.run(&requests);
-    story
+    // One at a time, as the user would: queued ones count only the newest.
+    for request in requests {
+        let (ask, asked) = channel();
+        ask.send((*request).to_owned()).unwrap();
+        drop(ask);
+        worker.run(&asked);
+    }
+    (story, history)
 }
 
 #[test]
@@ -463,4 +481,45 @@ fn rig_instant(rig: &Rig) -> Instant {
         system.clone(),
         Arc::new(Timers::new(system)),
     )
+}
+
+#[test]
+fn answer_only_never_acts_and_every_task_goes_in_the_history() {
+    let rig = setup();
+    let (_, history) = worker_with(&rig, plain_instant(&rig), &["press enter"], true);
+    assert!(rig.inputs().is_empty(), "answer only never acts");
+    assert_eq!(
+        rig.screen.said.lock().unwrap().as_slice(),
+        [crate::brain::ANSWER_ONLY]
+    );
+    let (_, history_again) = worker_with(
+        &rig,
+        plain_instant(&rig),
+        &["press enter", "set a timer for 2 minutes"],
+        false,
+    );
+    assert!(!rig.inputs().is_empty(), "without it, it acts");
+    // Kept in the folder, so all three are there.
+    let all = history_again.all();
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[2].request, "press enter");
+    assert_eq!(all[2].answer, crate::brain::ANSWER_ONLY);
+    assert_eq!(all[0].brain, "instant");
+    assert_eq!(all[0].how, "finished");
+    drop(history);
+}
+
+#[test]
+fn forget_everything_deletes_the_history_and_forget_that_does_not() {
+    let rig = setup();
+    let (_, history) = worker_with(
+        &rig,
+        plain_instant(&rig),
+        &["set a timer for 2 minutes", "forget that"],
+        false,
+    );
+    assert_eq!(history.count(), 1);
+    let (_, history) = worker_with(&rig, plain_instant(&rig), &["forget everything"], false);
+    assert_eq!(history.count(), 0);
+    assert_eq!(History::new(&*rig.desk).count(), 0);
 }

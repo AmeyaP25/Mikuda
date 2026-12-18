@@ -17,7 +17,7 @@ use crate::system::System;
 const FILE: &str = "settings.toml";
 const BROKEN: &str = "settings.broken.toml";
 /// The names there may be, in the order they are written.
-pub const NAMES: [&str; 7] = [
+pub const NAMES: [&str; 8] = [
     "brain",
     "models_folder",
     "wake_word",
@@ -25,6 +25,7 @@ pub const NAMES: [&str; 7] = [
     "voice",
     "talk_key",
     "place",
+    "theme",
 ];
 const HEAD: &str = "# Mikuda's settings. Change them with Mikuda, or here while it is closed.\n";
 

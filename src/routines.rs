@@ -157,6 +157,24 @@ impl Routines {
         self.save(&list);
     }
 
+    /// None kept, for a test.
+    #[cfg(test)]
+    pub fn none() -> Self {
+        Self {
+            file: None,
+            list: Mutex::default(),
+        }
+    }
+
+    /// All of them, oldest first.
+    pub fn all(&self) -> Vec<Routine> {
+        self.lock().clone()
+    }
+
+    pub fn count(&self) -> usize {
+        self.lock().len()
+    }
+
     /// Forget them all. Gives how many there were.
     pub fn clear(&self) -> usize {
         let mut list = self.lock();

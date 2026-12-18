@@ -22,6 +22,10 @@ fn window() -> (Arc<Pretend>, Arc<Guard>, Window, Receiver<String>) {
         ask: Mutex::new(Some(ask)),
         controls: None,
         brains: false,
+        history: Arc::new(History::none()),
+        routines: Arc::new(Routines::none()),
+        answer_only: Arc::default(),
+        quit: Arc::default(),
     };
     (desk, guard, Window::new(parts, PORT), asked)
 }
@@ -231,6 +235,10 @@ fn a_real_server_answers_only_on_this_pc() {
         ask: Mutex::new(Some(ask)),
         controls: None,
         brains: false,
+        history: Arc::new(History::none()),
+        routines: Arc::new(Routines::none()),
+        answer_only: Arc::default(),
+        quit: Arc::default(),
     };
     let (window, first) = Window::open(parts).unwrap();
     assert!(first.starts_with("http://127.0.0.1:"));
@@ -288,35 +296,111 @@ fn pictures_of_the_page() {
             ask: Mutex::new(Some(ask)),
             controls: None,
             brains: true,
+            history: Arc::new(History::none()),
+            routines: Arc::new(Routines::none()),
+            answer_only: Arc::default(),
+            quit: Arc::default(),
         };
-        let (_window, first) = Window::open(parts).unwrap();
-        let profile = tempfile::tempdir().unwrap();
-        let name = if dark {
-            "window-dark.png"
-        } else {
-            "window-light.png"
-        };
-        let picture = std::path::Path::new(&folder).join(name);
-        let mut command = std::process::Command::new(&edge);
-        command.args([
-            "--headless",
-            "--disable-gpu",
-            "--no-first-run",
-            "--disable-extensions",
-            "--hide-scrollbars",
-            "--window-size=1080,760",
-            "--virtual-time-budget=3000",
-        ]);
-        command.arg(format!("--user-data-dir={}", profile.path().display()));
-        command.arg(format!("--screenshot={}", picture.display()));
-        // 0 is dark and 1 is light, whatever Windows is set to.
-        command.arg(format!(
-            "--blink-settings=preferredColorScheme={}",
-            if dark { 0 } else { 1 }
-        ));
-        command.arg(&first);
-        let done = command.status().unwrap();
-        assert!(done.success());
-        assert!(picture.exists());
+        let (window, first) = Window::open(parts).unwrap();
+        let quick = window.quick_address();
+        let look = if dark { "dark" } else { "light" };
+        // A browser with no window is never narrower than about 500.
+        for (name, address, size) in [("window", &first, "1080,760"), ("quick", &quick, "520,580")]
+        {
+            let profile = tempfile::tempdir().unwrap();
+            let picture = std::path::Path::new(&folder).join(format!("{name}-{look}.png"));
+            let mut command = std::process::Command::new(&edge);
+            command.args([
+                "--headless",
+                "--disable-gpu",
+                "--no-first-run",
+                "--disable-extensions",
+                "--hide-scrollbars",
+                "--virtual-time-budget=3000",
+            ]);
+            command.arg(format!("--window-size={size}"));
+            command.arg(format!("--user-data-dir={}", profile.path().display()));
+            command.arg(format!("--screenshot={}", picture.display()));
+            // 0 is dark and 1 is light, whatever Windows is set to.
+            command.arg(format!(
+                "--blink-settings=preferredColorScheme={}",
+                if dark { 0 } else { 1 }
+            ));
+            command.arg(address);
+            let done = command.status().unwrap();
+            assert!(done.success());
+            assert!(picture.exists());
+        }
     }
+}
+
+#[test]
+fn history_saved_steps_and_switches_need_a_real_press() {
+    let (desk, guard, window, _) = window();
+    let at = |what: &str| format!("/{}/{what}", window.secret);
+    window.parts.history.add(crate::history::Entry::new(
+        "open notepad",
+        "Opened.",
+        "instant",
+        "finished",
+        300,
+    ));
+    let tasks = window.answer(&get(&at("history")));
+    let tasks: Value = serde_json::from_slice(&tasks.body).unwrap();
+    assert_eq!(tasks["tasks"][0]["request"], "open notepad");
+    let saved: Value = serde_json::from_slice(&window.answer(&get(&at("routines"))).body).unwrap();
+    assert_eq!(saved["routines"].as_array().unwrap().len(), 0);
+    for (what, body) in [
+        ("history-clear", ""),
+        ("routine-forget", "{}"),
+        ("quit", ""),
+        ("answer-only", "on"),
+        ("theme", "dark"),
+    ] {
+        assert_eq!(window.answer(&post(&at(what), body)).status, 403, "{what}");
+    }
+    assert_eq!(window.parts.history.count(), 1);
+    assert!(!window.parts.quit.load(Ordering::Relaxed));
+
+    desk.now_happens(user(Hand::Key));
+    assert_eq!(window.answer(&post(&at("answer-only"), "on")).status, 200);
+    assert!(window.parts.answer_only.load(Ordering::Relaxed));
+    let state: Value = serde_json::from_slice(&window.answer(&get(&at("state"))).body).unwrap();
+    assert_eq!(state["answerOnly"], true);
+    assert_eq!(state["history"], 1);
+    assert_eq!(
+        window.answer(&post(&at("answer-only"), "maybe")).status,
+        404
+    );
+    assert_eq!(window.answer(&post(&at("theme"), "pink")).status, 404);
+    assert_eq!(window.answer(&post(&at("history-clear"), "")).status, 200);
+    assert_eq!(window.parts.history.count(), 0);
+    assert_eq!(
+        window
+            .answer(&post(&at("routine-forget"), "nonsense"))
+            .status,
+        400
+    );
+    let ticket = guard.begin(crate::guard::Source::User).unwrap();
+    assert_eq!(window.answer(&post(&at("quit"), "")).status, 200);
+    assert!(window.parts.quit.load(Ordering::Relaxed));
+    assert!(guard.is_over(ticket), "quitting stops the work");
+}
+
+#[test]
+fn the_quick_panel_is_the_same_page_made_small() {
+    let (_, _, window, _) = window();
+    let quick = window.answer(&get(&format!("/{}/quick", window.secret)));
+    assert_eq!(quick.status, 200);
+    let text = String::from_utf8(quick.body).unwrap();
+    assert!(text.contains("<body class=\"quick\">"));
+    assert!(text.contains("data-theme=\"system\""));
+    assert!(!text.contains("{{"));
+    assert!(
+        window
+            .quick_address()
+            .ends_with(&format!("{}/quick", window.secret))
+    );
+    // No inline styles: the page's rules allow only its own.
+    assert!(!PAGE.contains(" style=\""));
 }

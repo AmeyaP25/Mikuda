@@ -30,6 +30,10 @@ windows = { version = "0.101", features = [
     "Win32_System_Variant",
     "Win32_UI_Accessibility",
 ] }
+# Our own window (phase 8): WebView2 through webview2-com, MIT. It brings an
+# older `windows`, named here for its types.
+webview2-com = "0.39.1"
+windows62 = { package = "windows", version = "0.62", features = ["Win32_Foundation", "Win32_System_Com"] }
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
@@ -41,6 +45,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_System_JobObjects",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
+    "Win32_System_Registry",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_UI_HiDpi",

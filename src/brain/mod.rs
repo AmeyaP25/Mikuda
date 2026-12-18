@@ -15,7 +15,11 @@ mod tests;
 
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, mpsc::Receiver},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::Receiver,
+    },
     time::Duration,
 };
 
@@ -24,6 +28,7 @@ use crate::{
     door::Service,
     guard::{Guard, Ticket, Trouble},
     hands::{self, Call, Hands},
+    history::{self, Entry, History},
     input::Button,
     instant::{self, Instant, Order, direct},
     notes::Notes,
@@ -55,6 +60,9 @@ const UNFINISHED_FOR: Duration = Duration::from_secs(10 * 60);
 /// Work of at least this many steps is saved when it ends well.
 const SAVED_FROM: usize = 2;
 pub const NO_BRAIN: &str = "Choose a brain first: mikuda brain";
+/// Said when a request would act while the window asks for answers only.
+pub const ANSWER_ONLY: &str =
+    "Answer only is on, so I did not do that. Choose \"Do it\" to let me.";
 
 /// What a program's file is called on this system.
 pub fn program(name: &str) -> String {
@@ -325,6 +333,12 @@ pub struct Worker {
     /// False in a test that may ask no brain.
     pub brains: bool,
     pub story: Arc<Story>,
+    /// The last tasks, for the window.
+    pub history: Arc<History>,
+    /// Set in the window: answer in words, never act.
+    pub answer_only: Arc<AtomicBool>,
+    /// Steps that worked before, for the same request in the same app.
+    pub routines: Arc<Routines>,
 }
 
 /// What is kept between requests.
@@ -338,8 +352,6 @@ struct Kept {
     notes: Arc<Notes>,
     /// The last request, if it was cut off before it was finished.
     unfinished: Option<Unfinished>,
-    /// Steps that worked before, for the same request in the same app.
-    routines: Routines,
 }
 
 /// A request that was cut off before it was finished, and what it did.
@@ -382,6 +394,20 @@ fn quoted(text: &str) -> String {
 }
 
 impl Worker {
+    /// Whether this request may use the screen: the user is watching, and
+    /// did not ask for answers only.
+    fn may_act(&self) -> bool {
+        self.guard.may_act() && !self.answer_only.load(Ordering::Relaxed)
+    }
+
+    /// Note a task in the task times and in the history.
+    fn record(&self, task: &times::Task, answer: &str, steps: Vec<String>) {
+        times::add(&*self.system, task);
+        let took = u64::try_from(task.all.as_millis()).unwrap_or(u64::MAX);
+        self.history
+            .add(Entry::new(task.request, answer, task.brain, task.how, took).with_steps(steps));
+    }
+
     /// Ends when the window is gone. A local model ends with it.
     pub fn run(&self, requests: &Receiver<String>) {
         let mut kept = Kept {
@@ -392,12 +418,11 @@ impl Worker {
             llama: None,
             notes: Arc::default(),
             unfinished: None,
-            routines: Routines::new(&*self.system),
         };
         // Open Claude Code or Codex now, so the first message need not wait.
         let saved = Choice::saved(&*self.system);
         if self.brains && matches!(saved, Some(Choice::ClaudeCode | Choice::Codex)) {
-            let acts = self.guard.may_act();
+            let acts = self.may_act();
             if saved == Some(Choice::Codex) {
                 let _ = kept.codex.warm_up(&about(acts), acts);
             } else {
@@ -424,11 +449,11 @@ impl Worker {
             .take()
             .filter(|cut| now.saturating_sub(cut.at) < UNFINISHED_FOR);
         if forget(request) {
-            self.forget(kept);
+            self.forget(kept, history::forget_everything(request));
             return;
         }
         if routines::forget_all(request) {
-            self.forget_routines(kept);
+            self.forget_routines();
             return;
         }
         if let Some(instant) = &self.instant
@@ -437,7 +462,7 @@ impl Worker {
             self.instantly(instant, order, request);
             return;
         }
-        if self.guard.may_act()
+        if self.may_act()
             && let Some(query) = direct::wanted(&instant::words::words(request))
             && self.directly(kept, request, &query)
         {
@@ -447,9 +472,9 @@ impl Worker {
         // the saved steps, with no brain. If they do not work any more, the
         // brain goes on from what they did.
         let mut unfinished = unfinished;
-        if self.guard.may_act()
+        if self.may_act()
             && let Some(front) = self.system.front()
-            && let Some(routine) = kept.routines.find(&front.app, request)
+            && let Some(routine) = self.routines.find(&front.app, request)
         {
             match self.replay(kept, request, &routine) {
                 Some(cut) => unfinished = Some(cut),
@@ -473,7 +498,7 @@ impl Worker {
             kept.code = ClaudeCode::new(self.system.clone(), self.service.clone());
             kept.codex = Codex::new(self.system.clone(), self.service.clone());
         }
-        let acts = self.guard.may_act();
+        let acts = self.may_act();
         let begun = if acts {
             self.guard.begin_talking()
         } else {
@@ -532,7 +557,7 @@ impl Worker {
             && unfinished.is_none()
             && let Some((app, steps)) = hands.recorded()
             && steps.len() >= SAVED_FROM
-            && kept.routines.keep(&app, request, steps)
+            && self.routines.keep(&app, request, steps)
         {
             let answer = if ending.answer.is_empty() {
                 "Done."
@@ -587,22 +612,22 @@ impl Worker {
                 at: self.system.now(),
             });
         }
+        let answer: String = match (&*ending.answer, ending.finished) {
+            ("", true) => "Done.".into(),
+            (answer, true) => answer.into(),
+            (_, false) if how == "changed course" => {
+                "(The user changed course before it was finished.)".into()
+            }
+            (_, false) => "(This was stopped before it was finished.)".into(),
+        };
         kept.past.push(Past {
             request: request.into(),
-            answer: match (&*ending.answer, ending.finished) {
-                ("", true) => "Done.".into(),
-                (answer, true) => answer.into(),
-                (_, false) if how == "changed course" => {
-                    "(The user changed course before it was finished.)".into()
-                }
-                (_, false) => "(This was stopped before it was finished.)".into(),
-            },
+            answer: answer.clone(),
         });
         if kept.past.len() > PAST_AT_MOST {
             kept.past.remove(0);
         }
-        times::add(
-            &*self.system,
+        self.record(
             &times::Task {
                 brain: &format!(
                     "{}{}",
@@ -625,12 +650,14 @@ impl Worker {
                 replies: ending.replies,
                 how,
             },
+            &answer,
+            hands.done(),
         );
     }
 
     /// Forget every saved step, and say how many there were.
-    fn forget_routines(&self, kept: &mut Kept) {
-        let count = kept.routines.clear();
+    fn forget_routines(&self) {
+        let count = self.routines.clear();
         let Ok(ticket) = self.guard.begin_words() else {
             return;
         };
@@ -693,7 +720,7 @@ impl Worker {
         };
         // The app has changed: these steps are of no use any more.
         self.guard.leave(ticket);
-        kept.routines.drop_one(&routine.app, request);
+        self.routines.drop_one(&routine.app, request);
         let why: String = why
             .lines()
             .next()
@@ -734,8 +761,7 @@ impl Worker {
                 kept.past.remove(0);
             }
         }
-        times::add(
-            &*self.system,
+        self.record(
             &times::Task {
                 brain: "saved steps",
                 request,
@@ -744,11 +770,17 @@ impl Worker {
                 replies: 0,
                 how,
             },
+            said.unwrap_or("(The saved steps did not finish it.)"),
+            hands.done(),
         );
     }
 
     /// Forget the conversation: its notes, its past, and the Claude Code session.
-    fn forget(&self, kept: &mut Kept) {
+    /// Everything also deletes the history.
+    fn forget(&self, kept: &mut Kept, everything: bool) {
+        if everything {
+            self.history.clear();
+        }
         kept.notes.clear();
         kept.past.clear();
         kept.code = ClaudeCode::new(self.system.clone(), self.service.clone());
@@ -756,7 +788,11 @@ impl Worker {
         let Ok(ticket) = self.guard.begin_words() else {
             return;
         };
-        let said = "I forgot what we did. This is a new session.";
+        let said = if everything {
+            "I forgot what we did and deleted the history. This is a new session."
+        } else {
+            "I forgot what we did. This is a new session."
+        };
         self.service.display().say(said);
         self.guard.finish(ticket);
         self.story.add(Who::Mikuda, said, None);
@@ -796,16 +832,17 @@ impl Worker {
             picture: Some(glance.shot.id),
             reason: format!("The user asked for \"{shown}\"."),
         };
+        let mut said = String::new();
         let how = match hands.run(ticket, Ok(call)) {
             Ok(answer) if !answer.failed => {
-                let said = format!("Opened \"{shown}\".");
+                said = format!("Opened \"{shown}\".");
                 display.say(&said);
                 self.guard.finish(ticket);
                 let took = self.system.now().saturating_sub(start);
                 self.story.add(Who::Mikuda, &said, Some(took));
                 kept.past.push(Past {
                     request: request.into(),
-                    answer: said,
+                    answer: said.clone(),
                 });
                 if kept.past.len() > PAST_AT_MOST {
                     kept.past.remove(0);
@@ -823,8 +860,7 @@ impl Worker {
                 _ => "error",
             },
         };
-        times::add(
-            &*self.system,
+        self.record(
             &times::Task {
                 brain: "direct",
                 request,
@@ -833,6 +869,8 @@ impl Worker {
                 replies: 0,
                 how,
             },
+            &said,
+            hands.done(),
         );
         true
     }
@@ -842,7 +880,7 @@ impl Worker {
         let display = self.service.display();
         let start = self.system.now();
         let acts = order.acts();
-        let allowed = !acts || self.guard.may_act();
+        let allowed = !acts || self.may_act();
         let begun = if acts && allowed {
             self.guard.begin_talking()
         } else {
@@ -857,9 +895,12 @@ impl Worker {
         };
         let done = if allowed {
             instant.run(ticket, order)
+        } else if self.answer_only.load(Ordering::Relaxed) {
+            Ok(ANSWER_ONLY.into())
         } else {
             Ok(instant::NOT_ALLOWED.into())
         };
+        let mut said = String::new();
         let how = match done {
             Ok(answer) => {
                 // Said before the work ends, so that it stays on the bar.
@@ -867,10 +908,12 @@ impl Worker {
                 self.guard.finish(ticket);
                 let took = self.system.now().saturating_sub(start);
                 self.story.add(Who::Mikuda, &answer, Some(took));
+                said = answer;
                 "finished"
             }
             Err(Trouble::Refused(why)) => {
                 self.guard.give_up(ticket, &why);
+                said = why;
                 "refused"
             }
             Err(Trouble::Ended) => match self.guard.state() {
@@ -879,8 +922,7 @@ impl Worker {
                 _ => "error",
             },
         };
-        times::add(
-            &*self.system,
+        self.record(
             &times::Task {
                 brain: "instant",
                 request,
@@ -889,6 +931,8 @@ impl Worker {
                 replies: 0,
                 how,
             },
+            &said,
+            Vec::new(),
         );
     }
 

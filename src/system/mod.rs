@@ -375,15 +375,42 @@ pub trait System: Send + Sync {
     fn only_one(&self, _close: bool) -> Option<CloseAsked> {
         Some(Box::new(|| false))
     }
-    /// Open the app window at this address.
-    fn app_window(&self, _address: &str) -> Result<(), String> {
+    /// Open the app window at the first address; `quick` is the quick
+    /// panel's. True when it is Mikuda's own window with a tray icon,
+    /// which stays until [`Shown::Gone`]; false when it is a browser window,
+    /// which the user may close.
+    fn app_window(
+        &self,
+        _first: &str,
+        _quick: &str,
+        _shell: Sender<Shell>,
+    ) -> Result<bool, String> {
         Err("The app window is not built on this system yet.".into())
     }
+    /// Show or end Mikuda's own window.
+    fn show_window(&self, _which: Shown) {}
     /// Whether there is a microphone and speakers. Opens neither.
     fn sound_devices(&self) -> (bool, bool) {
         (false, false)
     }
 }
+/// What the tray icon and the window ask of Mikuda.
+/// Only Windows has the tray icon yet.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shell {
+    Stop,
+    Quit,
+}
+
+/// Which of Mikuda's own windows to show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Quick,
+    /// Mikuda closes: the windows and the tray icon go.
+    Gone,
+}
+
 /// Everything is "no" until it is built and tested.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Abilities {

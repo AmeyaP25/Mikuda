@@ -28,7 +28,10 @@ use crate::{
     brain::{self, Choice},
     character::face::{Face, Mood, character},
     guard::{Guard, State},
-    jpeg, settings,
+    history::History,
+    jpeg,
+    routines::Routines,
+    settings,
     system::System,
     ui::Panel,
     voice::{self, Controls},
@@ -46,6 +49,8 @@ const QUIET: Duration = Duration::from_secs(120);
 /// The longest side of the screen picture.
 const SCREEN: u32 = 960;
 const PAGE: &str = include_str!("page.html");
+/// The looks the page may have.
+const THEMES: [&str; 3] = ["system", "light", "dark"];
 
 pub struct Answer {
     pub status: u16,
@@ -223,6 +228,13 @@ pub struct Parts {
     pub controls: Option<Arc<Controls>>,
     /// Whether requests can go to a brain, or only instant commands work.
     pub brains: bool,
+    /// The last tasks, kept on this PC.
+    pub history: Arc<History>,
+    pub routines: Arc<Routines>,
+    /// Answer in words only, never act.
+    pub answer_only: Arc<AtomicBool>,
+    /// Set when the user quits from the window.
+    pub quit: Arc<AtomicBool>,
 }
 
 struct Quiet {
@@ -299,6 +311,11 @@ impl Window {
             self.port,
             once.as_deref().unwrap_or("")
         )
+    }
+
+    /// The quick panel's address. Only for Mikuda's own window.
+    pub fn quick_address(&self) -> String {
+        format!("http://127.0.0.1:{}/{}/quick", self.port, self.secret)
     }
 
     fn quiet(&self) -> MutexGuard<'_, Quiet> {
@@ -422,7 +439,10 @@ impl Window {
         }
         match (asked.method.as_str(), rest) {
             ("GET", "") => self.page(),
+            ("GET", "quick") => self.quick_page(),
             ("GET", "state") => self.state(query),
+            ("GET", "history") => self.history(),
+            ("GET", "routines") => self.routines(),
             ("GET", "screen") => self.screen(),
             ("GET", face) if face.starts_with("face/") => self.face(&face[5..]),
             ("POST", what) => self.post(what, asked.body.trim()),
@@ -441,10 +461,23 @@ impl Window {
     }
 
     fn page(&self) -> Answer {
+        self.page_as("full")
+    }
+
+    fn quick_page(&self) -> Answer {
+        self.page_as("quick")
+    }
+
+    fn page_as(&self, mode: &str) -> Answer {
         let nonce = random();
+        let theme = settings::get(&*self.parts.system, "theme")
+            .filter(|theme| THEMES.contains(&theme.as_str()))
+            .unwrap_or_else(|| "system".into());
         let page = PAGE
             .replace("{{NONCE}}", &nonce)
-            .replace("{{SECRET}}", &self.secret);
+            .replace("{{SECRET}}", &self.secret)
+            .replace("{{MODE}}", mode)
+            .replace("{{THEME}}", &theme);
         Answer {
             status: 200,
             kind: "text/html; charset=utf-8",
@@ -542,7 +575,41 @@ impl Window {
             "choices": brains,
             "voice": voice,
             "closing": self.closing.load(Ordering::Relaxed),
+            "answerOnly": self.parts.answer_only.load(Ordering::Relaxed),
+            "history": self.parts.history.count(),
+            "routines": self.parts.routines.count(),
         }))
+    }
+
+    /// The kept tasks, newest first.
+    fn history(&self) -> Answer {
+        let all: Vec<Value> = self
+            .parts
+            .history
+            .all()
+            .iter()
+            .map(|entry| entry.to_json())
+            .collect();
+        Answer::json(&json!({"tasks": all}))
+    }
+
+    /// The saved steps, newest first.
+    fn routines(&self) -> Answer {
+        let all: Vec<Value> = self
+            .parts
+            .routines
+            .all()
+            .iter()
+            .rev()
+            .map(|routine| {
+                json!({
+                    "app": routine.app,
+                    "request": routine.request,
+                    "steps": routine.steps.len(),
+                })
+            })
+            .collect();
+        Answer::json(&json!({"routines": all}))
     }
 
     /// A picture of the monitor the front window is on, taken now.
@@ -662,6 +729,37 @@ impl Window {
                 switch.store(on, Ordering::Relaxed);
                 let word = if on { "on" } else { "off" };
                 match settings::set(&**system, &[(name, Some(word.into()))]) {
+                    Ok(()) => Answer::text(200, ""),
+                    Err(why) => Answer::text(409, &why),
+                }
+            }
+            ("history-clear", _) => {
+                let count = self.parts.history.clear();
+                self.story
+                    .add(Who::Note, &format!("History cleared: {count} tasks."), None);
+                Answer::text(200, "")
+            }
+            ("routine-forget", line) => {
+                let Ok(asked) = serde_json::from_str::<Value>(line) else {
+                    return Answer::text(400, "Broken request.");
+                };
+                let text = |name: &str| asked.get(name).and_then(Value::as_str).unwrap_or("");
+                self.parts.routines.drop_one(text("app"), text("request"));
+                Answer::text(200, "")
+            }
+            ("quit", _) => {
+                guard.stop();
+                self.parts.quit.store(true, Ordering::Relaxed);
+                Answer::text(200, "")
+            }
+            ("answer-only", word @ ("on" | "off")) => {
+                self.parts
+                    .answer_only
+                    .store(word == "on", Ordering::Relaxed);
+                Answer::text(200, "")
+            }
+            ("theme", theme) if THEMES.contains(&theme) => {
+                match settings::set(&**system, &[("theme", Some(theme.into()))]) {
                     Ok(()) => Answer::text(200, ""),
                     Err(why) => Answer::text(409, &why),
                 }

@@ -52,6 +52,8 @@ const DRAWN: Duration = Duration::from_secs(10);
 const DRAWINGS_AT_MOST: usize = 20;
 /// A move under this many pixels is a click, not a drag.
 const DRAG: i32 = 5;
+/// Two clicks on the character this close are a double click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(450);
 const RING: Duration = Duration::from_millis(400);
 const TRAIL: Duration = Duration::from_millis(120);
 const LONGEST_REQUEST: usize = 2000;
@@ -334,6 +336,10 @@ pub struct Ui {
     closed: bool,
     /// A request the user just sent.
     asked: Option<String>,
+    /// When the character was last clicked, to see a double click.
+    clicked: Option<Duration>,
+    /// A double click on the character asked for the quick panel.
+    quick: bool,
     /// Whether anybody answers requests.
     pub answers: bool,
     /// How loud the user speaks, for the head.
@@ -385,6 +391,8 @@ impl Ui {
             drawn: Vec::new(),
             closed: false,
             asked: None,
+            clicked: None,
+            quick: false,
             answers: false,
             voice: 0,
             busy: false,
@@ -449,6 +457,11 @@ impl Ui {
             self.free = self.system.free_area(&monitor);
             self.at = layout::keep_inside(self.at, self.free, self.scale);
         }
+    }
+
+    /// Whether a double click asked for the quick panel, once.
+    pub fn take_quick(&mut self) -> bool {
+        std::mem::take(&mut self.quick)
     }
 
     /// The request the user just sent, once.
@@ -553,7 +566,20 @@ impl Ui {
         } else if self.spot_at(touch.x, touch.y) == Some(down.spot) {
             match down.spot {
                 Spot::Button(button) => self.press(button, down.question),
-                Spot::Cloud | Spot::Words => self.start_typing(),
+                Spot::Cloud => {
+                    let now = self.system.now();
+                    let double = self
+                        .clicked
+                        .is_some_and(|at| now.saturating_sub(at) < DOUBLE_CLICK);
+                    self.clicked = (!double).then_some(now);
+                    if double {
+                        self.stop_typing(false);
+                        self.quick = true;
+                    } else {
+                        self.start_typing();
+                    }
+                }
+                Spot::Words => self.start_typing(),
             }
         }
     }
