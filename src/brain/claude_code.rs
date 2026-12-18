@@ -27,8 +27,9 @@ use crate::{
 /// Silence longer than this, while no action runs, is an error.
 const SILENCE: Duration = Duration::from_secs(60);
 /// A session that carries more than this is slow and costly: the next
-/// message starts a fresh one. About 20 to 30 pictures.
-const BIG: u64 = 50_000;
+/// message starts a fresh one. Each step with a picture and its list adds
+/// about 3,000; what was read before is cached, so less than this stays fast.
+const BIG: u64 = 150_000;
 /// After this long without a message, the old screens are of no use.
 const AWAY: Duration = Duration::from_secs(30 * 60);
 /// How many of the last requests a fresh session is told about.
@@ -278,19 +279,12 @@ impl ClaudeCode {
             self.warm = None;
             self.session = None;
             self.size = 0;
-            self.service
-                .display()
-                .note("Started a fresh session to stay fast.");
             if let Some(earlier) = carried(past) {
                 request = format!("{earlier}\n\n{request}");
             }
         }
         self.last = Some(now);
-        let talked = self.talk(guard, ticket, hands, about, &request, &mut ending);
-        if fresh {
-            self.service.display().note("");
-        }
-        if let Err(why) = talked {
+        if let Err(why) = self.talk(guard, ticket, hands, about, &request, &mut ending) {
             guard.give_up(ticket, &why);
         }
         ending
@@ -497,7 +491,8 @@ mod tests {
     #[test]
     fn a_big_or_old_session_is_replaced_and_told_the_last_requests() {
         assert!(!stale(10_000, None));
-        assert!(stale(60_000, None));
+        assert!(!stale(60_000, None));
+        assert!(stale(160_000, None));
         assert!(!stale(10_000, Some(Duration::from_secs(60))));
         assert!(stale(10_000, Some(Duration::from_secs(31 * 60))));
         assert_eq!(carried(&[]), None);
