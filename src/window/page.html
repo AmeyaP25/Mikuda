@@ -11,6 +11,7 @@
   --soft: rgba(14, 120, 255, .1); --hover: rgba(18, 20, 24, .05); --mine: rgb(236, 238, 241);
   --amber: rgb(196, 120, 0); --red: rgb(214, 48, 78); --green: rgb(22, 150, 92);
   --shade: rgba(14, 15, 18, .28); --glass: rgba(255, 255, 255, .86);
+  --dock: rgb(238, 240, 243); --field: #fff;
   --move: 180ms;
   color-scheme: light;
 }
@@ -20,6 +21,7 @@
   --hover: rgba(236, 238, 242, .06); --mine: rgb(44, 47, 54);
   --amber: rgb(240, 170, 60); --red: rgb(250, 100, 120); --green: rgb(70, 200, 130);
   --shade: rgba(0, 0, 0, .5); --glass: rgba(30, 32, 37, .86);
+  --dock: rgb(33, 35, 40); --field: rgb(42, 45, 51);
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -29,6 +31,7 @@
     --hover: rgba(236, 238, 242, .06); --mine: rgb(44, 47, 54);
     --amber: rgb(240, 170, 60); --red: rgb(250, 100, 120); --green: rgb(70, 200, 130);
     --shade: rgba(0, 0, 0, .5); --glass: rgba(30, 32, 37, .86);
+    --dock: rgb(33, 35, 40); --field: rgb(42, 45, 51);
     color-scheme: dark;
   }
 }
@@ -167,11 +170,19 @@ button:disabled { opacity: .45; cursor: default; }
 .note { align-self: center; color: var(--quiet); font-size: 12px; text-align: center; max-width: 85%; white-space: pre-wrap; }
 .took { display: block; font-size: 11px; color: var(--quiet); font-weight: 400; margin-top: 2px; }
 #compose { padding: 0 14px 12px; display: flex; flex-direction: column; gap: 6px; }
-.box { display: flex; align-items: flex-end; gap: 6px; border: 1px solid var(--line); background: var(--back); border-radius: 22px; padding: 6px; }
+.dock { background: var(--dock); border: 1px solid var(--line); border-radius: 20px; min-width: 0; }
+.ways { display: flex; gap: 2px; padding: 5px 8px 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.ways button { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 9px; padding: 5px 10px; font-size: 13px; background: transparent; color: var(--quiet); white-space: nowrap; }
+.ways button svg { width: 15px; height: 15px; }
+.ways button:hover:not(:disabled) { color: var(--words); background: var(--hover); }
+.ways button[aria-pressed="true"] { color: var(--words); font-weight: 600; }
+.ways button[aria-pressed="true"] svg { color: var(--blue); }
+.box { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); background: var(--field); border-radius: 18px; padding: 8px 8px 6px 12px; margin: 0 -1px -1px; }
 .box:focus-within { border-color: var(--quiet); }
-#text { flex: 1; resize: none; border: 0; background: transparent; padding: 7px 4px; height: 36px; max-height: 160px; min-width: 0; }
+.boxrow { display: flex; align-items: center; gap: 6px; }
+.boxrow .hint { text-align: left; }
+#text { resize: none; border: 0; background: transparent; padding: 6px 2px; height: 40px; max-height: 160px; min-width: 0; width: 100%; }
 #text:focus-visible { outline: none; }
-.box .seg { align-self: center; margin-left: 2px; }
 .round { width: 34px; height: 34px; padding: 0; border-radius: 50%; display: inline-grid; place-items: center; border-color: transparent; background: transparent; color: var(--quiet); }
 .round svg { width: 18px; height: 18px; }
 #send { background: var(--words); color: var(--card); }
@@ -286,9 +297,9 @@ body.quick #main { margin: 0; border: 0; border-radius: 0; }
 body.quick .quickonly { display: flex; }
 body.quick #chat { display: none; }
 /* Five ways do not fit beside the message in 400 pixels: their own row. */
-body.quick .box { flex-wrap: wrap; }
-body.quick .box .seg { flex: 1 0 100%; margin: 0; }
-body.quick .box .seg button { flex: 1 1 auto; padding: 3px 4px; }
+body.quick .ways { padding: 4px; flex-wrap: wrap; }
+body.quick .ways button { flex: 1 1 auto; justify-content: center; padding: 4px; font-size: 12px; }
+body.quick .ways button svg { display: none; }
 #now { padding: 8px 14px; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); font-size: 13px; }
 #timer { font-variant-numeric: tabular-nums; color: var(--quiet); }
 #steps { flex: 1; overflow-y: auto; padding: 10px 14px; flex-direction: column; gap: 4px; min-height: 0; }
@@ -334,7 +345,7 @@ body.quick .box .seg button { flex: 1 1 auto; padding: 3px 4px; }
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.5a2.3 2.3 0 1 1 3.3 2.1c-.7.4-1.1.9-1.1 1.7v.4"/><path d="M12 16.8v.2"/></svg>
     </button>
     <button type="button" class="icon" id="opensettings" title="Settings" aria-label="Settings">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8l1.7 2.3 2.8-.8.5 2.8 2.6 1.2-1.2 2.7 1.2 2.7-2.6 1.2-.5 2.8-2.8-.8L12 21.2l-1.7-2.3-2.8.8-.5-2.8-2.6-1.2 1.2-2.7-1.2-2.7 2.6-1.2.5-2.8 2.8.8z"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M10.08 4.85L10.50 2.52L13.50 2.52L13.92 4.85L15.70 5.59L17.64 4.23L19.77 6.36L18.41 8.30L19.15 10.08L21.48 10.50L21.48 13.50L19.15 13.92L18.41 15.70L19.77 17.64L17.64 19.77L15.70 18.41L13.92 19.15L13.50 21.48L10.50 21.48L10.08 19.15L8.30 18.41L6.36 19.77L4.23 17.64L5.59 15.70L4.85 13.92L2.52 13.50L2.52 10.50L4.85 10.08L5.59 8.30L4.23 6.36L6.36 4.23L8.30 5.59Z"/><circle cx="12" cy="12" r="3.2"/></svg>
     </button>
     <button type="button" id="me" title="Mikuda" aria-label="Mikuda's state"><img id="face" alt=""><span class="lamp" id="lamp"></span></button>
   </aside>
@@ -415,23 +426,28 @@ body.quick .box .seg button { flex: 1 1 auto; padding: 3px 4px; }
       <div id="chat" aria-label="What happened" aria-live="polite"></div>
       <div id="steps" class="quickonly" aria-label="Steps done"></div>
       <div id="compose">
-        <div class="box">
-          <div class="seg" role="group" aria-label="Way of working">
-            <button type="button" id="doit" aria-pressed="true">Do it</button>
-            <button type="button" id="showonly" aria-pressed="false">Show only</button>
-            <button type="button" id="guide" aria-pressed="false">Guide</button>
-            <button type="button" id="background" aria-pressed="false" title="Works in its own Chrome window. Your mouse stays yours.">Background</button>
-            <button type="button" id="answeronly" aria-pressed="false">Answer only</button>
+        <div class="dock">
+          <div class="ways" role="group" aria-label="Way of working">
+            <button type="button" id="doit" aria-pressed="true" title="Uses your mouse and keyboard while you watch"><svg viewBox="0 0 24 24"><path d="M6 3.5l12.5 7-5.6 1.4-2.6 5.6z"/></svg><span>Do it</span></button>
+            <button type="button" id="showonly" aria-pressed="false" title="Points at each step and changes nothing"><svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.7"/></svg><span>Show only</span></button>
+            <button type="button" id="guide" aria-pressed="false" title="Points at each step and waits while you do it"><svg viewBox="0 0 24 24"><path d="M5.5 21V4h11.5l-2.4 4 2.4 4H5.5"/></svg><span>Guide</span></button>
+            <button type="button" id="background" aria-pressed="false" title="Works in its own Chrome window. Your mouse stays yours."><svg viewBox="0 0 24 24"><rect x="7.5" y="3.5" width="13" height="10" rx="2"/><path d="M16.5 17v1.5a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2H7.5"/></svg><span>Background</span></button>
+            <button type="button" id="answeronly" aria-pressed="false" title="Answers in words and never uses the computer"><svg viewBox="0 0 24 24"><path d="M4.5 6A2.5 2.5 0 0 1 7 3.5h10A2.5 2.5 0 0 1 19.5 6v7a2.5 2.5 0 0 1-2.5 2.5h-6.5L6 19.5v-4H7A2.5 2.5 0 0 1 4.5 13z"/></svg><span>Answer only</span></button>
           </div>
-          <textarea id="text" rows="1" aria-label="Ask Mikuda" placeholder="Message Mikuda" maxlength="2000"></textarea>
-          <button id="talk" class="round" type="button" aria-pressed="false" title="Hold to talk" aria-label="Hold to talk">
-            <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
-          </button>
-          <button id="send" class="round" type="button" title="Send" aria-label="Send">
-            <svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
-          </button>
+          <div class="box">
+            <textarea id="text" rows="1" aria-label="Ask Mikuda" placeholder="Ask Mikuda anything" maxlength="2000"></textarea>
+            <div class="boxrow">
+              <span class="hint full">Enter sends · Shift+Enter new line · Esc twice stops</span>
+              <span class="grow"></span>
+              <button id="talk" class="round" type="button" aria-pressed="false" title="Hold to talk" aria-label="Hold to talk">
+                <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+              </button>
+              <button id="send" class="round" type="button" title="Send" aria-label="Send">
+                <svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+              </button>
+            </div>
+          </div>
         </div>
-        <div class="hint full">Enter sends · Shift+Enter for a new line · Esc twice stops Mikuda anywhere</div>
         <div class="row quickonly"><button type="button" id="openmain" class="plain small">Open Mikuda</button><span class="grow"></span><span class="quiet small">Esc hides this</span></div>
       </div>
     </div>
@@ -451,7 +467,7 @@ body.quick .box .seg button { flex: 1 1 auto; padding: 3px 4px; }
   <div class="sheet" id="prefsheet" tabindex="-1">
     <nav aria-label="Settings sections">
       <h2>Settings</h2>
-      <button type="button" data-part="general" aria-current="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8l1.7 2.3 2.8-.8.5 2.8 2.6 1.2-1.2 2.7 1.2 2.7-2.6 1.2-.5 2.8-2.8-.8L12 21.2l-1.7-2.3-2.8.8-.5-2.8-2.6-1.2 1.2-2.7-1.2-2.7 2.6-1.2.5-2.8 2.8.8z"/></svg>General</button>
+      <button type="button" data-part="general" aria-current="true"><svg viewBox="0 0 24 24"><path d="M10.08 4.85L10.50 2.52L13.50 2.52L13.92 4.85L15.70 5.59L17.64 4.23L19.77 6.36L18.41 8.30L19.15 10.08L21.48 10.50L21.48 13.50L19.15 13.92L18.41 15.70L19.77 17.64L17.64 19.77L15.70 18.41L13.92 19.15L13.50 21.48L10.50 21.48L10.08 19.15L8.30 18.41L6.36 19.77L4.23 17.64L5.59 15.70L4.85 13.92L2.52 13.50L2.52 10.50L4.85 10.08L5.59 8.30L4.23 6.36L6.36 4.23L8.30 5.59Z"/><circle cx="12" cy="12" r="3.2"/></svg>General</button>
       <button type="button" data-part="voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>Voice</button>
       <button type="button" data-part="brains"><svg viewBox="0 0 24 24"><path d="M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z"/><path d="M8.5 12h7M12 8.5v7"/></svg>Brain</button>
       <button type="button" data-part="skills"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.4 5 5.4.7-4 3.8 1 5.4L12 15.8l-4.8 2.6 1-5.4-4-3.8 5.4-.7z"/></svg>Skills</button>
