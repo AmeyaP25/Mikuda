@@ -24,6 +24,7 @@ fn window() -> (Arc<Pretend>, Arc<Guard>, Window, Receiver<String>) {
         brains: false,
         history: Arc::new(History::none()),
         routines: Arc::new(Routines::none()),
+        memory: Arc::new(crate::memory::Memory::none()),
         answer_only: Arc::default(),
         showing: Arc::default(),
         quit: Arc::default(),
@@ -244,6 +245,7 @@ fn a_real_server_answers_only_on_this_pc() {
         brains: false,
         history: Arc::new(History::none()),
         routines: Arc::new(Routines::none()),
+        memory: Arc::new(crate::memory::Memory::none()),
         answer_only: Arc::default(),
         showing: Arc::default(),
         quit: Arc::default(),
@@ -306,6 +308,7 @@ fn pictures_of_the_page() {
             brains: true,
             history: Arc::new(History::none()),
             routines: Arc::new(Routines::none()),
+            memory: Arc::new(crate::memory::Memory::none()),
             answer_only: Arc::default(),
             showing: Arc::default(),
             quit: Arc::default(),
@@ -533,4 +536,57 @@ fn every_place_and_settings_section_has_its_own_part() {
     for id in ["brain", "doit"] {
         assert!(PAGE.contains(&format!("id=\"{id}\"")), "{id}");
     }
+}
+
+#[test]
+fn memory_and_undo_in_the_window_need_a_real_press() {
+    let (desk, _, window, asked) = window();
+    let at = |what: &str| format!("/{}/{what}", window.secret);
+    window.parts.memory.remember("I use Firefox").unwrap();
+    let got: Value = serde_json::from_slice(&window.answer(&get(&at("memory"))).body).unwrap();
+    assert_eq!(got["facts"], json!(["I use Firefox"]));
+    // A task that moved a file: the page learns it can be undone, not where
+    // the files are.
+    let undo = crate::instant::actions::Undone::new(crate::instant::actions::Undo::Back(vec![(
+        "C:\\b\\x.txt".into(),
+        "C:\\a\\x.txt".into(),
+    )]));
+    let entry = crate::history::Entry::new("move this", "Moved.", "instant", "finished", 1)
+        .with_undo(Some(undo));
+    let id = entry.id.clone();
+    window.parts.history.add(entry);
+    let tasks: Value = serde_json::from_slice(&window.answer(&get(&at("history"))).body).unwrap();
+    assert_eq!(tasks["tasks"][0]["canUndo"], true);
+    assert!(!tasks.to_string().contains("x.txt"), "{tasks}");
+    for (what, body) in [
+        ("memory-forget", "I use Firefox"),
+        ("memory-clear", ""),
+        ("history-undo", id.as_str()),
+    ] {
+        assert_eq!(window.answer(&post(&at(what), body)).status, 403, "{what}");
+    }
+    assert_eq!(window.parts.memory.all().len(), 1);
+    assert!(asked.try_recv().is_err());
+
+    desk.now_happens(user(Hand::Key));
+    assert_eq!(
+        window.answer(&post(&at("history-undo"), "nothing")).status,
+        404
+    );
+    assert_eq!(window.answer(&post(&at("history-undo"), &id)).status, 200);
+    assert_eq!(asked.try_recv().unwrap(), crate::history::UNDO_MARK);
+    assert_eq!(window.parts.history.take_wanted(), Some(id.clone()));
+    // Typed text never carries the mark.
+    window.answer(&post(&at("ask"), crate::history::UNDO_MARK));
+    assert_ne!(
+        asked.try_recv().ok().as_deref(),
+        Some(crate::history::UNDO_MARK)
+    );
+    assert_eq!(
+        window
+            .answer(&post(&at("memory-forget"), "I use Firefox"))
+            .status,
+        200
+    );
+    assert!(window.parts.memory.all().is_empty());
 }

@@ -238,8 +238,24 @@ fn worker_showing(
     showing: Arc<crate::brain::Showing>,
     brains: bool,
 ) -> (Arc<Story>, Arc<History>) {
+    worker_undoing(rig, instant, requests, answer_only, showing, brains, None)
+}
+
+/// The same, after the user clicked Undo on the task `wanted` in History.
+fn worker_undoing(
+    rig: &Rig,
+    instant: Instant,
+    requests: &[&str],
+    answer_only: bool,
+    showing: Arc<crate::brain::Showing>,
+    brains: bool,
+    wanted: Option<&str>,
+) -> (Arc<Story>, Arc<History>) {
     let story = Arc::new(Story::default());
     let history = Arc::new(History::new(&*rig.desk));
+    if let Some(id) = wanted {
+        history.want_undo(id);
+    }
     let worker = Worker {
         guard: rig.guard.clone(),
         service: Service::new(rig.guard.clone(), rig.screen.clone()),
@@ -251,6 +267,7 @@ fn worker_showing(
         answer_only: Arc::new(AtomicBool::new(answer_only)),
         showing,
         routines: Arc::new(crate::routines::Routines::new(&*rig.desk)),
+        memory: Arc::new(crate::memory::Memory::new(&*rig.desk)),
         controls: None,
     };
     // One at a time, as the user would: queued ones count only the newest.
@@ -625,4 +642,157 @@ fn forget_everything_deletes_the_history_and_forget_that_does_not() {
     let (_, history) = worker_with(&rig, plain_instant(&rig), &["forget everything"], false);
     assert_eq!(history.count(), 0);
     assert_eq!(History::new(&*rig.desk).count(), 0);
+}
+
+fn undo_from_history(rig: &Rig, id: &str) -> Arc<History> {
+    let undoing = [crate::history::UNDO_MARK];
+    worker_undoing(
+        rig,
+        plain_instant(rig),
+        &undoing,
+        false,
+        Arc::default(),
+        false,
+        Some(id),
+    )
+    .1
+}
+
+#[test]
+fn a_move_is_undone_from_the_history_even_after_a_restart() {
+    let rig = setup();
+    let file = rig.select("notes.txt");
+    let (_, history) = worker_with(
+        &rig,
+        plain_instant(&rig),
+        &["move this to my documents"],
+        false,
+    );
+    let moved = rig.root.join("Documents").join("notes.txt");
+    assert!(moved.exists() && !file.exists());
+    let task = history.all()[0].clone();
+    assert!(task.can_undo(), "{task:?}");
+    // A new Instant each time: the spoken "undo" is gone, as after a restart.
+    let history = undo_from_history(&rig, &task.id);
+    assert!(file.exists() && !moved.exists());
+    let all = history.all();
+    assert_eq!(all[0].request, "Undo: move this to my documents");
+    assert!(all[1].undone && !all[1].can_undo());
+    // Undoing the undo moves it again.
+    assert!(all[0].can_undo());
+    undo_from_history(&rig, &all[0].id);
+    assert!(moved.exists() && !file.exists());
+    // A task that was undone cannot be undone again.
+    undo_from_history(&rig, &all[1].id);
+    assert!(moved.exists());
+    assert!(
+        rig.screen
+            .problems
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|problem| problem.contains("nothing left")),
+    );
+}
+
+#[test]
+fn what_was_made_and_changed_since_is_left_alone() {
+    let rig = setup();
+    rig.select("notes.txt");
+    let (_, history) = worker_with(
+        &rig,
+        plain_instant(&rig),
+        &["copy this to my documents"],
+        false,
+    );
+    let copy = rig.root.join("Documents").join("notes.txt");
+    fs::write(&copy, "changed by the user").unwrap();
+    let id = history.all()[0].id.clone();
+    let history = undo_from_history(&rig, &id);
+    assert_eq!(fs::read_to_string(&copy).unwrap(), "changed by the user");
+    assert!(rig.screen.asked.lock().unwrap().is_empty());
+    assert!(!rig.root.join("$bin").exists());
+    assert!(!history.find(&id).unwrap().undone);
+}
+
+#[test]
+fn a_delete_is_undone_from_the_history_and_undoing_that_asks() {
+    let rig = setup();
+    let file = rig.select("report.txt");
+    rig.desk.later(ms(1000), confirm(1));
+    let (_, history) = worker_with(&rig, plain_instant(&rig), &["delete these"], false);
+    assert!(!file.exists());
+    let history = undo_from_history(&rig, &history.all()[0].id);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "kept");
+    assert_eq!(rig.screen.asked.lock().unwrap().len(), 1);
+    // Taking that back recycles, so it asks; with no yes, nothing happens.
+    undo_from_history(&rig, &history.all()[0].id);
+    assert_eq!(rig.screen.asked.lock().unwrap().len(), 2);
+    assert!(file.exists());
+}
+
+#[test]
+fn undo_from_the_history_needs_leave_to_act_and_a_click() {
+    let rig = setup();
+    let file = rig.select("notes.txt");
+    let (_, history) = worker_with(
+        &rig,
+        plain_instant(&rig),
+        &["move this to my documents"],
+        false,
+    );
+    let id = history.all()[0].id.clone();
+    let undoing = [crate::history::UNDO_MARK];
+    let (_, history) = worker_undoing(
+        &rig,
+        plain_instant(&rig),
+        &undoing,
+        true,
+        Arc::default(),
+        false,
+        Some(&id),
+    );
+    assert!(!file.exists(), "answer only changes nothing");
+    assert!(history.find(&id).unwrap().can_undo());
+    // The mark alone, with no click on Undo, does nothing.
+    let (_, history) = worker_with(&rig, plain_instant(&rig), &undoing, false);
+    assert!(!file.exists());
+    assert!(history.find(&id).unwrap().can_undo());
+}
+
+#[test]
+fn memory_is_kept_by_words_and_forget_everything_clears_it() {
+    let rig = setup();
+    let (_, history) = worker_with(
+        &rig,
+        plain_instant(&rig),
+        &[
+            "remember that my work folder is D:\\Work",
+            "remember my password is hunter2",
+            "what do you remember",
+        ],
+        false,
+    );
+    let memory = crate::memory::Memory::new(&*rig.desk);
+    assert_eq!(memory.all(), ["My work folder is D:\\Work"]);
+    let all = history.all();
+    assert!(all[0].answer.contains("My work folder"), "{:?}", all[0]);
+    assert!(all.iter().all(|task| !task.request.contains("hunter2")));
+    let times = fs::read_to_string(rig.root.join("data").join("task-times.csv")).unwrap();
+    assert!(
+        !times.contains("hunter2") && times.contains("memory"),
+        "{times}"
+    );
+    // "Forget" with no fact that matches is a request like any other.
+    worker_with(&rig, plain_instant(&rig), &["forget that video"], false);
+    assert_eq!(memory.all().len(), 1);
+    worker_with(&rig, plain_instant(&rig), &["forget my work folder"], false);
+    assert!(memory.all().is_empty());
+    worker_with(
+        &rig,
+        plain_instant(&rig),
+        &["remember I like dark mode", "forget everything"],
+        false,
+    );
+    assert!(memory.all().is_empty());
 }

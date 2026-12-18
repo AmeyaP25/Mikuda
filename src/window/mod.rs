@@ -31,6 +31,7 @@ use crate::{
     history::History,
     jpeg,
     keys::{self, Found, Key},
+    memory::Memory,
     routines::Routines,
     settings,
     system::System,
@@ -239,6 +240,8 @@ pub struct Parts {
     /// The last tasks, kept on this PC.
     pub history: Arc<History>,
     pub routines: Arc<Routines>,
+    /// What the user asked Mikuda to remember.
+    pub memory: Arc<Memory>,
     /// Answer in words only, never act.
     pub answer_only: Arc<AtomicBool>,
     /// Say what it would do, and do nothing.
@@ -453,6 +456,7 @@ impl Window {
             ("GET", "state") => self.state(query),
             ("GET", "history") => self.history(),
             ("GET", "routines") => self.routines(),
+            ("GET", "memory") => self.memory(),
             ("GET", "setup") => self.setup(),
             ("GET", "screen") => self.screen(),
             ("GET", face) if face.starts_with("face/") => self.face(&face[5..]),
@@ -658,7 +662,13 @@ impl Window {
             .history
             .all()
             .iter()
-            .map(|entry| entry.to_json())
+            .map(|entry| {
+                let mut shown = entry.to_json();
+                // Where the files are stays out of the page.
+                shown["undo"] = Value::Null;
+                shown["canUndo"] = entry.can_undo().into();
+                shown
+            })
             .collect();
         Answer::json(&json!({"tasks": all}))
     }
@@ -680,6 +690,15 @@ impl Window {
             })
             .collect();
         Answer::json(&json!({"routines": all}))
+    }
+
+    /// The kept facts, oldest first, and where the file is.
+    fn memory(&self) -> Answer {
+        let memory = &self.parts.memory;
+        Answer::json(&json!({
+            "facts": memory.all(),
+            "file": memory.file().map(|file| file.display().to_string()),
+        }))
     }
 
     /// A picture of the monitor the front window is on, taken now.
@@ -803,11 +822,55 @@ impl Window {
                     Err(why) => Answer::text(409, &why),
                 }
             }
+            ("history-undo", id) => {
+                if !matches!(guard.state(), State::Ready | State::Stopped) {
+                    return Answer::text(409, "I am busy. Stop me first, or wait.");
+                }
+                if !self
+                    .parts
+                    .history
+                    .find(id)
+                    .is_some_and(|entry| entry.can_undo())
+                {
+                    return Answer::text(404, "That task has nothing left to undo.");
+                }
+                let ask = self.parts.ask.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(ask) = &*ask else {
+                    return Answer::text(409, "Mikuda is closing.");
+                };
+                self.parts.history.want_undo(id);
+                let _ = ask.send(crate::history::UNDO_MARK.into());
+                Answer::text(200, "")
+            }
             ("history-clear", _) => {
                 let count = self.parts.history.clear();
                 self.story
                     .add(Who::Note, &format!("History cleared: {count} tasks."), None);
                 Answer::text(200, "")
+            }
+            ("memory-forget", line) => match self.parts.memory.forget_line(line) {
+                Ok(true) => Answer::text(200, ""),
+                Ok(false) => Answer::text(404, "That is not in the memory any more."),
+                Err(why) => Answer::text(409, &why),
+            },
+            ("memory-clear", _) => {
+                let count = self.parts.memory.clear();
+                self.story
+                    .add(Who::Note, &format!("Memory cleared: {count} facts."), None);
+                Answer::text(200, "")
+            }
+            ("memory-show", _) => {
+                let Some(file) = self.parts.memory.file() else {
+                    return Answer::text(409, "There is no memory file here.");
+                };
+                if !file.exists() {
+                    return Answer::text(409, "There is no memory file yet.");
+                }
+                match system.files() {
+                    // Shown in its folder: nothing is opened or run.
+                    Some(files) => answered(files.show(file)),
+                    None => Answer::text(409, "Showing files is not built on this system yet."),
+                }
             }
             ("routine-forget", line) => {
                 let Ok(asked) = serde_json::from_str::<Value>(line) else {

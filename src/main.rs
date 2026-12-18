@@ -13,6 +13,7 @@ mod jpeg;
 mod keys;
 mod live;
 mod mcp;
+mod memory;
 mod notes;
 mod risk;
 mod routines;

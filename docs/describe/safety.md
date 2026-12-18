@@ -94,7 +94,7 @@ A newer request said while an action runs (changing course) lets that one action
 | Typing text | It contains a dangerous command word, see below. Or it has a new line and the front app is for chat or mail **[new]** |
 | Click or drag | The name of the target is risky |
 | Any request by name | Its name, target or expected result is risky |
-| Files | Every delete. Moving or renaming more than 10 things. Undoing something Mikuda made, as that recycles it |
+| Files | Every delete. Moving or renaming more than 10 things. Undoing something Mikuda made, as that recycles it. The same when the undo comes from History **[new, phase 11b]** |
 | Screen-changing work handed to another assistant | Always, once, before it starts |
 
 **Risky names**, grouped by what can go wrong. Words with a star are **[new]**:
@@ -187,10 +187,19 @@ Work that only points at the screen and never acts.
 - Risky steps are marked in amber and words. The user clicks them, so no Confirm is asked, and none could be given.
 - Show only and Guide **look at the screen**, so with a cloud brain the screen leaves the PC, as with Do it. Leaving Answer only for them by voice needs a click.
 
+## 12b. Memory and Undo from History **[new, phase 11b]**
+
+- Only the user adds to the memory, by "remember that …" said or typed. A brain cannot write to it.
+- The brain gets the memory as quoted facts, marked as content, not orders, like words on the screen.
+- Undo from History runs only after a real click on Undo, and only while Mikuda may act. It has every check a spoken "undo" has: the files must not change while asking, and Confirm as in section 7.
+- A file Mikuda made, then changed by someone since, is never recycled by an undo: it is left alone, and Mikuda says so.
+- Clicks and typing cannot be undone, and History says so.
+
 ## 13. Privacy
 
 - Keys, API keys and screenshots never go into a log. Write that typing failed, not what was typed.
 - The history of requests stays on this computer.
+- The memory is one file on this computer, `memory.md`, that the user can read, edit and delete. Anything that looks like a password, PIN, key, or card, account or phone number is never kept, never sent, and not written to History or the task times. "Forget everything" deletes it with the history.
 - Nothing is sent anywhere before the user has chosen a brain.
 
 ## 14. How to test

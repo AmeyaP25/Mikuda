@@ -14,6 +14,7 @@ use std::{
 };
 
 use image::{DynamicImage, ImageDecoder, ImageReader, codecs::jpeg::JpegEncoder};
+use serde_json::{Value, json};
 
 use crate::{risk, system::Files};
 
@@ -243,8 +244,138 @@ fn failed(what: &str, file: &Path, error: impl std::fmt::Display) -> String {
     format!("Could not {what} {} ({error}).", shown(file))
 }
 
+/// What one file looked like, as kept in the history: whether it is a
+/// folder, its size, and its time in nanoseconds since 1970.
+pub type Stamp = Option<(bool, u64, Option<u64>)>;
+
+fn stamps(files: &[PathBuf]) -> Vec<Stamp> {
+    look(files)
+        .into_iter()
+        .map(|one| {
+            one.map(|(folder, size, time)| {
+                let nanos = time
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|since| u64::try_from(since.as_nanos()).unwrap_or(u64::MAX));
+                (folder, size, nanos)
+            })
+        })
+        .collect()
+}
+
+/// Something done, kept in the history so that it can be undone from there,
+/// even after Mikuda restarts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Undone {
+    pub undo: Undo,
+    /// How each made file looked just after. One changed since is left alone.
+    made: Vec<Stamp>,
+}
+
+fn paths(value: &Value) -> Option<Vec<PathBuf>> {
+    value
+        .as_array()?
+        .iter()
+        .map(|one| one.as_str().map(PathBuf::from))
+        .collect()
+}
+
+fn path_text(path: &Path) -> Value {
+    Value::from(path.to_string_lossy().into_owned())
+}
+
+impl Undone {
+    pub fn new(undo: Undo) -> Self {
+        let made = match &undo {
+            Undo::Made(files) => stamps(files),
+            _ => Vec::new(),
+        };
+        Self { undo, made }
+    }
+
+    pub fn to_json(&self) -> Value {
+        match &self.undo {
+            Undo::Back(pairs) => json!({
+                "kind": "back",
+                "pairs": pairs
+                    .iter()
+                    .map(|(now, was)| json!([path_text(now), path_text(was)]))
+                    .collect::<Vec<_>>(),
+            }),
+            Undo::Made(files) => json!({
+                "kind": "made",
+                "files": files.iter().map(|file| path_text(file)).collect::<Vec<_>>(),
+                "looks": self.made,
+            }),
+            Undo::Trashed(files) => json!({
+                "kind": "trashed",
+                "files": files.iter().map(|file| path_text(file)).collect::<Vec<_>>(),
+            }),
+        }
+    }
+
+    pub fn from_json(value: &Value) -> Option<Self> {
+        let undo = match value.get("kind")?.as_str()? {
+            "back" => Undo::Back(
+                value
+                    .get("pairs")?
+                    .as_array()?
+                    .iter()
+                    .map(|pair| {
+                        let both = paths(pair)?;
+                        match both.as_slice() {
+                            [now, was] => Some((now.clone(), was.clone())),
+                            _ => None,
+                        }
+                    })
+                    .collect::<Option<_>>()?,
+            ),
+            "made" => Undo::Made(paths(value.get("files")?)?),
+            "trashed" => Undo::Trashed(paths(value.get("files")?)?),
+            _ => return None,
+        };
+        let made = match &undo {
+            Undo::Made(_) => serde_json::from_value(value.get("looks")?.clone()).ok()?,
+            _ => Vec::new(),
+        };
+        Some(Self { undo, made })
+    }
+
+    /// A plan that takes it back, judged by what is there now. A made file
+    /// that was changed since is left alone.
+    pub fn plan(&self) -> Result<Plan, String> {
+        let mut changed = 0;
+        let undo = match &self.undo {
+            Undo::Made(files) => {
+                let now = stamps(files);
+                let mut same = Vec::new();
+                for (at, file) in files.iter().enumerate() {
+                    match (self.made.get(at), &now[at]) {
+                        (_, None) => {}
+                        (Some(was), is) if was == is => same.push(file.clone()),
+                        _ => changed += 1,
+                    }
+                }
+                Undo::Made(same).prune()
+            }
+            other => other.clone().prune(),
+        };
+        let Some(undo) = undo else {
+            return Err(if changed > 0 {
+                "What I made was changed since, so I left it alone.".into()
+            } else {
+                "Nothing is left to undo: it was moved, changed or already put back.".into()
+            });
+        };
+        let mut plan = undo.plan();
+        if changed > 0 {
+            plan.done += &format!(" I left {} that changed since.", count(changed));
+        }
+        Ok(plan)
+    }
+}
+
 /// How to take something back.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Undo {
     /// Put these back, as (where it is, where it was).
     Back(Vec<(PathBuf, PathBuf)>),
@@ -358,8 +489,23 @@ impl Kept {
         Some(plan)
     }
 
-    /// Write down what a plan did.
-    pub fn record(&mut self, now: Duration, undoes: Option<u64>, outcome: &mut Outcome) {
+    /// The number of the action this takes back, if it is still kept, so
+    /// that undoing it from the history also forgets it here.
+    pub fn number_of(&self, undo: &Undo) -> Option<u64> {
+        self.done
+            .iter()
+            .rev()
+            .find(|done| done.undo == *undo)
+            .map(|done| done.number)
+    }
+
+    /// Write down what a plan did. Gives how to undo it, for the history.
+    pub fn record(
+        &mut self,
+        now: Duration,
+        undoes: Option<u64>,
+        outcome: &mut Outcome,
+    ) -> Option<Undone> {
         if let Some(number) = undoes
             && let Some(at) = self.done.iter().position(|d| d.number == number)
         {
@@ -371,17 +517,18 @@ impl Kept {
                 self.done.insert(at, Done { undo, ..done });
             }
         }
-        if let Some(undo) = outcome.undo.take().and_then(Undo::prune) {
-            self.count += 1;
-            self.done.push(Done {
-                number: self.count,
-                at: now,
-                undo,
-            });
-            if self.done.len() > UNDO_AT_MOST {
-                self.done.remove(0);
-            }
+        let undo = outcome.undo.take().and_then(Undo::prune)?;
+        let undone = Undone::new(undo.clone());
+        self.count += 1;
+        self.done.push(Done {
+            number: self.count,
+            at: now,
+            undo,
+        });
+        if self.done.len() > UNDO_AT_MOST {
+            self.done.remove(0);
         }
+        Some(undone)
     }
 }
 

@@ -290,6 +290,7 @@ fn the_worker_changes_settings_with_no_brain() {
         answer_only: Arc::default(),
         showing: Arc::default(),
         routines: Arc::new(Routines::new(&*desk)),
+        memory: Arc::new(crate::memory::Memory::new(&*desk)),
         controls: None,
     };
     for request in ["Private mode on.", "private mode off"] {

@@ -18,6 +18,7 @@ use crate::{
     history::History,
     instant::{Instant, timers::Timers},
     mcp,
+    memory::Memory,
     routines::Routines,
     settings,
     system::{self, Shell, Shown, System},
@@ -190,6 +191,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     let showing = Arc::new(Showing::default());
     showing.choose(&answer_only, way.as_deref().unwrap_or("do"));
     let routines = Arc::new(Routines::new(&*system));
+    let memory = Arc::new(Memory::new(&*system));
     let mut brain = None;
     let mut _door = None;
     let mut ringer = None;
@@ -216,6 +218,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             answer_only: answer_only.clone(),
             showing: showing.clone(),
             routines: routines.clone(),
+            memory: memory.clone(),
             controls: voice.as_ref().map(|voice| voice.controls().clone()),
         };
         let requests = requests.take();
@@ -267,6 +270,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             brains: true,
             history: history.clone(),
             routines: routines.clone(),
+            memory: memory.clone(),
             answer_only: answer_only.clone(),
             showing: showing.clone(),
             quit: gone.clone(),

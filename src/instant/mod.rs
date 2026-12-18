@@ -23,7 +23,7 @@ use crate::{
     guard::{Guard, Ticket, Trouble},
     system::{Launch, System, WindowAction},
 };
-use actions::Kept;
+use actions::{Kept, Undone};
 use files::Ask;
 use timers::Timers;
 use words::{Around, Command};
@@ -57,6 +57,8 @@ pub struct Instant {
     apps: Arc<OnceLock<Vec<(String, Launch)>>>,
     kept: Arc<Mutex<Kept>>,
     timers: Arc<Timers>,
+    /// How to undo what the last file action did, for the history.
+    fresh: Mutex<Option<Undone>>,
     /// A file action is still finishing.
     busy: Arc<AtomicBool>,
 }
@@ -78,6 +80,7 @@ impl Instant {
             kept: Arc::default(),
             timers,
             busy: Arc::default(),
+            fresh: Mutex::default(),
         }
     }
 
@@ -103,6 +106,7 @@ impl Instant {
 
     /// Do it. The answer is what to tell the user.
     pub fn run(&self, ticket: Ticket, order: Order) -> Result<String, Trouble> {
+        self.fresh().take();
         match order {
             Order::Timer(ask) => Ok(self.timers.handle(ask)),
             Order::Command(Command::Say(answer)) => Ok(answer),
@@ -228,6 +232,7 @@ impl Instant {
     }
 
     fn files(&self, ticket: Ticket, ask: Ask) -> Result<String, Trouble> {
+        self.fresh().take();
         if self.system.files().is_none() {
             return refused("File actions are not built on this system yet.");
         }
@@ -248,6 +253,35 @@ impl Instant {
             })?;
             found.map_err(Trouble::Refused)?
         };
+        self.carry_out(ticket, plan)
+    }
+
+    /// Take back a task from the history, with the same checks and Confirm
+    /// as a spoken "undo".
+    pub fn undo_from_history(&self, ticket: Ticket, undone: &Undone) -> Result<String, Trouble> {
+        self.fresh().take();
+        if self.system.files().is_none() {
+            return refused("File actions are not built on this system yet.");
+        }
+        if self.busy.load(Ordering::Relaxed) {
+            return refused("I am still finishing the last file action.");
+        }
+        let mut plan = undone.plan().map_err(Trouble::Refused)?;
+        plan.undoes = self.kept().number_of(&undone.undo);
+        self.carry_out(ticket, plan)
+    }
+
+    fn fresh(&self) -> MutexGuard<'_, Option<Undone>> {
+        self.fresh.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// How to undo what the last run did to files, for the history. Only
+    /// set when that run ended while it was still waited for.
+    pub fn take_undone(&self) -> Option<Undone> {
+        self.fresh().take()
+    }
+
+    fn carry_out(&self, ticket: Ticket, plan: actions::Plan) -> Result<String, Trouble> {
         let touched = plan.touches();
         let before = actions::look(&touched);
         let (question, asks, undoes) = (plan.question(), plan.asks(), plan.undoes);
@@ -274,14 +308,17 @@ impl Instant {
                     result: Err("File actions are not built here.".into()),
                 },
             };
-            kept.lock().unwrap_or_else(|e| e.into_inner()).record(
+            let undone = kept.lock().unwrap_or_else(|e| e.into_inner()).record(
                 system.now(),
                 undoes,
                 &mut outcome,
             );
             busy.store(false, Ordering::Relaxed);
-            outcome.result
+            (outcome.result, undone)
         })?;
+        // Even what failed half way can be undone.
+        let (result, undone) = result;
+        *self.fresh() = undone;
         match result {
             Ok(note) => Ok(format!("{done}{note}")),
             Err(why) => Err(Trouble::Refused(why)),

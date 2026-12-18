@@ -115,6 +115,7 @@ These are a starting point, not taken from Homeport's files. Compare with Homepo
 | List beside it | Search and New task. Chats: a folder "Agents" that folds, with Mikuda as the one agent (brain as a tag, last line, time). The other places show their list here |
 | Main card, rounded | Top: face, name, state, what it does, brain picker, Resume, Stop. Chat: a time line, your words on the right, Mikuda's on the left with its face and blue name, notes in the middle. At the bottom one round box with "Do it / Answer only", the text, microphone and send. A task from History, or the live screen, shows here instead of the chat |
 | Settings | A sheet over the window, soft glass like the system's own: sections on the left (General, Voice, Brain, Privacy, How it works), the section on the right. Ctrl+, opens it, Esc closes it |
+| Memory and Undo **[phase 11b]** | Settings > Privacy lists the memory, one fact per line with Forget on each, then "Show the file" and "Clear all" (a second click to be sure). A History task that changed files has Undo beside "Ask again"; an undone one says so; one with clicks or typing says they can't be undone |
 
 - **The window's own buttons follow the system:** on Windows the usual minimise, maximise and close on the right; on Mac the three coloured dots on the left. The rest looks the same on both.
 - Later, each agent gets its own face, colour and chat in the list. Folders the user makes come with them.

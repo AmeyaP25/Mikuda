@@ -33,6 +33,7 @@ use crate::{
     input::Button,
     instant::{self, Instant, Order, direct},
     keys::{self, Key},
+    memory::{self, Memory},
     notes::Notes,
     routines::{self, Routines},
     setting_words, settings,
@@ -413,6 +414,8 @@ pub struct Worker {
     pub showing: Arc<Showing>,
     /// Steps that worked before, for the same request in the same app.
     pub routines: Arc<Routines>,
+    /// What the user asked Mikuda to remember, kept on this PC.
+    pub memory: Arc<Memory>,
     /// The voice switches, when the voice runs.
     pub controls: Option<Arc<Controls>>,
 }
@@ -542,10 +545,62 @@ impl Worker {
 
     /// Note a task in the task times and in the history.
     fn record(&self, task: &times::Task, answer: &str, steps: Vec<String>) {
+        self.record_undo(task, answer, steps, None);
+    }
+
+    /// The same, with how to undo what it did to files.
+    fn record_undo(
+        &self,
+        task: &times::Task,
+        answer: &str,
+        steps: Vec<String>,
+        undo: Option<instant::actions::Undone>,
+    ) {
         times::add(&*self.system, task);
         let took = u64::try_from(task.all.as_millis()).unwrap_or(u64::MAX);
-        self.history
-            .add(Entry::new(task.request, answer, task.brain, task.how, took).with_steps(steps));
+        self.history.add(
+            Entry::new(task.request, answer, task.brain, task.how, took)
+                .with_steps(steps)
+                .with_undo(undo),
+        );
+    }
+
+    /// The user clicked Undo on a task in the history. It runs like a
+    /// spoken "undo": only while Mikuda may act, with every check and
+    /// Confirm.
+    fn undo_task(&self) {
+        let display = self.service.display();
+        // The way of working as it is, without using up a "show once".
+        let show = self.showing.always.load(Ordering::Relaxed);
+        self.showing.now.store(show, Ordering::Relaxed);
+        let guide = !show && self.showing.guide.load(Ordering::Relaxed);
+        self.showing.guiding.store(guide, Ordering::Relaxed);
+        let Some(id) = self.history.take_wanted() else {
+            return;
+        };
+        let Some(entry) = self.history.find(&id).filter(Entry::can_undo) else {
+            display.problem("That task has nothing left to undo.");
+            return;
+        };
+        let Some(instant) = &self.instant else {
+            display.problem("Undo is not built here.");
+            return;
+        };
+        let request: String = format!("Undo: {}", entry.request)
+            .chars()
+            .take(300)
+            .collect();
+        self.story.add(Who::You, &request, None);
+        let Some(undone) = entry.undo else { return };
+        let worked = self.instantly_with(
+            true,
+            &request,
+            |ticket| instant.undo_from_history(ticket, &undone),
+            Some(instant),
+        );
+        if worked {
+            self.history.mark_undone(&id);
+        }
     }
 
     /// Ends when the window is gone. A local model ends with it.
@@ -583,6 +638,10 @@ impl Worker {
     }
 
     fn one(&self, kept: &mut Kept, request: &str) {
+        if request == history::UNDO_MARK {
+            self.undo_task();
+            return;
+        }
         let display = self.service.display();
         let once = self.showing.once.swap(false, Ordering::Relaxed);
         let show = once || self.showing.always.load(Ordering::Relaxed);
@@ -602,6 +661,11 @@ impl Worker {
         }
         if routines::forget_all(request) {
             self.forget_routines();
+            return;
+        }
+        if let Some(ask) = memory::understand(request)
+            && self.remembered(ask, request)
+        {
             return;
         }
         if let Some(change) = setting_words::read(request) {
@@ -707,6 +771,10 @@ impl Worker {
         if let Some(notes) = kept.notes.in_words() {
             asked += "\n\n";
             asked += &notes;
+        }
+        if let Some(facts) = self.memory.in_words() {
+            asked += "\n\n";
+            asked += &facts;
         }
         match pointing {
             Some(Pointing::Show) => {
@@ -1012,11 +1080,66 @@ impl Worker {
         );
     }
 
+    /// "Remember that …", "forget …" and "what do you remember". False
+    /// when "forget …" matches no fact: then it is a request like any other.
+    fn remembered(&self, ask: memory::Ask, request: &str) -> bool {
+        let start = self.system.now();
+        let mut request = request.to_string();
+        let said = match ask {
+            memory::Ask::Show => Ok(self.memory.said()),
+            memory::Ask::Remember(fact) => {
+                if memory::private(&fact) {
+                    // Not written to the history or the task times either.
+                    request = "remember … (not kept: it looked private)".into();
+                }
+                self.memory.remember(&fact)
+            }
+            memory::Ask::Forget(what) => match self.memory.forget(&what) {
+                Ok(gone) if gone.is_empty() => return false,
+                Ok(gone) if gone.len() == 1 => Ok(format!("I forgot: {}", gone[0])),
+                Ok(gone) => Ok(format!(
+                    "I forgot {} things: {}",
+                    gone.len(),
+                    gone.join("; ")
+                )),
+                Err(why) => Err(why),
+            },
+        };
+        let Ok(ticket) = self.guard.begin_words() else {
+            return true;
+        };
+        let (said, how) = match said {
+            Ok(said) => {
+                self.service.display().say(&said);
+                self.guard.finish(ticket);
+                let took = self.system.now().saturating_sub(start);
+                self.story.add(Who::Mikuda, &said, Some(took));
+                (said, "finished")
+            }
+            Err(why) => {
+                self.guard.give_up(ticket, &why);
+                (why, "refused")
+            }
+        };
+        self.record(
+            &times::Task::plain(
+                "memory",
+                &request,
+                self.system.now().saturating_sub(start),
+                how,
+            ),
+            &said,
+            Vec::new(),
+        );
+        true
+    }
+
     /// Forget the conversation: its notes, its past, and the Claude Code session.
-    /// Everything also deletes the history.
+    /// Everything also deletes the history and the memory.
     fn forget(&self, kept: &mut Kept, everything: bool) {
         if everything {
             self.history.clear();
+            self.memory.clear();
         }
         kept.notes.clear();
         kept.past.clear();
@@ -1026,7 +1149,7 @@ impl Worker {
             return;
         };
         let said = if everything {
-            "I forgot what we did and deleted the history. This is a new session."
+            "I forgot what we did and deleted the history and the memory. This is a new session."
         } else {
             "I forgot what we did. This is a new session."
         };
@@ -1116,9 +1239,25 @@ impl Worker {
 
     /// A clear command, done at once with no brain.
     fn instantly(&self, instant: &Instant, order: Order, request: &str) {
+        self.instantly_with(
+            order.acts(),
+            request,
+            |ticket| instant.run(ticket, order),
+            Some(instant),
+        );
+    }
+
+    /// Run a clear command and note it. True when it was done and worked.
+    /// `instant` gives how to undo what it did to files.
+    fn instantly_with(
+        &self,
+        acts: bool,
+        request: &str,
+        run: impl FnOnce(Ticket) -> Result<String, Trouble>,
+        instant: Option<&Instant>,
+    ) -> bool {
         let display = self.service.display();
         let start = self.system.now();
-        let acts = order.acts();
         let allowed = !acts || self.may_act();
         let begun = if acts && allowed {
             self.guard.begin_talking()
@@ -1129,11 +1268,11 @@ impl Worker {
             Ok(ticket) => ticket,
             Err(why) => {
                 display.problem(&why);
-                return;
+                return false;
             }
         };
         let done = if allowed {
-            instant.run(ticket, order)
+            run(ticket)
         } else if self.answer_only.load(Ordering::Relaxed) {
             Ok(ANSWER_ONLY.into())
         } else if self.showing.now() {
@@ -1165,7 +1304,13 @@ impl Worker {
                 _ => "error",
             },
         };
-        self.record(
+        // Only what this run did to files, never an older one.
+        let undo = if allowed {
+            instant.and_then(Instant::take_undone)
+        } else {
+            None
+        };
+        self.record_undo(
             &times::Task::plain(
                 "instant",
                 request,
@@ -1174,7 +1319,9 @@ impl Worker {
             ),
             &said,
             Vec::new(),
+            undo,
         );
+        allowed && how == "finished"
     }
 
     fn ask(

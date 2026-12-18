@@ -10,7 +10,12 @@ use std::{
 
 use serde_json::{Value, json};
 
-use crate::{settings, system::System};
+use crate::{instant::actions::Undone, settings, system::System};
+
+/// Sent by the window, in place of a request, when the user clicked Undo on
+/// a task. It cannot be typed or said: the window takes such marks out of
+/// typed text. It does something only while the window has asked for it.
+pub const UNDO_MARK: &str = "\u{1}undo from history";
 
 const FILE: &str = "history.jsonl";
 /// Most tasks kept. The oldest goes first.
@@ -34,6 +39,19 @@ pub struct Entry {
     pub took_ms: u64,
     /// What was done on the screen, in order.
     pub steps: Vec<String>,
+    /// Its own name, for the Undo button. Empty in tasks kept before.
+    pub id: String,
+    /// How to take back what it did to files.
+    pub undo: Option<Undone>,
+    /// It was undone from the history.
+    pub undone: bool,
+}
+
+fn new_id() -> String {
+    let mut bytes = [0_u8; 8];
+    // With no random numbers the task simply cannot be found to undo.
+    let _ = getrandom::fill(&mut bytes);
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn cut(text: &str, most: usize) -> String {
@@ -55,7 +73,20 @@ impl Entry {
             how: cut(how, 60),
             took_ms,
             steps: Vec::new(),
+            id: new_id(),
+            undo: None,
+            undone: false,
         }
+    }
+
+    pub fn with_undo(mut self, undo: Option<Undone>) -> Self {
+        self.undo = undo;
+        self
+    }
+
+    /// Whether the Undo button may show.
+    pub fn can_undo(&self) -> bool {
+        self.undo.is_some() && !self.undone && !self.id.is_empty()
     }
 
     pub fn with_steps(mut self, steps: Vec<String>) -> Self {
@@ -76,6 +107,9 @@ impl Entry {
             "how": self.how,
             "took_ms": self.took_ms,
             "steps": self.steps,
+            "id": self.id,
+            "undo": self.undo.as_ref().map(Undone::to_json),
+            "undone": self.undone,
         })
     }
 
@@ -100,6 +134,9 @@ impl Entry {
                 how: cut(&text("how").unwrap_or_default(), 60),
                 took_ms: value.get("took_ms").and_then(Value::as_u64).unwrap_or(0),
                 steps: Vec::new(),
+                id: cut(&text("id").unwrap_or_default(), 40),
+                undo: value.get("undo").and_then(Undone::from_json),
+                undone: value.get("undone").and_then(Value::as_bool) == Some(true),
             }
             .with_steps(steps),
         )
@@ -110,6 +147,8 @@ impl Entry {
 pub struct History {
     file: Option<PathBuf>,
     list: Mutex<Vec<Entry>>,
+    /// The task whose Undo the user clicked, until the worker takes it.
+    wanted: Mutex<Option<String>>,
 }
 
 impl History {
@@ -130,6 +169,7 @@ impl History {
         Self {
             file,
             list: Mutex::new(list),
+            wanted: Mutex::default(),
         }
     }
 
@@ -139,6 +179,7 @@ impl History {
         Self {
             file: None,
             list: Mutex::default(),
+            wanted: Mutex::default(),
         }
     }
 
@@ -185,6 +226,37 @@ impl History {
         list.clear();
         self.save(&list);
         count
+    }
+
+    /// The task with this name.
+    pub fn find(&self, id: &str) -> Option<Entry> {
+        if id.is_empty() {
+            return None;
+        }
+        self.lock().iter().find(|entry| entry.id == id).cloned()
+    }
+
+    /// Mark a task as undone, so its Undo button goes.
+    pub fn mark_undone(&self, id: &str) {
+        let mut list = self.lock();
+        if let Some(entry) = list.iter_mut().find(|entry| entry.id == id) {
+            entry.undone = true;
+            self.save(&list);
+        }
+    }
+
+    fn wanted(&self) -> MutexGuard<'_, Option<String>> {
+        self.wanted.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The user clicked Undo on this task.
+    pub fn want_undo(&self, id: &str) {
+        *self.wanted() = Some(id.to_owned());
+    }
+
+    /// The task to undo, once.
+    pub fn take_wanted(&self) -> Option<String> {
+        self.wanted().take()
     }
 }
 

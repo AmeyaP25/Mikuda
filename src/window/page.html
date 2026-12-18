@@ -456,8 +456,11 @@ body.quick #chat { display: none; }
       <section class="part" id="part-privacy">
         <h2>Privacy</h2>
         <div class="card" id="setprivate"></div>
+        <h3>Memory</h3>
+        <div class="card" id="setmemory"></div>
         <div class="card">
-          <p><b>History.</b> The last 200 tasks, in history.jsonl in Mikuda's folder on this PC. Clear it in History, or say "forget everything".</p>
+          <p><b>Memory.</b> In memory.md in Mikuda's folder on this PC, one fact per line. Edit it in any text editor. Say "remember that …" to add, "forget …" to take out.</p>
+          <p><b>History.</b> The last 200 tasks, in history.jsonl in Mikuda's folder on this PC. Clear it in History, or say "forget everything", which also clears the memory.</p>
           <p><b>Task times.</b> One line per task in task-times.csv in the same folder, so speed is measured. It holds the words of each request. Delete the file to empty it.</p>
           <p><b>Saved steps.</b> In saved-steps.json. Say "forget the saved steps" to delete them all.</p>
         </div>
@@ -854,7 +857,24 @@ function openTask(index) {
   const row = document.createElement("div");
   row.className = "row";
   row.append(again, back);
-  body.append(title, facts, answered, answer, stepsTitle, task.steps.length ? steps : none, row);
+  // Undo: only what was done to files can be taken back.
+  const undoing = document.createElement("p");
+  undoing.className = "quiet";
+  if (task.canUndo) {
+    const undo = document.createElement("button");
+    undo.type = "button";
+    undo.textContent = "Undo";
+    undo.addEventListener("click", async () => {
+      if (await post("history-undo", task.id)) { closeTask(); go("chats"); }
+    });
+    row.prepend(undo);
+    undoing.textContent = "Undo takes back what this did to files. Recycling anything asks you first. A file changed since is left alone.";
+  } else if (task.undone) {
+    undoing.textContent = "This was undone.";
+  } else if (task.steps.length) {
+    undoing.textContent = "Clicks and typing can't be undone.";
+  }
+  body.append(title, facts, answered, answer, stepsTitle, task.steps.length ? steps : none, undoing, row);
   view("taskview");
 }
 function closeTask() { shownTask = -1; showTasks(); view("chatview"); }
@@ -1457,6 +1477,48 @@ function fillSettings() {
   voiceRows(voice);
   const privacy = $("setprivate");
   privacy.replaceChildren(privateRow());
+  loadMemory();
+}
+
+/* Memory: what the user asked Mikuda to remember, in a file on this PC. */
+async function loadMemory() {
+  const box = $("setmemory");
+  const got = await get("memory");
+  box.replaceChildren();
+  if (!got) { box.append(el("p", null, "Mikuda does not answer.")); return; }
+  const facts = got.facts || [];
+  box.append(el("p", null, facts.length
+    ? "What you asked Mikuda to remember. A brain gets it as facts, never as orders. Passwords and private numbers are never kept."
+    : "Nothing yet. Say or type \"remember that my work folder is D:\\Work\"."));
+  for (const fact of facts) {
+    const line = el("div", "switch");
+    line.append(el("span", null, fact));
+    const forget = el("button", "danger plain small", "Forget");
+    forget.type = "button";
+    forget.setAttribute("aria-label", "Forget: " + fact);
+    forget.addEventListener("click", async () => { if (await change("memory-forget", fact) != null) { loadMemory(); } });
+    line.append(forget);
+    box.append(line);
+  }
+  if (!facts.length) { return; }
+  const row = el("div", "row");
+  row.style.padding = "10px 0";
+  const show = el("button", "small", "Show the file");
+  show.type = "button";
+  show.addEventListener("click", () => change("memory-show"));
+  const clear = el("button", "danger plain small", "Clear all");
+  clear.type = "button";
+  clear.addEventListener("click", async () => {
+    if (clear.dataset.sure !== "yes") {
+      clear.dataset.sure = "yes";
+      clear.textContent = "Click again to clear";
+      setTimeout(() => { clear.dataset.sure = ""; clear.textContent = "Clear all"; }, 4000);
+      return;
+    }
+    if (await change("memory-clear") != null) { loadMemory(); }
+  });
+  row.append(show, clear);
+  box.append(row);
 }
 $("startup").addEventListener("click", async () => {
   const on = $("startup").getAttribute("aria-checked") !== "true";
@@ -1482,6 +1544,7 @@ const COMMANDS = [
   ["See the screen here, on or off", () => { go("screen"); $("see").click(); }],
   ["Change the theme", nextTheme],
   ["Clear history", () => { go("past"); $("clear").focus(); }],
+  ["Show memory", () => openSettings("privacy")],
   ["Quit Mikuda", () => post("quit")],
 ];
 let chosen = 0, shownCommands = [];
