@@ -35,6 +35,9 @@ const CLAUDE_MODEL: &str = "claude-sonnet-5-5";
 const CLAUDE_TIME: Duration = Duration::from_secs(60);
 /// Longest side of the pictures for chat models.
 const PICTURE: u32 = 1024;
+/// For Claude Code. Claude makes bigger pictures this small anyway, so more
+/// is only slower to send.
+const CLAUDE_CODE_PICTURE: u32 = 1568;
 /// How much of the conversation goes along with a new request.
 const PAST_AT_MOST: usize = 10;
 pub const NO_BRAIN: &str = "Choose a brain first: mikuda brain";
@@ -209,8 +212,11 @@ fn about(acts: bool) -> String {
     );
     text += if acts {
         "- If nothing must be done on the computer, just answer, without looking at the screen.\n\
-         - If something must be done, look first, then use the tools, and check the result in the \
-         new picture. Give the number of the newest picture with each action.\n\
+         - If something must be done, look first (shortcuts need not, see below), then use the \
+         tools, and check the result in the new picture. Give the number of the newest picture with each action.\n\
+         - Be quick. Shortcuts in the window in front, such as copy, paste, a new tab, the \
+         address bar or undo, need no look first: send them as keys at once. Put the actions you \
+         can already plan into one act with steps, as each answer costs time.\n\
          - Each picture comes with a list of the things in the front window from Windows, with \
          their exact places. Click at those places when the thing is listed; use the picture for \
          the rest. When the job is about how something looks, look with size 1568.\n\
@@ -307,7 +313,7 @@ impl Worker {
         let hands = Arc::new(Hands::new(
             self.guard.clone(),
             display.clone(),
-            (!full).then_some(PICTURE),
+            Some(if full { CLAUDE_CODE_PICTURE } else { PICTURE }),
         ));
         let ending = self
             .ask(kept, &choice, ticket, acts.then_some(&hands), request)

@@ -6,14 +6,15 @@ Phase N4. Lets Claude Code, Codex and others see and use the screen through Miku
 
 | Tool | What it does | Gives back |
 |---|---|---|
-| `look` | Takes a picture of one monitor or all | The picture, its number, monitors, pointer, front window, open windows |
-| `act` | Does **one** action from [action-loop.md](action-loop.md) | Done, refused and why, or waiting for the user |
+| `look` | Takes a picture of one monitor or all | The picture, its number, monitors, pointer, front window, open windows, and the things in the front window as text |
+| `act` | Does one action from [action-loop.md](action-loop.md), or `steps`: up to 10 in order with one answer (phase F) | Done, refused and why, or waiting for the user |
 | `draw` | Shows circles, boxes, arrows or words, or clears them | Done |
 | `status` | Reads the state | The state, and whether a question is waiting |
 | `stop` | Stops everything | Done |
 
 - **No tool can confirm or resume.** Both need the user. The old version let a tool resume; that is closed now.
-- `act` names the picture it was decided on. An old one is refused.
+- `act` names the picture it was decided on. An old one is refused. Keys, waiting, opening and switching need none (phase F): Mikuda looks itself, without sending the picture, and every check still runs.
+- In `steps`, only the first may point at the picture. Each later step waits for the screen to settle and is checked against a new picture of Mikuda's own. A step that is refused, or a window that comes to the front when no step asked for one, stops the rest, and the answer says which were done.
 
 ## 2. Rules of the pipe
 

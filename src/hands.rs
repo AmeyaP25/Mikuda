@@ -46,6 +46,12 @@ pub enum Call {
         picture: Option<u64>,
         reason: String,
     },
+    /// Several actions in a row, with one answer at the end. Only the first
+    /// may point at the picture: after it, the screen has changed.
+    Steps {
+        steps: Vec<(Action, String)>,
+        picture: Option<u64>,
+    },
     Draw {
         picture: u64,
         shape: Shape,
@@ -83,10 +89,12 @@ impl Answer {
     }
 }
 
-const ACTIONS: [&str; 14] = [
+const ACTIONS: [&str; 15] = [
     "move", "click", "drag", "scroll", "keys", "type", "paste", "wait", "website", "app", "show",
-    "minimize", "maximize", "close",
+    "minimize", "maximize", "close", "steps",
 ];
+/// Most actions in one "steps".
+const STEPS_AT_MOST: usize = 10;
 
 /// Name, description and parts of each tool. Plain optional parts on purpose:
 /// some models refuse "one of these shapes".
@@ -123,7 +131,10 @@ pub fn tools(names: &[&str]) -> Vec<(&'static str, &'static str, Value)> {
              name. scroll: x, y, steps (up is positive). keys: keys. type: text. paste: text \
              (for long text; it replaces the clipboard). wait: ms. website: target (http or \
              https address). app: target (a Start menu name, never a path). show, minimize, \
-             maximize, close: window. Risky actions wait for the user to click Confirm.",
+             maximize, close: window. steps: steps, a list of up to 10 of these actions done \
+             in order with one answer at the end; only the first may have x, y, and each later \
+             one waits for the screen to settle. Keys need no picture, so shortcuts in the window \
+             in front need no look first. Risky actions wait for the user to click Confirm.",
             object(
                 json!({
                     "action": {"type": "string", "enum": ACTIONS, "description": "What to do."},
@@ -142,6 +153,11 @@ pub fn tools(names: &[&str]) -> Vec<(&'static str, &'static str, Value)> {
                     "target": part("string", "The website address or app name."),
                     "window": part("string", "A window's id, from the list of open windows."),
                     "reason": part("string", "Why, and what should happen, in a few words."),
+                    "steps": {
+                        "type": "array",
+                        "description": "For steps: the actions in order, each with the same parts as here but no picture and no steps. Example: [{\"action\": \"keys\", \"keys\": \"Ctrl+L\"}, {\"action\": \"keys\", \"keys\": \"Ctrl+C\"}].",
+                        "items": {"type": "object"},
+                    },
                 }),
                 json!(["action"]),
             ),
@@ -307,7 +323,77 @@ pub fn read(tool: &str, input: &Value) -> Result<Call, String> {
 
 fn read_act(parts: &Parts) -> Result<Call, String> {
     let what = parts.text("action")?;
-    let allowed: &[&str] = match what.as_str() {
+    if what == "steps" {
+        return read_steps(parts);
+    }
+    let picture = parts.picture()?;
+    let (action, reason) = read_one(parts, &what, &["picture"])?;
+    if picture.is_none() && needs_picture(&action) {
+        return Err("Say which picture this was decided on. Look first if you have none.".into());
+    }
+    Ok(Call::Act {
+        action,
+        picture,
+        reason,
+    })
+}
+
+/// Whether it points at a place in a picture.
+fn points(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Move(_) | Action::Click { .. } | Action::Drag { .. } | Action::Scroll { .. }
+    )
+}
+
+/// Shortcuts, waiting, opening and switching do not depend on what was seen.
+fn needs_picture(action: &Action) -> bool {
+    !matches!(
+        action,
+        Action::Wait(_) | Action::Open(_) | Action::Window { .. } | Action::Keys(_)
+    )
+}
+
+fn read_steps(parts: &Parts) -> Result<Call, String> {
+    parts.only("\"steps\"", &["action", "picture", "steps", "reason"])?;
+    let picture = parts.picture()?;
+    let list = parts
+        .get("steps")
+        .and_then(Value::as_array)
+        .filter(|list| (1..=STEPS_AT_MOST).contains(&list.len()))
+        .ok_or("Give \"steps\" as a list of 1 to 10 actions.")?;
+    let mut steps = Vec::new();
+    for (i, step) in list.iter().enumerate() {
+        let number = i + 1;
+        let step = step
+            .as_object()
+            .ok_or_else(|| format!("Step {number} is not an action."))?;
+        let step = Parts(step);
+        let what = step
+            .text("action")
+            .map_err(|why| format!("Step {number}: {why}"))?;
+        if what == "steps" {
+            return Err(format!("Step {number}: steps cannot hold steps."));
+        }
+        let (action, reason) =
+            read_one(&step, &what, &[]).map_err(|why| format!("Step {number}: {why}"))?;
+        if i > 0 && points(&action) {
+            return Err(format!(
+                "Step {number}: only the first step may point at the picture. Send the rest after \
+                 a new look."
+            ));
+        }
+        steps.push((action, reason));
+    }
+    if picture.is_none() && steps.iter().any(|(action, _)| needs_picture(action)) {
+        return Err("Say which picture these were decided on. Look first if you have none.".into());
+    }
+    Ok(Call::Steps { steps, picture })
+}
+
+/// One action and its reason, every value checked.
+fn read_one(parts: &Parts, what: &str, extra: &[&str]) -> Result<(Action, String), String> {
+    let allowed: &[&str] = match what {
         "move" => &["x", "y"],
         "click" => &["x", "y", "name", "button", "times"],
         "drag" => &["x", "y", "to_x", "to_y", "name"],
@@ -319,9 +405,8 @@ fn read_act(parts: &Parts) -> Result<Call, String> {
         "show" | "minimize" | "maximize" | "close" => &["window"],
         _ => return Err("There is no such action.".into()),
     };
-    let allowed = [allowed, &["action", "picture", "reason"]].concat();
+    let allowed = [allowed, &["action", "reason"], extra].concat();
     parts.only(&format!("\"{what}\""), &allowed)?;
-    let picture = parts.picture()?;
     let named = || {
         parts
             .text("name")
@@ -333,7 +418,7 @@ fn read_act(parts: &Parts) -> Result<Call, String> {
             id: parts.text("window")?,
         })
     };
-    let action = match what.as_str() {
+    let action = match what {
         "move" => Action::Move(parts.point("x", "y")?),
         "click" => Action::Click {
             at: parts.point("x", "y")?,
@@ -366,21 +451,13 @@ fn read_act(parts: &Parts) -> Result<Call, String> {
         "maximize" => window(WindowAction::Maximize)?,
         _ => window(WindowAction::Close)?,
     };
-    let free = matches!(
-        action,
-        Action::Wait(_) | Action::Open(_) | Action::Window { .. }
-    );
-    if picture.is_none() && !free {
-        return Err("Say which picture this was decided on. Look first if you have none.".into());
-    }
     if let Err(Trouble::Refused(why)) = act::check(&action) {
         return Err(why);
     }
-    Ok(Call::Act {
+    Ok((
         action,
-        picture,
-        reason: parts.maybe_text("reason")?.unwrap_or_default().into(),
-    })
+        parts.maybe_text("reason")?.unwrap_or_default().into(),
+    ))
 }
 
 fn read_draw(parts: &Parts) -> Result<Call, String> {
@@ -617,6 +694,7 @@ impl Hands {
                 picture,
                 reason,
             } => self.act(ticket, action, picture, reason),
+            Call::Steps { steps, picture } => self.steps(ticket, steps, picture),
             Call::Draw {
                 picture,
                 shape,
@@ -655,13 +733,28 @@ impl Hands {
         picture: Option<u64>,
         reason: String,
     ) -> Result<Answer, Trouble> {
-        let shot = match picture {
-            Some(number) => number,
-            None if matches!(action, Action::Wait(_)) => 0,
-            // Opening and switching do not depend on what was seen.
-            None => act::look(&self.guard, ticket)?.shot.id,
-        };
-        if !matches!(action, Action::Wait(_)) {
+        let start = self.guard.system().now();
+        let (done, _) = self.perform(ticket, action, picture, reason)?;
+        let took = (self.guard.system().now() - start).as_secs_f32();
+        match done {
+            Some(seen) => self.show(&format!("Done in {took:.1} s. "), &[seen]),
+            None => Ok(Answer::said(
+                "Done, but I could not see the result. Do not do it again: look first.",
+            )),
+        }
+    }
+
+    /// Do one action. Also gives the window that was in front when it was
+    /// decided on.
+    fn perform(
+        &self,
+        ticket: Ticket,
+        action: Action,
+        picture: Option<u64>,
+        reason: String,
+    ) -> Result<(act::Done, Option<String>), Trouble> {
+        let waits = matches!(action, Action::Wait(_));
+        if !waits {
             self.guard.hands_off(ticket)?;
             act::leave_own(&self.guard, ticket)?;
             let now = self.guard.system().now();
@@ -670,19 +763,89 @@ impl Hands {
                 .unwrap_or_else(|e| e.into_inner())
                 .get_or_insert(now);
         }
-        let start = self.guard.system().now();
+        let shot = match picture {
+            Some(number) => self.guard.shot(ticket, number)?,
+            None if waits => {
+                let done = act::run(
+                    &self.guard,
+                    ticket,
+                    &Request {
+                        action,
+                        shot: 0,
+                        reason,
+                    },
+                )?;
+                return Ok((done, None));
+            }
+            // Shortcuts, opening and switching do not depend on what was seen.
+            None => act::look(&self.guard, ticket)?.shot,
+        };
+        let front = shot.front.as_ref().map(|front| front.id.clone());
         let request = Request {
             action,
-            shot,
+            shot: shot.id,
             reason,
         };
-        let done = act::run(&self.guard, ticket, &request)?;
+        Ok((act::run(&self.guard, ticket, &request)?, front))
+    }
+
+    /// Several actions, one answer. Stops at the first that is refused, or
+    /// when a window turns up that no step asked for.
+    fn steps(
+        &self,
+        ticket: Ticket,
+        steps: Vec<(Action, String)>,
+        picture: Option<u64>,
+    ) -> Result<Answer, Trouble> {
+        let start = self.guard.system().now();
+        let total = steps.len();
+        let mut picture = picture;
+        let mut last = None;
+        for (i, (action, reason)) in steps.into_iter().enumerate() {
+            let number = i + 1;
+            if i > 0 {
+                self.guard.between_actions(ticket)?;
+            }
+            let switches = matches!(action, Action::Open(_) | Action::Window { .. });
+            let (done, before) = match self.perform(ticket, action, picture, reason) {
+                Ok(done) => done,
+                Err(Trouble::Refused(why)) => {
+                    let seen = act::look(&self.guard, ticket)?;
+                    let mut answer = self.show(
+                        &format!(
+                            "{}Step {number} not done: {why} The steps after it were not done. ",
+                            done_before(number)
+                        ),
+                        &[seen],
+                    )?;
+                    answer.failed = true;
+                    return Ok(answer);
+                }
+                Err(ended) => return Err(ended),
+            };
+            let Some(seen) = done else {
+                return Ok(Answer::said(format!(
+                    "Steps 1 to {number} done, but I could not see the result, so the rest were \
+                     not done. Do not do them again: look first."
+                )));
+            };
+            let now_front = seen.shot.front.as_ref().map(|front| front.id.clone());
+            if !switches && number < total && before.is_some() && now_front != before {
+                return self.show(
+                    &format!(
+                        "Steps 1 to {number} done. Then another window came to the front, so the \
+                         rest were not done. Look at it before you go on. "
+                    ),
+                    &[seen],
+                );
+            }
+            picture = Some(seen.shot.id);
+            last = Some(seen);
+        }
         let took = (self.guard.system().now() - start).as_secs_f32();
-        match done {
-            Some(seen) => self.show(&format!("Done in {took:.1} s. "), &[seen]),
-            None => Ok(Answer::said(
-                "Done, but I could not see the result. Do not do it again: look first.",
-            )),
+        match last {
+            Some(seen) => self.show(&format!("All {total} steps done in {took:.1} s. "), &[seen]),
+            None => Ok(Answer::said("There were no steps.")),
         }
     }
 
@@ -694,13 +857,28 @@ impl Hands {
                 answer.text += "\n";
             }
             answer.text += &facts(&self.guard, &seen.shot);
-            answer.text += &things(&self.guard, &seen.shot);
-            match jpeg::shrink(&seen.picture, size) {
+            // Windows lists the things while the picture is made smaller.
+            let (listed, file) = std::thread::scope(|scope| {
+                let listed = scope.spawn(|| things(&self.guard, &seen.shot));
+                let file = jpeg::shrink(&seen.picture, size);
+                (listed.join().unwrap_or_default(), file)
+            });
+            answer.text += &listed;
+            match file {
                 Some(file) => answer.pictures.push(file),
                 None => answer.text += " The picture itself could not be made.",
             }
         }
         Ok(answer)
+    }
+}
+
+/// What was done before a step that was refused.
+fn done_before(number: usize) -> String {
+    match number {
+        1 => String::new(),
+        2 => "Step 1 done. ".into(),
+        _ => format!("Steps 1 to {} done. ", number - 1),
     }
 }
 

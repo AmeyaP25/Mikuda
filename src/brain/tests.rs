@@ -986,3 +986,105 @@ fn no_list_without_a_window_in_front_or_named_things() {
         .unwrap();
     assert!(!look.text.contains("Things in the front window"));
 }
+
+fn pressed(desk: &Pretend) -> Vec<char> {
+    desk.world()
+        .sent
+        .iter()
+        .filter_map(|(_, input)| match input {
+            Input::KeyDown(crate::input::Key::Char(key)) => Some(*key),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn shortcuts_need_no_look_and_steps_come_back_as_one_answer() {
+    let rig = rig();
+    let steps = json!({"action": "steps", "steps": [
+        {"action": "keys", "keys": "Ctrl+L"},
+        {"action": "keys", "keys": "Ctrl+C", "reason": "copy the link"},
+    ]});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("act", &steps))
+        .unwrap();
+    assert!(!answer.failed, "{}", answer.text);
+    assert!(
+        answer.text.starts_with("All 2 steps done"),
+        "{}",
+        answer.text
+    );
+    assert_eq!(answer.pictures.len(), 1);
+    assert_eq!(pressed(&rig.desk), ['l', 'c']);
+    let one = json!({"action": "keys", "keys": "Ctrl+T"});
+    let answer = rig.hands.run(rig.ticket, hands::read("act", &one)).unwrap();
+    assert!(answer.text.starts_with("Done"), "{}", answer.text);
+    assert_eq!(pressed(&rig.desk), ['l', 'c', 't']);
+}
+
+#[test]
+fn steps_are_checked_before_any_is_done() {
+    let key = |keys: &str| json!({"action": "keys", "keys": keys});
+    let click = json!({"action": "click", "x": 0.5, "y": 0.5, "name": "Save"});
+    let typing = json!({"action": "type", "text": "hi"});
+    for (steps, part) in [
+        (json!([key("Ctrl+L"), click.clone()]), "only the first step"),
+        (json!([key("Ctrl+L"), typing.clone()]), "which picture"),
+        (
+            json!([{"action": "steps", "steps": []}]),
+            "cannot hold steps",
+        ),
+        (json!([]), "1 to 10"),
+        (json!(vec![key("Tab"); 11]), "1 to 10"),
+        (json!([key("Ctrl+Nothing")]), "Step 1"),
+    ] {
+        let input = json!({"action": "steps", "steps": steps});
+        match hands::read("act", &input) {
+            Err(why) => assert!(why.contains(part), "{why} / {part}"),
+            Ok(_) => panic!("{input}"),
+        }
+    }
+    let first_points = json!({"action": "steps", "picture": 1, "steps": [click, typing]});
+    assert!(hands::read("act", &first_points).is_ok());
+    let typing = json!({"action": "type", "text": "hi"});
+    assert!(hands::read("act", &typing).is_err());
+}
+
+#[test]
+fn steps_stop_when_a_window_turns_up_that_no_step_asked_for() {
+    let rig = rig();
+    // Ctrl+L is 4 inputs; then a dialog comes to the front.
+    rig.desk.after_inputs(
+        4,
+        change(|world| world.front = Some(pretend::front("2", "dialog"))),
+    );
+    let steps = json!({"action": "steps", "steps": [
+        {"action": "keys", "keys": "Ctrl+L"},
+        {"action": "keys", "keys": "Ctrl+C"},
+    ]});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("act", &steps))
+        .unwrap();
+    assert!(
+        answer.text.contains("another window came to the front"),
+        "{}",
+        answer.text
+    );
+    assert_eq!(pressed(&rig.desk), ['l']);
+}
+
+#[test]
+fn a_risky_shortcut_still_asks_without_a_picture() {
+    let rig = rig();
+    let delete = json!({"action": "keys", "keys": "Delete"});
+    let _ = rig.hands.run(rig.ticket, hands::read("act", &delete));
+    let asked = rig.screen.asked.lock().unwrap().clone();
+    assert!(
+        asked
+            .iter()
+            .any(|(_, question)| question.contains("Delete")),
+        "{asked:?}"
+    );
+}
