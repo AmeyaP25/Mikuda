@@ -138,7 +138,18 @@ Rules: only apps on a short trusted list. The user approves and signs in once, a
 
 Rules: commands come only from the microphone. The PC's sound is content, like words on the screen, and is never recorded unless asked. With a cloud brain, the clip's text leaves the PC; say so the first time. **No sound can ever confirm:** the user asked for "ok, delete" by voice on 2026-12-18 and it was refused, as voice cannot tell the user from a video, another person or Mikuda's own voice. A real click is still needed.
 
-## 5. Log
+## 5. Repeat mode (asked for on 2026-12-18, no phase yet)
+
+Say a repeated task once; Mikuda repeats it with no model, so no tokens are spent. Reels are one example, not the only one.
+
+- [ ] **Simple repeats, no model at all:** "scroll down every 20 seconds", "press down every 15 to 20 seconds", understood like instant commands
+- [ ] **Harder repeats, the model once:** the brain does it one time; Mikuda saves the steps that worked (keys, scrolls, clicks with the name of what was clicked) and replays them with no model
+- [ ] **Each repeat checks first:** the same app is in front, and a click target still has the same name. If not, stop and say so, or ask the brain once to look again. A little random time between repeats when asked ("15 to 20 s")
+- [ ] The bar shows "Repeating: … · 14 done" with Stop
+
+Rules: touching the mouse or keyboard pauses it, Esc twice stops it, "continue" said or typed starts it again. **Risky steps are never repeated by themselves:** each still needs a real click, or the repeat refuses them. A limit of 1 hour or 200 repeats unless the user says more. `safety.md` section 9 (the 4th same action is refused) stays for models; a repeat the user asked for, bounded and checked, is allowed. Change `safety.md` only when this is built, and tell the user.
+
+## 6. Log
 
 | Date | Phase | What happened |
 |---|---|---|
@@ -168,3 +179,4 @@ Rules: commands come only from the microphone. The PC's sound is content, like w
 | 2026-12-18 | N7 | The user said every other live test passed: 2 (icon), 15, 16 (Claude Code types in Notepad), 21 to 23 (voice), 24 to 35 (instant commands typed and by voice, files, timers, app window, `run.bat`, `doctor`, `do`, memory). These are ticked on the user's word; the memory number was not written down. **Not done:** 17 (no `ANTHROPIC_API_KEY` on this PC), 18 (no local model chosen), 19 and 20 (Claude Code's settings do not name this Mikuda; Codex still names the old version's program). The name check on a real "Send" button was not tried on its own, so that N2 line stays open |
 | 2026-12-18 | N7 | **Asked for by the user, put in section 4 for later:** tap to talk, the name needed while the PC plays sound, choosing the microphone, "what is this reel saying?" from the PC's own sound, and finding files by words. **Refused:** confirming by voice ("ok, delete"), as it would weaken safety; a real click stays the only yes |
 | 2026-12-18 | N7 | **License:** the user chose MIT (`LICENSE`, `Cargo.toml`). `THIRD-PARTY-NOTICES.md` lists the 131 libraries for Windows, Mac and Linux with their own license texts, taken from their packages, and the parts downloaded separately (llama.cpp, whisper.cpp, `base.en`, sherpa-onnx, ONNX Runtime, Kokoro). All are MIT, Apache, BSD, Zlib, Unicode or IJG; `self_cell` and `r-efi` also offer GPL or LGPL, and are used under Apache or MIT. `harfrust` and `r-efi` ship no license file; their license is named. **Not checked:** the downloaded parts' notices are kept in the data folder, not yet shipped with the program (needed for an installer, N8 and N9) |
+| 2026-12-18 | N7 | **Asked for by the user, put in section 5 for later:** a repeat mode that does a task again and again with no model, so no tokens are spent |
