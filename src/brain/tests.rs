@@ -1245,3 +1245,145 @@ fn a_things_own_shortcut_is_listed() {
         look.text
     );
 }
+
+fn listed(kind: &'static str, name: &str, x: i32) -> crate::system::Thing {
+    crate::system::Thing {
+        kind,
+        name: name.into(),
+        address: None,
+        keys: None,
+        area: crate::screen::Rect {
+            x,
+            y: 200,
+            width: 100,
+            height: 30,
+        },
+    }
+}
+
+#[test]
+fn later_steps_click_by_name_and_checks_need_no_picture() {
+    let rig = rig();
+    rig.desk.world().things = vec![
+        listed("link", "Funny Cats Compilation", 300),
+        listed("button", "Export as PDF", 500),
+    ];
+    // Ctrl+L is 4 inputs; the click moves there, then the page changes.
+    rig.desk.after_inputs(
+        6,
+        change(|world| world.front.as_mut().unwrap().title = "Watching cats - YouTube".into()),
+    );
+    let steps = json!({"action": "steps", "steps": [
+        {"action": "keys", "keys": "Ctrl+L", "expect": "funny cat compilation"},
+        {"action": "click", "name": "Funny Cats Compilation", "expect": "watching cats"},
+    ]});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("act", &steps))
+        .unwrap();
+    assert!(!answer.failed, "{}", answer.text);
+    assert!(answer.text.contains("the checks held"), "{}", answer.text);
+    assert!(answer.text.contains("was not sent"), "{}", answer.text);
+    assert!(answer.pictures.is_empty());
+    // Clicked at the middle of the link.
+    let moved: Vec<(i32, i32)> = rig
+        .desk
+        .world()
+        .sent
+        .iter()
+        .filter_map(|(_, input)| match input {
+            Input::MoveTo(x, y) => Some((*x, *y)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(moved.last(), Some(&(350, 215)), "{moved:?}");
+}
+
+#[test]
+fn a_failed_check_stops_the_steps_and_shows_the_screen() {
+    let rig = rig();
+    let steps = json!({"action": "steps", "steps": [
+        {"action": "keys", "keys": "Ctrl+L", "expect": "a page that never comes"},
+        {"action": "keys", "keys": "Ctrl+C"},
+    ]});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("act", &steps))
+        .unwrap();
+    assert!(answer.failed);
+    assert!(
+        answer.text.contains("the check of step 1 failed"),
+        "{}",
+        answer.text
+    );
+    assert_eq!(answer.pictures.len(), 1);
+    assert_eq!(pressed(&rig.desk), ['l']);
+}
+
+#[test]
+fn a_name_that_is_not_clear_is_not_clicked() {
+    let rig = rig();
+    rig.desk.world().things = vec![
+        listed("button", "Export", 300),
+        listed("button", "Export", 500),
+    ];
+    for (name, part) in [
+        ("Export", "2 things are named"),
+        ("Import", "Nothing named"),
+    ] {
+        let steps = json!({"action": "steps", "steps": [
+            {"action": "keys", "keys": "Ctrl+L"},
+            {"action": "click", "name": name},
+        ]});
+        let answer = rig
+            .hands
+            .run(rig.ticket, hands::read("act", &steps))
+            .unwrap();
+        assert!(answer.failed);
+        assert!(answer.text.contains(part), "{}", answer.text);
+    }
+    let clicked = rig
+        .desk
+        .world()
+        .sent
+        .iter()
+        .any(|(_, input)| matches!(input, Input::ButtonDown(_)));
+    assert!(!clicked);
+}
+
+#[test]
+fn checks_and_clicks_by_name_are_read_strictly() {
+    let key = json!({"action": "keys", "keys": "Ctrl+L"});
+    for (step, part) in [
+        (
+            json!({"action": "keys", "keys": "Tab", "expect": " ... "}),
+            "words or numbers",
+        ),
+        (
+            json!({"action": "keys", "keys": "Tab", "expect": "x".repeat(121)}),
+            "at most 120",
+        ),
+        (json!({"action": "click"}), "\"name\""),
+        (
+            json!({"action": "click", "name": "Save", "times": 4}),
+            "1, 2 or 3",
+        ),
+        (
+            json!({"action": "click", "name": "Save", "text": "hi"}),
+            "does not belong",
+        ),
+        (
+            json!({"action": "click", "name": "Save", "x": 0.5}),
+            "\"y\"",
+        ),
+    ] {
+        let input = json!({"action": "steps", "steps": [key.clone(), step]});
+        match hands::read("act", &input) {
+            Err(why) => assert!(why.contains(part), "{why} / {part}"),
+            Ok(_) => panic!("{input}"),
+        }
+    }
+    // A click by name needs no picture, even first.
+    let by_name = json!({"action": "steps", "steps": [{"action": "click", "name": "Save", "expect": "Saved"}]});
+    assert!(hands::read("act", &by_name).is_ok());
+}

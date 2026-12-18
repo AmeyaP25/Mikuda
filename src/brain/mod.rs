@@ -222,7 +222,10 @@ fn about(acts: bool) -> String {
          it at once with that picture's number, and look only when you need to see. Give the number of the newest picture with each action.\n\
          - Be quick. Shortcuts in the window in front, such as copy, paste, a new tab, the \
          address bar or undo, need no look first: send them as keys at once. Put the actions you \
-         can already plan into one act with steps, as each answer costs time.\n\
+         can already plan into one act with steps, as each answer costs time. After the first \
+         step, click by the thing's name alone; give each step that changes the page or window \
+         an expect with a few words of the title or of something that should then show, so \
+         Mikuda checks it without asking you. Field contents are never read, so do not expect them.\n\
          - Each picture comes with a list of the things in the front window from Windows, with \
          their exact places. Click at those places when the thing is listed; use the picture for \
          the rest. When the job is about how something looks, look with size 1568.\n\

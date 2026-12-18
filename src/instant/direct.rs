@@ -37,7 +37,7 @@ const EMPTY: [&str; 30] = [
 ];
 
 /// Small letters and numbers, one word each.
-fn plain_words(text: &str) -> Vec<String> {
+pub fn plain_words(text: &str) -> Vec<String> {
     text.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
@@ -46,7 +46,7 @@ fn plain_words(text: &str) -> Vec<String> {
 }
 
 /// "cats" and "cat" are the same word here.
-fn same_word(a: &str, b: &str) -> bool {
+pub fn same_word(a: &str, b: &str) -> bool {
     let one = |word: &str| -> String {
         if word.len() > 3 {
             word.strip_suffix('s').unwrap_or(word).to_string()

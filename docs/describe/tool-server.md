@@ -14,7 +14,7 @@ Phase N4. Lets Claude Code, Codex and others see and use the screen through Miku
 
 - **No tool can confirm or resume.** Both need the user. The old version let a tool resume; that is closed now.
 - `act` names the picture it was decided on. An old one is refused. Keys, waiting, opening and switching need none (phase F): Mikuda looks itself, without sending the picture, and every check still runs.
-- In `steps`, only the first may point at the picture. Each later step waits for the screen to settle and is checked against a new picture of Mikuda's own. A step that is refused, or a window that comes to the front when no step asked for one, stops the rest, and the answer says which were done.
+- In `steps`, only the first may point at the picture. Later clicks give only a name, and Mikuda finds the one clear thing with that name in the newest list. Each later step waits for the screen to settle and is checked against a new picture of Mikuda's own. A step may also carry `expect`: words that must then be in the window title, the page address or a name in the list. Mikuda checks them with no model, waits up to 3 s, and stops the rest if they do not show. When the last check holds, the answer has the list but no picture. A step that is refused, or a window that comes to the front when no step asked for one, stops the rest, and the answer says which were done.
 
 ## 2. Rules of the pipe
 

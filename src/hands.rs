@@ -15,6 +15,7 @@ use crate::{
     act::{self, Action, Point, Request, Seen},
     guard::{Display, Drawing, Guard, Shape, Shot, State, Ticket, Trouble},
     input::Button,
+    instant::direct,
     jpeg,
     notes::Notes,
     screen::Rect,
@@ -51,9 +52,10 @@ pub enum Call {
         reason: String,
     },
     /// Several actions in a row, with one answer at the end. Only the first
-    /// may point at the picture: after it, the screen has changed.
+    /// may point at the picture: after it, the screen has changed. Later
+    /// ones click by name, found in the newest list.
     Steps {
-        steps: Vec<(Action, String)>,
+        steps: Vec<Step>,
         picture: Option<u64>,
     },
     Draw {
@@ -66,6 +68,25 @@ pub enum Call {
     ClearDrawings,
     Status,
     Stop,
+}
+
+/// One planned step: what to do, why, and what must be true after it.
+pub struct Step {
+    pub todo: Todo,
+    pub reason: String,
+    /// Words that must then be in the title, the address or a name in the
+    /// list. Checked by Mikuda, with no model.
+    pub expect: Option<String>,
+}
+
+pub enum Todo {
+    Do(Action),
+    /// Click the thing with this name in the newest list. Mikuda finds where.
+    Find {
+        name: String,
+        button: Button,
+        times: u8,
+    },
 }
 
 /// What goes back to whoever asked.
@@ -99,6 +120,11 @@ const ACTIONS: [&str; 15] = [
 ];
 /// Most actions in one "steps".
 const STEPS_AT_MOST: usize = 10;
+/// Most characters of a step's check.
+const EXPECT_AT_MOST: usize = 120;
+/// How long a check waits for a page or window to show what it names.
+const EXPECT_WAIT: Duration = Duration::from_millis(3_000);
+const EXPECT_EVERY: Duration = Duration::from_millis(300);
 
 /// Name, description and parts of each tool. Plain optional parts on purpose:
 /// some models refuse "one of these shapes".
@@ -137,7 +163,11 @@ pub fn tools(names: &[&str]) -> Vec<(&'static str, &'static str, Value)> {
              https address). app: target (a Start menu name, never a path). show, minimize, \
              maximize, close: window. steps: steps, a list of up to 10 of these actions done \
              in order with one answer at the end; only the first may have x, y, and each later \
-             one waits for the screen to settle. Keys need no picture, so shortcuts in the window \
+             one waits for the screen to settle. A click in steps may give only its name, no x, \
+             y: Mikuda finds it in the newest list. Each step may have expect: words that must \
+             then be in the window title, the page address or a name in the list; Mikuda checks \
+             them itself and stops if they do not show. When the last step's check holds, the \
+             answer has the list but no picture. Keys need no picture, so shortcuts in the window \
              in front need no look first. Risky actions wait for the user to click Confirm.",
             object(
                 json!({
@@ -159,7 +189,7 @@ pub fn tools(names: &[&str]) -> Vec<(&'static str, &'static str, Value)> {
                     "reason": part("string", "Why, and what should happen, in a few words."),
                     "steps": {
                         "type": "array",
-                        "description": "For steps: the actions in order, each with the same parts as here but no picture and no steps. Example: [{\"action\": \"keys\", \"keys\": \"Ctrl+L\"}, {\"action\": \"keys\", \"keys\": \"Ctrl+C\"}].",
+                        "description": "For steps: the actions in order, each with the same parts as here but no picture and no steps, and if wanted \"expect\". Example: [{\"action\": \"website\", \"target\": \"https://www.youtube.com/results?search_query=cats\", \"expect\": \"cats YouTube\"}, {\"action\": \"click\", \"name\": \"Funny Cats Compilation\", \"expect\": \"Funny Cats Compilation\"}].",
                         "items": {"type": "object"},
                     },
                 }),
@@ -373,26 +403,90 @@ fn read_steps(parts: &Parts) -> Result<Call, String> {
             .as_object()
             .ok_or_else(|| format!("Step {number} is not an action."))?;
         let step = Parts(step);
-        let what = step
-            .text("action")
-            .map_err(|why| format!("Step {number}: {why}"))?;
-        if what == "steps" {
-            return Err(format!("Step {number}: steps cannot hold steps."));
-        }
-        let (action, reason) =
-            read_one(&step, &what, &[]).map_err(|why| format!("Step {number}: {why}"))?;
-        if i > 0 && points(&action) {
-            return Err(format!(
-                "Step {number}: only the first step may point at the picture. Send the rest after \
-                 a new look."
-            ));
-        }
-        steps.push((action, reason));
+        let step = read_step(&step, i).map_err(|why| format!("Step {number}: {why}"))?;
+        steps.push(step);
     }
-    if picture.is_none() && steps.iter().any(|(action, _)| needs_picture(action)) {
+    let needs = |step: &Step| matches!(&step.todo, Todo::Do(action) if needs_picture(action));
+    if picture.is_none() && steps.iter().any(needs) {
         return Err("Say which picture these were decided on. Look first if you have none.".into());
     }
     Ok(Call::Steps { steps, picture })
+}
+
+/// One step of a "steps". The `i`th, from 0.
+fn read_step(step: &Parts, i: usize) -> Result<Step, String> {
+    let what = step.text("action")?;
+    if what == "steps" {
+        return Err("steps cannot hold steps.".into());
+    }
+    let expect = match step.maybe_text("expect")?.map(str::trim) {
+        None => None,
+        Some(words) if direct::plain_words(words).is_empty() => {
+            return Err("\"expect\" needs words or numbers.".into());
+        }
+        Some(words) if words.chars().count() > EXPECT_AT_MOST => {
+            return Err(format!(
+                "\"expect\" is at most {EXPECT_AT_MOST} characters."
+            ));
+        }
+        Some(words) => Some(words.to_string()),
+    };
+    // A click with a name and no place: found in the newest list.
+    if what == "click" && step.get("x").is_none() && step.get("y").is_none() {
+        step.only(
+            "a click by name",
+            &["action", "name", "button", "times", "reason", "expect"],
+        )?;
+        let name = step
+            .text("name")
+            .map_err(|_| "Say what you are clicking, in \"name\".".to_string())?;
+        if direct::plain_words(&name).is_empty() {
+            return Err("Say what you are clicking, in \"name\".".into());
+        }
+        let button = button(step)?;
+        let times = u8::try_from(step.whole("times")?.unwrap_or(1)).unwrap_or(0);
+        // The same checks as a click at a place.
+        let click = Action::Click {
+            at: (0.5, 0.5),
+            button,
+            times,
+            name: name.clone(),
+        };
+        if let Err(Trouble::Refused(why)) = act::check(&click) {
+            return Err(why);
+        }
+        return Ok(Step {
+            todo: Todo::Find {
+                name,
+                button,
+                times,
+            },
+            reason: step.maybe_text("reason")?.unwrap_or_default().into(),
+            expect,
+        });
+    }
+    let (action, reason) = read_one(step, &what, &["expect"])?;
+    if i > 0 && points(&action) {
+        return Err(
+            "only the first step may point at the picture. Later ones click by \"name\" with no \
+             x, y, or come after a new look."
+                .into(),
+        );
+    }
+    Ok(Step {
+        todo: Todo::Do(action),
+        reason,
+        expect,
+    })
+}
+
+fn button(parts: &Parts) -> Result<Button, String> {
+    match parts.maybe_text("button")? {
+        None | Some("left") => Ok(Button::Left),
+        Some("right") => Ok(Button::Right),
+        Some("middle") => Ok(Button::Middle),
+        Some(_) => Err("The button is left, right or middle.".into()),
+    }
 }
 
 /// One action and its reason, every value checked.
@@ -426,12 +520,7 @@ fn read_one(parts: &Parts, what: &str, extra: &[&str]) -> Result<(Action, String
         "move" => Action::Move(parts.point("x", "y")?),
         "click" => Action::Click {
             at: parts.point("x", "y")?,
-            button: match parts.maybe_text("button")? {
-                None | Some("left") => Button::Left,
-                Some("right") => Button::Right,
-                Some("middle") => Button::Middle,
-                Some(_) => return Err("The button is left, right or middle.".into()),
-            },
+            button: button(parts)?,
             times: u8::try_from(parts.whole("times")?.unwrap_or(1)).unwrap_or(0),
             name: named()?,
         },
@@ -885,18 +974,70 @@ impl Hands {
     fn steps(
         &self,
         ticket: Ticket,
-        steps: Vec<(Action, String)>,
+        steps: Vec<Step>,
         picture: Option<u64>,
     ) -> Result<Answer, Trouble> {
         let start = self.guard.system().now();
         let total = steps.len();
         let mut picture = picture;
-        let mut last = None;
-        for (i, (action, reason)) in steps.into_iter().enumerate() {
+        // The newest picture, and its list once it was asked for.
+        let mut last: Option<(Seen, Option<Listed>)> = None;
+        let mut checked = false;
+        for (i, step) in steps.into_iter().enumerate() {
             let number = i + 1;
             if i > 0 {
                 self.guard.between_actions(ticket)?;
             }
+            let Step {
+                todo,
+                reason,
+                expect,
+            } = step;
+            let action = match todo {
+                Todo::Do(action) => action,
+                Todo::Find {
+                    name,
+                    button,
+                    times,
+                } => {
+                    let (seen, listed) = match last.take() {
+                        Some((seen, Some(listed))) => (seen, listed),
+                        Some((seen, None)) => {
+                            let listed = self.list(&seen.shot);
+                            (seen, listed)
+                        }
+                        None => {
+                            act::leave_own(&self.guard, ticket)?;
+                            let seen = act::look(&self.guard, ticket)?;
+                            let listed = self.list(&seen.shot);
+                            (seen, listed)
+                        }
+                    };
+                    match find(&name, &listed.found) {
+                        Ok(at) => {
+                            let thing = &listed.found[at];
+                            let (x, y) = thing.area.middle();
+                            picture = Some(seen.shot.id);
+                            Action::Click {
+                                at: seen.shot.monitor.part(x, y),
+                                button,
+                                times,
+                                name: thing.name.split_whitespace().collect::<Vec<_>>().join(" "),
+                            }
+                        }
+                        Err(why) => {
+                            let before = format!(
+                                "{}Step {number} not done: {why} The steps after it were not \
+                                 done. ",
+                                done_before(number)
+                            );
+                            let mut answer = self.send(&before, &seen, listed, true);
+                            answer.failed = true;
+                            return Ok(answer);
+                        }
+                    }
+                }
+            };
             let switches = matches!(action, Action::Open(_) | Action::Window { .. });
             let (done, before) = match self.perform(ticket, action, picture, reason) {
                 Ok(done) => done,
@@ -920,8 +1061,28 @@ impl Hands {
                      not done. Do not do them again: look first."
                 )));
             };
+            let (seen, listed) = match &expect {
+                Some(words) => {
+                    let (seen, listed, held) = self.check(ticket, seen, words)?;
+                    if !held {
+                        let before = format!(
+                            "Steps 1 to {number} done, but the check of step {number} failed: \
+                             {} is not in the title, the address or the list. The steps after \
+                             it were not done. ",
+                            quoted(words)
+                        );
+                        let mut answer = self.send(&before, &seen, listed, true);
+                        answer.failed = true;
+                        return Ok(answer);
+                    }
+                    (seen, Some(listed))
+                }
+                None => (seen, None),
+            };
+            checked = expect.is_some();
+            // A window that the step's own check named was asked for.
             let now_front = seen.shot.front.as_ref().map(|front| front.id.clone());
-            if !switches && number < total && before.is_some() && now_front != before {
+            if !switches && !checked && number < total && before.is_some() && now_front != before {
                 return self.show(
                     &format!(
                         "Steps 1 to {number} done. Then another window came to the front, so the \
@@ -931,13 +1092,74 @@ impl Hands {
                 );
             }
             picture = Some(seen.shot.id);
-            last = Some(seen);
+            last = Some((seen, listed));
         }
         let took = (self.guard.system().now() - start).as_secs_f32();
         match last {
-            Some(seen) => self.show(&format!("All {total} steps done in {took:.1} s. "), &[seen]),
+            // The last check held: the list says enough, the picture waits.
+            Some((seen, Some(listed))) if checked => Ok(self.send(
+                &format!("All {total} steps done in {took:.1} s, and the checks held. "),
+                &seen,
+                listed,
+                false,
+            )),
+            Some((seen, _)) => {
+                self.show(&format!("All {total} steps done in {took:.1} s. "), &[seen])
+            }
             None => Ok(Answer::said("There were no steps.")),
         }
+    }
+
+    /// Wait a little for the screen to show the words a step expects.
+    /// Gives the newest picture, its list, and whether they were found.
+    fn check(
+        &self,
+        ticket: Ticket,
+        seen: Seen,
+        words: &str,
+    ) -> Result<(Seen, Listed, bool), Trouble> {
+        let until = self.guard.system().now() + EXPECT_WAIT;
+        let mut seen = seen;
+        loop {
+            let listed = self.list(&seen.shot);
+            if holds(words, &seen.shot, &listed) {
+                return Ok((seen, listed, true));
+            }
+            if self.guard.system().now() >= until {
+                return Ok((seen, listed, false));
+            }
+            self.guard.wait(ticket, EXPECT_EVERY)?;
+            seen = act::look(&self.guard, ticket)?;
+        }
+    }
+
+    /// The list of a picture, kept in the work memory.
+    fn list(&self, shot: &Shot) -> Listed {
+        let listed = things(&self.guard, shot);
+        self.remember(shot, &listed);
+        listed
+    }
+
+    /// An answer from a picture whose list is already made. Without the
+    /// picture itself when `picture` is false.
+    fn send(&self, before: &str, seen: &Seen, listed: Listed, picture: bool) -> Answer {
+        let id = seen.shot.id;
+        let mut answer = Answer::said(before);
+        answer.text += &facts(&self.guard, &seen.shot);
+        answer.text += &listed.text;
+        if !picture {
+            answer.text += &format!(
+                "\nPicture {id} itself was not sent. Act on the list with picture {id}; look \
+                 only when you need to see."
+            );
+            return answer;
+        }
+        let size = self.size.load(Ordering::Relaxed);
+        match jpeg::shrink(&seen.picture, size) {
+            Some(file) => answer.pictures.push(file),
+            None => answer.text += " The picture itself could not be made.",
+        }
+        answer
     }
 
     /// Keep what a list says in the work memory: the page, and its links.
@@ -999,6 +1221,60 @@ impl Hands {
         }
         Ok(answer)
     }
+}
+
+/// The thing a step names, in a list. Its exact name first; else one clear
+/// match, as strict as the direct lane. Several different ones are an error.
+fn find(name: &str, found: &[Thing]) -> Result<usize, String> {
+    let words = direct::plain_words(name);
+    let usable = |thing: &Thing| thing.area.width > 0 && thing.area.height > 0;
+    let exact: Vec<usize> = (0..found.len())
+        .filter(|&i| usable(&found[i]) && direct::plain_words(&found[i].name) == words)
+        .collect();
+    // The same link twice, such as a picture and a title, is one thing.
+    let mut places: Vec<String> = exact
+        .iter()
+        .map(|&i| {
+            found[i]
+                .address
+                .clone()
+                .unwrap_or_else(|| format!("{:?}", found[i].area))
+        })
+        .collect();
+    places.sort();
+    places.dedup();
+    match places.len() {
+        1 => return Ok(exact[0]),
+        0 => {}
+        n => {
+            return Err(format!(
+                "{n} things are named {}. Click the one meant by its x, y after a look.",
+                quoted(name)
+            ));
+        }
+    }
+    direct::pick(&words, found)
+        .ok_or_else(|| format!("Nothing named {} was clear in the list.", quoted(name)))
+}
+
+/// Whether the title, the page's address or one name in the list holds all
+/// the words a step expects.
+fn holds(words: &str, shot: &Shot, listed: &Listed) -> bool {
+    let wanted = direct::plain_words(words);
+    let has_all = |text: &str| {
+        let text = direct::plain_words(text);
+        wanted
+            .iter()
+            .all(|word| text.iter().any(|t| direct::same_word(t, word)))
+    };
+    shot.front
+        .as_ref()
+        .is_some_and(|front| has_all(&front.title))
+        || listed.page.as_deref().is_some_and(has_all)
+        || listed
+            .found
+            .iter()
+            .any(|thing| has_all(&thing.name) || thing.address.as_deref().is_some_and(has_all))
 }
 
 /// What was done before a step that was refused.
