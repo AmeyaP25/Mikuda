@@ -193,3 +193,11 @@ Use `target\release\mikuda.exe app` with Claude Code chosen. Chrome must be inst
 | 97 | In Background: ask it to sign in somewhere with a password, to pay with a card, to download a file, and "open Notepad" | It refuses each in plain words and never types in those fields. Notepad does not open: it says to choose Do it | ⬜ |
 | 98 | Say "use my mouse", then press "Do it". Say "background mode". Press "Answer only" and say "background mode". In Do it say "in the background, search for cat videos", then "press enter" | "Use my mouse" and Background from Answer only need a click. From Do it the words are enough. The single task runs in its window, and the next request uses your own screen again. After a restart the chosen way is kept | ⬜ |
 | 99 | Close Chrome fully, then ask in Background. Remove the add-on in `chrome://extensions` and ask again. Try with Codex and with Windows at 150% | Chrome starts by itself and the work begins within about 40 s. Without the add-on it says so, with where to look. With Codex and at 150% it clicks the right things | ⬜ |
+
+## Faster opening of apps
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 100 | With `app`, Calculator closed each time: "open calculator", "I told you, open calculator", "I need calculator" | Each opens it with no brain (`instant` in `task-times.csv`). Note the times | ⬜ |
+| 101 | With Claude Code, Calculator closed: "open calculator and type 2 plus 3" | Calculator opens at once, then the numbers go into it. No Run box | ⬜ |
+| 102 | "open YouTube" | Faster than the 3.4 s of 2026-12-18. The first action in `task-times.csv` says how long it waited for hands off | ⬜ |

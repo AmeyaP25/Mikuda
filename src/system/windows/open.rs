@@ -8,7 +8,7 @@ use std::{
 
 use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
 
-use super::wide;
+use super::{files, wide};
 use crate::system::Launch;
 
 /// Apps that come with Windows and may have no Start menu file. A short list on
@@ -62,10 +62,13 @@ pub fn open(launch: &Launch) -> Result<(), String> {
     launch.check()?;
     let target = match launch {
         Launch::Website(address) => address.clone(),
-        Launch::App(name) => app(name)
-            .ok_or("I found no app with that name.")?
-            .to_string_lossy()
-            .into_owned(),
+        Launch::App(name) => match (app(name), files::entry) {
+            (Some(path), _) => path.to_string_lossy().into_owned(),
+            (None, entry) => {
+                let found = entry(name).ok_or("I found no app with that name.")?;
+                format!("shell:AppsFolder\\{}", found.target())
+            }
+        },
         // Checked: no path, no option, no quotes.
         Launch::Entry(id) => format!("shell:AppsFolder\\{id}"),
     };

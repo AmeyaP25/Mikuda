@@ -22,7 +22,9 @@ Only whole, clear sentences. Anything else goes to the brain.
 
 - **"Open X" switches to X if it is already open.**
 - Misheard names are matched (1 or 2 letters, only if one app fits) **only to open**. Never to close or quit: a wrong guess could lose work.
-- Polite words are ignored. "F-I-G-M-A" is put together again.
+- Polite words are ignored. So is "I told you, ..." or "I said ...". "I need calculator" opens it, only with an exact name. "F-I-G-M-A" is put together again.
+- **"Open calculator and type 2":** the app opens at once, only with an exact name and never a website, and the brain does the rest with its window in front.
+- The answer does not wait for a picture nobody reads.
 - The apps come from the Start menu list, read in the background at the start.
 - Only the **end** of a window title names the program. A web page about Figma is not Figma. Edge puts invisible letters in its titles; remove them.
 - Asked from Mikuda's own app window: go back to the window before it first (Alt+Tab, wait 200 ms), or the keys land in the chat box.

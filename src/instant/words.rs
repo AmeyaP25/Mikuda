@@ -5,7 +5,10 @@
 //! confirmation and takeover rules as anything a model asks for. A phrase that
 //! is not clearly one of these goes to the model.
 use super::files;
-use crate::system::{Launch, OpenWindow, WindowAction};
+use crate::{
+    act::Action,
+    system::{Launch, OpenWindow, WindowAction},
+};
 
 const SCROLL_STEPS: i32 = 5;
 
@@ -323,7 +326,7 @@ fn unspell(text: &str) -> String {
 
 /// "Can you open Figma from the taskbar, please" is "open figma".
 fn bare_request(words: &str) -> &str {
-    const BEFORE: [&str; 17] = [
+    const BEFORE: [&str; 24] = [
         "hey ",
         "ok ",
         "okay ",
@@ -341,6 +344,13 @@ fn bare_request(words: &str) -> &str {
         "let us ",
         "i want you to ",
         "i want to ",
+        "i need you to ",
+        "i need to ",
+        "i told you to ",
+        "i told you ",
+        "i said to ",
+        "i said ",
+        "just ",
     ];
     const AFTER: [&str; 4] = [" please", " for me", " now", " again"];
     let mut words = words;
@@ -517,6 +527,34 @@ pub fn words(text: &str) -> String {
     bare_request(spoken.trim_end()).to_owned()
 }
 
+/// The app in "open calculator and type 2": opened at once, while the brain
+/// gets the rest. Only an app with exactly that name, never a website.
+pub fn first_app(text: &str, around: &Around) -> Option<(Action, String)> {
+    let words = words(text);
+    let (first, rest) = [" and then ", " then ", " and "]
+        .iter()
+        .filter_map(|joint| words.split_once(joint))
+        .min_by_key(|(first, _)| first.len())?;
+    let name = ["open ", "launch ", "start "]
+        .iter()
+        .find_map(|verb| first.strip_prefix(verb))
+        .map(bare_name)?;
+    if rest.is_empty() || SITES.iter().any(|(site, _)| *site == name) {
+        return None;
+    }
+    let label = title_case(alias(name));
+    if let Some(found) = window(name, around.windows) {
+        let action = Action::Window {
+            action: WindowAction::Show,
+            id: found.id.clone(),
+        };
+        return Some((action, label));
+    }
+    let (app, _) = around.apps.iter().find(|(app, _)| app == alias(name))?;
+    // By its name, so the steps can be saved.
+    Some((Action::Open(Launch::App(app.clone())), label))
+}
+
 pub fn parse(text: &str, around: &Around) -> Option<Command> {
     let (apps, windows) = (around.apps, around.windows);
     let text = text.trim();
@@ -570,6 +608,13 @@ pub fn parse(text: &str, around: &Around) -> Option<Command> {
     }
     if let Some(command) = search(words, apps, windows).or_else(|| arrange(words, windows)) {
         return Some(command);
+    }
+    // "I need calculator". Only an exact name: much else can be needed.
+    if let Some(name) = words.strip_prefix("i need ") {
+        let name = bare_name(name.strip_prefix("a ").unwrap_or(name));
+        let known =
+            window(name, windows).is_some() || apps.iter().any(|(app, _)| app == alias(name));
+        return known.then(|| open(name, apps, windows))?;
     }
     [
         "open ",
@@ -691,6 +736,71 @@ mod tests {
         }
         assert!(parse("press delete").is_some_and(|c| c.needs_window()));
         assert!(!parse("press win+d").unwrap().needs_window());
+    }
+
+    #[test]
+    fn everyday_ways_to_ask_for_an_app_are_instant() {
+        for text in [
+            "I told you, open calculator",
+            "I told you to open the calculator.",
+            "I said open calculator!",
+            "I need calculator",
+            "I need a calculator please",
+            "I need you to open calculator",
+        ] {
+            assert_eq!(opened(read(text, &[])), "Calculator", "{text}");
+        }
+        for unclear in [
+            "I told you not to open calculator",
+            "I need help",
+            "I need calculater",
+            "I need calculator results in my sheet",
+        ] {
+            assert_eq!(read(unclear, &[]), None, "{unclear}");
+        }
+    }
+
+    #[test]
+    fn the_app_of_a_longer_request_is_found_by_its_exact_name() {
+        let apps = apps();
+        let windows = taskbar();
+        let first = |text: &str, windows: &[OpenWindow]| {
+            let around = Around {
+                apps: &apps,
+                windows,
+                main_key: "ctrl",
+                can_undo: false,
+                desktop: false,
+            };
+            first_app(text, &around)
+        };
+        assert_eq!(
+            first("Open calculator and type 2 is to do", &[]),
+            Some((
+                Action::Open(Launch::App("calculator".into())),
+                "Calculator".into()
+            ))
+        );
+        // Open already: shown, not started again.
+        assert_eq!(
+            first("open notepad, then type hi and save it", &windows),
+            Some((
+                Action::Window {
+                    action: WindowAction::Show,
+                    id: "3".into()
+                },
+                "Notepad".into()
+            ))
+        );
+        for other in [
+            "open calculator",
+            "open notpad and type hi",
+            "open youtube and find cats",
+            "open the report and email it",
+            "close notepad and open calculator",
+        ] {
+            assert_eq!(first(other, &[]), None, "{other}");
+        }
     }
 
     fn taskbar() -> Vec<OpenWindow> {

@@ -14,20 +14,60 @@ use serde_json::{Map, Value, json};
 use crate::{
     act::{self, Action, Point, Request, Seen},
     guard::{Display, Drawing, Guard, Shape, Shot, State, Ticket, Trouble},
-    input::Button,
+    input::{Button, Key, combination},
     instant::direct,
     jpeg, live,
     notes::Notes,
     routines,
     screen::Rect,
     system::Thing,
-    system::{Launch, WindowAction},
+    system::{Front, Launch, WindowAction},
 };
 
 mod behind;
 mod point;
 
 pub use point::Pointing;
+
+/// What an action brings to the front by itself.
+enum Brings {
+    Nothing,
+    /// A window of Windows' own: the Run box or File Explorer.
+    Windows,
+    App(String),
+}
+
+impl Brings {
+    fn of(action: &Action) -> Self {
+        match action {
+            Action::Keys(keys) => match combination(keys).as_deref() {
+                Ok([Key::Win, Key::Char('r' | 'e')]) => Self::Windows,
+                _ => Self::Nothing,
+            },
+            Action::Open(Launch::App(name)) => Self::App(name.clone()),
+            _ => Self::Nothing,
+        }
+    }
+
+    /// Whether it is in front now. `before` was in front when it was done.
+    fn came(&self, before: Option<&str>, front: Option<&Front>) -> bool {
+        let Some(front) = front else {
+            return false;
+        };
+        let other = before != Some(front.id.as_str());
+        match self {
+            Self::Nothing => true,
+            Self::Windows => other && front.app.eq_ignore_ascii_case("explorer"),
+            // Some apps only have one window, which may be in front already.
+            Self::App(name) => {
+                let name = name.to_lowercase();
+                other
+                    || front.app.to_lowercase() == name
+                    || front.title.to_lowercase().ends_with(&name)
+            }
+        }
+    }
+}
 
 /// This many wrong requests in a row end the work.
 const BAD_AT_MOST: u32 = 3;
@@ -142,6 +182,8 @@ const EXPECT_AT_MOST: usize = 120;
 /// How long a check waits for a page or window to show what it names.
 const EXPECT_WAIT: Duration = Duration::from_millis(3_000);
 const EXPECT_EVERY: Duration = Duration::from_millis(300);
+/// How often to look whether a window has come up.
+const WINDOW_EVERY: Duration = Duration::from_millis(60);
 /// Most actions kept to tell the brain after a change of course.
 const DONE_AT_MOST: usize = 30;
 
@@ -1324,6 +1366,7 @@ impl Hands {
                 }
             };
             let switches = matches!(action, Action::Open(_) | Action::Window { .. });
+            let brings = Brings::of(&action);
             let (done, before) = match self.perform(ticket, action, picture, reason, of) {
                 Ok(done) => done,
                 Err(Trouble::Refused(why)) => {
@@ -1369,9 +1412,30 @@ impl Hands {
                 None => (seen, None),
             };
             checked = expect.is_some();
+            // The next step is for the window this one brings up, so wait for
+            // it. Never type into the window that was there before.
+            let (seen, listed) = if checked || number == total || matches!(brings, Brings::Nothing)
+            {
+                (seen, listed)
+            } else {
+                self.guard.between_actions(ticket)?;
+                let (seen, came) = self.comes(ticket, seen, before.as_deref(), &brings)?;
+                if !came {
+                    return self.show(
+                        &format!(
+                            "Steps 1 to {number} done, but the window of step {number} did not \
+                             come to the front, so the rest were not done. Look at it before you \
+                             go on. "
+                        ),
+                        &[seen],
+                    );
+                }
+                (seen, None)
+            };
             // A window that the step's own check named was asked for.
             let now_front = seen.shot.front.as_ref().map(|front| front.id.clone());
-            if !switches && !checked && number < total && before.is_some() && now_front != before {
+            let asked_for = switches || checked || matches!(brings, Brings::Windows);
+            if !asked_for && number < total && before.is_some() && now_front != before {
                 return self.show(
                     &format!(
                         "Steps 1 to {number} done. Then another window came to the front, so the \
@@ -1402,6 +1466,40 @@ impl Hands {
                 self.show(&format!("All {total} steps done in {took:.1} s. "), &[seen])
             }
             None => Ok(Answer::said("There were no steps.")),
+        }
+    }
+
+    /// Wait a little for the window an action brings up. Gives the newest
+    /// picture, and whether that window is in front.
+    fn comes(
+        &self,
+        ticket: Ticket,
+        mut seen: Seen,
+        before: Option<&str>,
+        brings: &Brings,
+    ) -> Result<(Seen, bool), Trouble> {
+        let until = self.guard.system().now() + EXPECT_WAIT;
+        loop {
+            if brings.came(before, seen.shot.front.as_ref()) {
+                return Ok((seen, true));
+            }
+            if self.guard.system().now() >= until {
+                return Ok((seen, false));
+            }
+            self.guard.wait(ticket, WINDOW_EVERY)?;
+            seen = act::look(&self.guard, ticket)?;
+        }
+    }
+
+    /// Open or show the app a longer request begins with, before the brain is
+    /// asked. Every check is the same. True when its window is in front.
+    pub fn open_first(&self, ticket: Ticket, action: Action) -> Result<bool, Trouble> {
+        let brings = Brings::of(&action);
+        let (done, before) = self.perform(ticket, action, None, String::new(), None)?;
+        self.guard.between_actions(ticket)?;
+        match done {
+            Some(seen) => Ok(self.comes(ticket, seen, before.as_deref(), &brings)?.1),
+            None => Ok(false),
         }
     }
 

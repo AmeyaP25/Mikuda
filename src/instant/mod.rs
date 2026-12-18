@@ -59,6 +59,7 @@ pub struct Instant {
     timers: Arc<Timers>,
     /// How to undo what the last file action did, for the history.
     fresh: Mutex<Option<Undone>>,
+    began: Mutex<Option<Duration>>,
     /// A file action is still finishing.
     busy: Arc<AtomicBool>,
 }
@@ -81,6 +82,7 @@ impl Instant {
             timers,
             busy: Arc::default(),
             fresh: Mutex::default(),
+            began: Mutex::default(),
         }
     }
 
@@ -93,20 +95,39 @@ impl Instant {
         if let Some(ask) = timers::parse(&words::words(request)) {
             return Some(Order::Timer(ask));
         }
+        self.around(|around| words::parse(request, around))
+            .map(Order::Command)
+    }
+
+    /// The app a longer request begins with, and its name.
+    pub fn first_app(&self, request: &str) -> Option<(Action, String)> {
+        self.around(|around| words::first_app(request, around))
+    }
+
+    fn around<T>(&self, read: impl FnOnce(&Around) -> T) -> T {
         let windows = self.system.windows();
-        let around = Around {
+        read(&Around {
             apps: self.apps.get().map_or(&[], Vec::as_slice),
             windows: &windows,
             main_key: self.system.main_key(),
             can_undo: self.kept().can_undo(self.system.now()),
             desktop: self.system.files().is_some(),
-        };
-        words::parse(request, &around).map(Order::Command)
+        })
+    }
+
+    /// When the last command began to act, after waiting for hands off.
+    pub fn began(&self) -> Option<Duration> {
+        *self.began.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn set_began(&self, at: Option<Duration>) {
+        *self.began.lock().unwrap_or_else(|e| e.into_inner()) = at;
     }
 
     /// Do it. The answer is what to tell the user.
     pub fn run(&self, ticket: Ticket, order: Order) -> Result<String, Trouble> {
         self.fresh().take();
+        self.set_began(None);
         match order {
             Order::Timer(ask) => Ok(self.timers.handle(ask)),
             Order::Command(Command::Say(answer)) => Ok(answer),
@@ -123,13 +144,15 @@ impl Instant {
             shot: seen.shot.id,
             reason: reason.into(),
         };
-        act::run(&self.guard, ticket, &request).map(drop)
+        // Nobody reads the picture after it, so it is not waited for.
+        act::run_unseen(&self.guard, ticket, &request)
     }
 
     fn act(&self, ticket: Ticket, command: Command) -> Result<String, Trouble> {
         let guard = &self.guard;
         let done = words::done(&command);
         guard.hands_off(ticket)?;
+        self.set_began(Some(self.system.now()));
         if command.needs_window() {
             act::leave_own(guard, ticket)?;
         }
@@ -145,7 +168,7 @@ impl Instant {
                     shot: shot.id,
                     reason: String::new(),
                 };
-                act::run(guard, ticket, &request)?;
+                act::run_unseen(guard, ticket, &request)?;
             }
             Command::Keys(keys) => self.one(ticket, Action::Keys(keys), "")?,
             Command::Type(text) => self.one(ticket, Action::Type(text), "")?,

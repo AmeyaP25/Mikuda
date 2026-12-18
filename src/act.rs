@@ -188,6 +188,31 @@ fn settle(guard: &Guard, ticket: Ticket, monitor: &Monitor) -> Result<(), Troubl
 
 /// Do one action, with every check, and look again.
 pub fn run(guard: &Guard, ticket: Ticket, request: &Request) -> Result<Done, Trouble> {
+    let monitor = match &request.action {
+        Action::Look => {
+            run_unseen(guard, ticket, request)?;
+            return look(guard, ticket).map(Some);
+        }
+        Action::Wait(_) => {
+            run_unseen(guard, ticket, request)?;
+            return Ok(look(guard, ticket).ok());
+        }
+        _ => {
+            let monitor = guard.shot(ticket, request.shot)?.monitor.clone();
+            run_unseen(guard, ticket, request)?;
+            monitor
+        }
+    };
+    // The action is done. A failed picture must never make it happen again.
+    match settle(guard, ticket, &monitor).and_then(|()| look(guard, ticket)) {
+        Ok(seen) => Ok(Some(seen)),
+        Err(Trouble::Refused(_)) => Ok(None),
+        Err(ended) => Err(ended),
+    }
+}
+
+/// Do one action, with every check, for when nobody needs the picture after it.
+pub fn run_unseen(guard: &Guard, ticket: Ticket, request: &Request) -> Result<(), Trouble> {
     guard.check(ticket)?;
     let action = &request.action;
     check(action)?;
@@ -195,11 +220,8 @@ pub fn run(guard: &Guard, ticket: Ticket, request: &Request) -> Result<Done, Tro
         guard.count_same(ticket, same)?;
     }
     match action {
-        Action::Look => return look(guard, ticket).map(Some),
-        Action::Wait(time) => {
-            guard.wait(ticket, Duration::from_millis(*time))?;
-            return Ok(look(guard, ticket).ok());
-        }
+        Action::Look => return Ok(()),
+        Action::Wait(time) => return guard.wait(ticket, Duration::from_millis(*time)),
         _ => {}
     }
     let shot = guard.shot(ticket, request.shot)?;
@@ -223,13 +245,7 @@ pub fn run(guard: &Guard, ticket: Ticket, request: &Request) -> Result<Done, Tro
         ask_and_compare(guard, ticket, &shot, &question, &areas)?;
         guard.aim(ticket, &targets)?;
     }
-    perform(guard, ticket, &shot, action, &targets)?;
-    // The action is done. A failed picture must never make it happen again.
-    match settle(guard, ticket, &shot.monitor).and_then(|()| look(guard, ticket)) {
-        Ok(seen) => Ok(Some(seen)),
-        Err(Trouble::Refused(_)) => Ok(None),
-        Err(ended) => Err(ended),
-    }
+    perform(guard, ticket, &shot, action, &targets)
 }
 
 /// Old information is never used.

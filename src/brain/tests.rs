@@ -1086,6 +1086,75 @@ fn steps_stop_when_a_window_turns_up_that_no_step_asked_for() {
 }
 
 #[test]
+fn steps_wait_for_the_window_they_bring_up_and_never_type_into_the_old_one() {
+    let typed = |rig: &Rig| {
+        rig.desk
+            .world()
+            .inputs()
+            .iter()
+            .any(|input| matches!(input, Input::Text(_)))
+    };
+    let run = |rig: &Rig, first: serde_json::Value| {
+        let shot = crate::act::look(&rig.guard, rig.ticket).unwrap().shot.id;
+        let steps = json!({"action": "steps", "picture": shot, "steps": [
+            first, {"action": "type", "text": "2"},
+        ]});
+        rig.hands
+            .run(rig.ticket, hands::read("act", &steps))
+            .unwrap()
+            .text
+    };
+    let run_box = json!({"action": "keys", "keys": "Win+R"});
+    let app = json!({"action": "app", "target": "Calculator"});
+    // Each comes up a second later.
+    for (first, front) in [(&run_box, "explorer"), (&app, "CalculatorApp")] {
+        let rig = rig();
+        rig.desk.later(
+            pretend::ms(1000),
+            change(move |world| world.front = Some(pretend::front("2", front))),
+        );
+        let text = run(&rig, first.clone());
+        assert!(text.starts_with("All 2 steps done"), "{text}");
+        assert!(typed(&rig));
+    }
+    // It never comes, or something else does: nothing is typed.
+    for first in [&run_box, &app] {
+        let rig = rig();
+        let text = run(&rig, first.clone());
+        assert!(text.contains("did not come to the front"), "{text}");
+        assert!(!typed(&rig));
+    }
+    let rig = rig();
+    rig.desk.after_inputs(
+        4,
+        change(|world| world.front = Some(pretend::front("2", "dialog"))),
+    );
+    let text = run(&rig, run_box);
+    assert!(text.contains("did not come to the front"), "{text}");
+    assert!(!typed(&rig));
+}
+
+#[test]
+fn the_app_of_a_longer_request_is_opened_before_the_brain_is_asked() {
+    use crate::{act::Action, system::Launch};
+    let calculator = Launch::App("calculator".into());
+    let rig = rig();
+    rig.desk.later(
+        pretend::ms(800),
+        change(|world| world.front = Some(pretend::front("2", "CalculatorApp"))),
+    );
+    let open = Action::Open(calculator.clone());
+    assert_eq!(rig.hands.open_first(rig.ticket, open.clone()), Ok(true));
+    assert_eq!(rig.desk.world().opened, [calculator]);
+    assert!(rig.hands.first_action().is_some());
+    assert!(rig.desk.world().inputs().is_empty());
+
+    // Its window does not come: the brain is told to look first.
+    let rig = self::rig();
+    assert_eq!(rig.hands.open_first(rig.ticket, open), Ok(false));
+}
+
+#[test]
 fn a_risky_shortcut_still_asks_without_a_picture() {
     let rig = rig();
     let delete = json!({"action": "keys", "keys": "Delete"});

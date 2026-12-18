@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     ptr::{null, null_mut},
+    sync::Mutex,
     thread,
     time::Duration,
 };
@@ -246,10 +247,32 @@ impl Files for Explorer {
     }
 }
 
+/// The last list of apps, so one can be opened by name without asking again.
+static APPS: Mutex<Vec<(String, Launch)>> = Mutex::new(Vec::new());
+
 /// Apps in the Start menu, by their name in small letters.
 pub fn apps() -> Vec<(String, Launch)> {
     let script = "Get-StartApps | ForEach-Object { $_.Name + \"`t\" + $_.AppID }";
-    app_list(&ask(script, &[]).unwrap_or_default())
+    let apps = app_list(&ask(script, &[]).unwrap_or_default());
+    if !apps.is_empty() {
+        *APPS.lock().unwrap_or_else(|e| e.into_inner()) = apps.clone();
+    }
+    apps
+}
+
+/// The Start menu entry with exactly this name. Apps from the Store, such as
+/// Calculator, have no file there, only an entry.
+pub fn entry(name: &str) -> Option<Launch> {
+    let known = APPS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let apps = if known.is_empty() { apps() } else { known };
+    entry_in(&apps, name)
+}
+
+fn entry_in(apps: &[(String, Launch)], name: &str) -> Option<Launch> {
+    let name = name.to_lowercase();
+    apps.iter()
+        .find(|(app, launch)| *app == name && matches!(launch, Launch::Entry(_)))
+        .map(|(_, launch)| launch.clone())
 }
 
 fn app_list(lines: &str) -> Vec<(String, Launch)> {
@@ -304,6 +327,13 @@ mod tests {
                 ("old tool".into(), Launch::App("Old Tool".into())),
             ]
         );
+        assert_eq!(
+            entry_in(&apps, "Notepad"),
+            Some(Launch::Entry("Microsoft.WindowsNotepad_x!App".into()))
+        );
+        // One that Windows gives as a path, or a name that only looks alike.
+        assert_eq!(entry_in(&apps, "Old Tool"), None);
+        assert_eq!(entry_in(&apps, "Note"), None);
     }
 
     /// Real Windows zip files, but only in a temporary folder of its own.

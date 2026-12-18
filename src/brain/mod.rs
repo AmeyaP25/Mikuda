@@ -432,6 +432,9 @@ fn about(acts: bool) -> String {
          browser the tabs are in the list: Ctrl+1 to Ctrl+8 goes to a tab, Ctrl+9 to the last, \
          Ctrl+W closes the one in front. To close several tabs, send the keys in one act with \
          steps. The same action is done at most 3 times in a row; the 4th is refused.\n\
+         - To open an app, use the action app with its Start menu name, such as Calculator. \
+         Never use the Run box or the Start menu's search for that. In steps, Mikuda waits for \
+         the app's window before the next step.\n\
          - Short ways: open an address directly, such as https://sheets.new for a new Google Sheet, or \
          a search address such as https://www.youtube.com/results?search_query=cats. Links in \
          the list say where they go: to open several, open each address as a website in one \
@@ -1040,6 +1043,28 @@ impl Worker {
             }
             None => {}
         }
+        // "Open calculator and type 2": the app opens at once, and the brain
+        // does the rest with its window in front.
+        if acts
+            && pointing.is_none()
+            && !behind
+            && unfinished.is_none()
+            && let Some((action, name)) = self
+                .instant
+                .as_ref()
+                .and_then(|instant| instant.first_app(request))
+            && let Ok(front) = hands.open_first(ticket, action)
+        {
+            asked += &format!(
+                "\n\nMikuda has already opened {name} for this request{}. Do not open it again: \
+                 do only the rest.",
+                if front {
+                    ", and it is in front"
+                } else {
+                    ", but its window was not in front yet, so look first"
+                }
+            );
+        }
         // What is on the screen comes with the request, so the brain need
         // not look first. The picture itself is sent only when it asks.
         if behind {
@@ -1579,12 +1604,17 @@ impl Worker {
             None
         };
         self.record_undo(
-            &times::Task::plain(
-                "instant",
-                request,
-                self.system.now().saturating_sub(start),
-                how,
-            ),
+            &times::Task {
+                first: instant
+                    .and_then(Instant::began)
+                    .map(|at| at.saturating_sub(start)),
+                ..times::Task::plain(
+                    "instant",
+                    request,
+                    self.system.now().saturating_sub(start),
+                    how,
+                )
+            },
             &said,
             Vec::new(),
             undo,
