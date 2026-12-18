@@ -186,11 +186,9 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     let history = Arc::new(History::new(&*system));
     // The way of working chosen last time.
     let way = settings::get(&*system, "way");
-    let answer_only = Arc::new(AtomicBool::new(way.as_deref() == Some("answer")));
+    let answer_only = Arc::new(AtomicBool::new(false));
     let showing = Arc::new(Showing::default());
-    showing
-        .always
-        .store(way.as_deref() == Some("show"), Ordering::Relaxed);
+    showing.choose(&answer_only, way.as_deref().unwrap_or("do"));
     let routines = Arc::new(Routines::new(&*system));
     let mut brain = None;
     let mut _door = None;

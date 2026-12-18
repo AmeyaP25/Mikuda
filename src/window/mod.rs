@@ -600,13 +600,7 @@ impl Window {
     }
 
     fn way(&self) -> &'static str {
-        if self.parts.answer_only.load(Ordering::Relaxed) {
-            "answer"
-        } else if self.parts.showing.always.load(Ordering::Relaxed) {
-            "show"
-        } else {
-            "do"
-        }
+        self.parts.showing.way(&self.parts.answer_only)
     }
 
     /// Everything the first setup shows. Keys are only "there" or not.
@@ -833,16 +827,11 @@ impl Window {
                     .answer_only
                     .store(word == "on", Ordering::Relaxed);
                 self.parts.showing.always.store(false, Ordering::Relaxed);
+                self.parts.showing.guide.store(false, Ordering::Relaxed);
                 Answer::text(200, "")
             }
-            ("way", way @ ("do" | "show" | "answer")) => {
-                self.parts
-                    .answer_only
-                    .store(way == "answer", Ordering::Relaxed);
-                self.parts
-                    .showing
-                    .always
-                    .store(way == "show", Ordering::Relaxed);
+            ("way", way @ ("do" | "show" | "guide" | "answer")) => {
+                self.parts.showing.choose(&self.parts.answer_only, way);
                 answered(settings::set(&**system, &[("way", Some(way.into()))]))
             }
             ("key", line) => {

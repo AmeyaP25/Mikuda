@@ -24,6 +24,10 @@ use crate::{
     system::{Launch, WindowAction},
 };
 
+mod point;
+
+pub use point::Pointing;
+
 /// This many wrong requests in a row end the work.
 const BAD_AT_MOST: u32 = 3;
 /// After this many failed answers a quick model hands over to the clever one.
@@ -792,6 +796,8 @@ pub struct Hands {
     recorded_app: Mutex<Option<String>>,
     /// How long Windows took for the lists of things, and how many.
     listing: Mutex<(Duration, u32)>,
+    /// Show only or Guide: actions are pointed at, never done.
+    pointing: Option<Pointing>,
 }
 
 impl Hands {
@@ -811,7 +817,16 @@ impl Hands {
             recorded: Mutex::new(Some(Vec::new())),
             recorded_app: Mutex::new(None),
             listing: Mutex::new((Duration::ZERO, 0)),
+            pointing: None,
         }
+    }
+
+    /// Point at every action instead of doing it. The guard must also be
+    /// told (`Guard::only_point`), so nothing can be sent at all.
+    #[must_use]
+    pub fn pointing(mut self, pointing: Pointing) -> Self {
+        self.pointing = Some(pointing);
+        self
     }
 
     /// The longest side of the pictures this work sends, as it began.
@@ -1036,6 +1051,14 @@ impl Hands {
                 answer.text += "\n";
                 answer.text += &open_windows(&self.guard);
                 Ok(answer)
+            }
+            Call::Act {
+                action,
+                picture,
+                reason,
+            } if self.pointing.is_some() => self.point_act(ticket, &action, picture, &reason),
+            Call::Steps { steps, picture } if self.pointing.is_some() => {
+                self.point_steps(ticket, steps, picture)
             }
             Call::Act {
                 action,

@@ -28,7 +28,7 @@ use crate::{
     act::Action,
     door::Service,
     guard::{Guard, Ticket, Trouble},
-    hands::{self, Call, Hands},
+    hands::{self, Call, Hands, Pointing},
     history::{self, Entry, History},
     input::Button,
     instant::{self, Instant, Order, direct},
@@ -65,10 +65,29 @@ const SAVED_FROM: usize = 2;
 pub const NO_BRAIN: &str = "Choose a brain first: mikuda brain";
 /// Said when a request would act while "show only" is on.
 pub const SHOW_ONLY: &str = "Show only is on, so I did not do that. Choose \"Do it\" to let me.";
+/// Said when an instant command would act while Guide is on and no brain can
+/// guide.
+pub const GUIDE_ONLY: &str = "Guide is on, so I did not do that. Choose a brain to be guided, or \
+                              \"Do it\" to let me.";
+/// Asked of the brain while "show only" is on and it cannot see the screen.
+const SHOW_ONLY_WORDS: &str = "Show only is on: you cannot act. In a few short, numbered steps in \
+                               plain words, say what you would do on the screen for this \
+                               request. Then stop.";
 /// Asked of the brain while "show only" is on.
-const SHOW_ONLY_ASK: &str = "Show only is on: you cannot act. In a few short, numbered steps in \
-                             plain words, say what you would do on the screen for this request. \
-                             Then stop.";
+const SHOW_ONLY_ASK: &str = "Show only is on: nothing you do with the tools is really done. Each \
+                             action is only shown to the person, with Mikuda pointing at it on \
+                             the screen, and the screen does not change. Plan the whole request \
+                             in one act with steps, clicking things by name, with a short reason \
+                             for each that the person reads. Then say in one short sentence what \
+                             you showed.";
+/// Asked of the brain while Guide is on.
+const GUIDE_ASK: &str = "Guide is on: you cannot act yourself. Each action you send is pointed \
+                         at on the screen, and the person does it with their own hands; you then \
+                         get the screen as they left it. Send one action at a time, clicking \
+                         things by name, with a reason of a few plain words that the person \
+                         reads, such as \"to start a new mail\". If a step is risky, such as \
+                         sending, paying or deleting, say so in its reason. When it is done, say \
+                         in one short sentence what the person did.";
 /// Said when a request would act while the window asks for answers only.
 pub const ANSWER_ONLY: &str =
     "Answer only is on, so I did not do that. Choose \"Do it\" to let me.";
@@ -398,21 +417,57 @@ pub struct Worker {
     pub controls: Option<Arc<Controls>>,
 }
 
-/// "Show only": the brain says what it would do on the screen, and nothing
-/// is done.
+/// "Show only" and "Guide": the brain's actions are pointed at on the screen
+/// and never done. In Guide the user does each one.
 #[derive(Default)]
 pub struct Showing {
-    /// Chosen by the user, for every request.
+    /// Show only, chosen by the user, for every request.
     pub always: AtomicBool,
-    /// Only for the next request: the first try in the setup.
+    /// Show only for the next request: the first try in the setup.
     pub once: AtomicBool,
-    /// For the request being done now.
+    /// Guide, chosen by the user, for every request.
+    pub guide: AtomicBool,
+    /// Show only, for the request being done now.
     now: AtomicBool,
+    /// Guide, for the request being done now.
+    guiding: AtomicBool,
 }
 
 impl Showing {
     fn now(&self) -> bool {
         self.now.load(Ordering::Relaxed)
+    }
+
+    /// How the request being done now points, if it does.
+    fn pointing(&self) -> Option<Pointing> {
+        if self.now() {
+            Some(Pointing::Show)
+        } else if self.guiding.load(Ordering::Relaxed) {
+            Some(Pointing::Guide)
+        } else {
+            None
+        }
+    }
+
+    /// Choose one way of working for every request: "do", "show", "guide"
+    /// or "answer". Answer only is kept beside these, by its own switch.
+    pub fn choose(&self, answer_only: &AtomicBool, way: &str) {
+        answer_only.store(way == "answer", Ordering::Relaxed);
+        self.always.store(way == "show", Ordering::Relaxed);
+        self.guide.store(way == "guide", Ordering::Relaxed);
+    }
+
+    /// The way of working chosen for every request.
+    pub fn way(&self, answer_only: &AtomicBool) -> &'static str {
+        if answer_only.load(Ordering::Relaxed) {
+            "answer"
+        } else if self.always.load(Ordering::Relaxed) {
+            "show"
+        } else if self.guide.load(Ordering::Relaxed) {
+            "guide"
+        } else {
+            "do"
+        }
     }
 }
 
@@ -472,7 +527,17 @@ impl Worker {
     /// Whether this request may use the screen: the user is watching, and
     /// did not ask for answers only.
     fn may_act(&self) -> bool {
-        self.guard.may_act() && !self.answer_only.load(Ordering::Relaxed) && !self.showing.now()
+        self.guard.may_act()
+            && !self.answer_only.load(Ordering::Relaxed)
+            && self.showing.pointing().is_none()
+    }
+
+    /// Whether this request points at the screen instead of acting: Show
+    /// only or Guide, with a screen that may be looked at.
+    fn points(&self) -> Option<Pointing> {
+        self.showing
+            .pointing()
+            .filter(|_| self.guard.may_act() && !self.answer_only.load(Ordering::Relaxed))
     }
 
     /// Note a task in the task times and in the history.
@@ -522,6 +587,8 @@ impl Worker {
         let once = self.showing.once.swap(false, Ordering::Relaxed);
         let show = once || self.showing.always.load(Ordering::Relaxed);
         self.showing.now.store(show, Ordering::Relaxed);
+        let guide = !show && self.showing.guide.load(Ordering::Relaxed);
+        self.showing.guiding.store(guide, Ordering::Relaxed);
         self.story.add(Who::You, request, None);
         // Only for the very next request, and only if it comes soon.
         let now = self.system.now();
@@ -541,8 +608,14 @@ impl Worker {
             self.change_setting(kept, change, request);
             return;
         }
+        // An instant command that acts is shown or guided by the brain, when
+        // there is one.
+        let pointing = self.points();
+        let brain_points =
+            pointing.is_some() && self.brains && Choice::saved(&*self.system).is_some();
         if let Some(instant) = &self.instant
             && let Some(order) = instant.understand(request)
+            && !(brain_points && order.acts())
         {
             self.instantly(instant, order, request);
             return;
@@ -588,7 +661,9 @@ impl Worker {
             kept.codex = Codex::new(self.system.clone(), self.service.clone());
         }
         let acts = self.may_act();
-        let begun = if acts {
+        // Acting, or pointing at the screen: either way the brain sees it.
+        let screen = acts || pointing.is_some();
+        let begun = if screen {
             self.guard.begin_talking()
         } else {
             self.guard.begin_words()
@@ -600,6 +675,9 @@ impl Worker {
                 return;
             }
         };
+        if pointing.is_some() && self.guard.only_point(ticket).is_err() {
+            return;
+        }
         let start = self.system.now();
         // A simple request starts on the quick model. Going on with work that
         // was cut off is never simple.
@@ -615,6 +693,9 @@ impl Worker {
         if quick {
             hands = hands.quick();
         }
+        if let Some(pointing) = pointing {
+            hands = hands.pointing(pointing);
+        }
         let hands = Arc::new(hands);
         // The brain gets what this conversation did; the past keeps only the
         // request.
@@ -627,18 +708,36 @@ impl Worker {
             asked += "\n\n";
             asked += &notes;
         }
-        if self.showing.now() {
-            asked += "\n\n";
-            asked += SHOW_ONLY_ASK;
+        match pointing {
+            Some(Pointing::Show) => {
+                asked += "\n\n";
+                asked += SHOW_ONLY_ASK;
+            }
+            Some(Pointing::Guide) => {
+                asked += "\n\n";
+                asked += GUIDE_ASK;
+            }
+            None if self.showing.now() => {
+                asked += "\n\n";
+                asked += SHOW_ONLY_WORDS;
+            }
+            None => {}
         }
         // What is on the screen comes with the request, so the brain need
         // not look first. The picture itself is sent only when it asks.
-        if acts && let Ok(glance) = hands.glance(ticket) {
+        if screen && let Ok(glance) = hands.glance(ticket) {
             asked += "\n\n";
             asked += &glance.text;
         }
         let mut ending = self
-            .ask(kept, &choice, ticket, acts.then_some(&hands), &asked, quick)
+            .ask(
+                kept,
+                &choice,
+                ticket,
+                screen.then_some(&hands),
+                &asked,
+                quick,
+            )
             .unwrap_or_else(|why| {
                 self.guard.give_up(ticket, &why);
                 Ending::default()
@@ -741,7 +840,7 @@ impl Worker {
                 all: self.system.now().saturating_sub(start),
                 replies: ending.replies,
                 how,
-                picture: acts.then(|| hands.picture_size()),
+                picture: screen.then(|| hands.picture_size()),
                 listing: hands.listing(),
             },
             &answer,
@@ -1039,6 +1138,8 @@ impl Worker {
             Ok(ANSWER_ONLY.into())
         } else if self.showing.now() {
             Ok(SHOW_ONLY.into())
+        } else if self.showing.pointing() == Some(Pointing::Guide) {
+            Ok(GUIDE_ONLY.into())
         } else {
             Ok(instant::NOT_ALLOWED.into())
         };

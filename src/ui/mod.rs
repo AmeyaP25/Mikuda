@@ -60,6 +60,8 @@ const LONGEST_REQUEST: usize = 2000;
 
 /// When Mikuda aimed, at which places, and what is at the first.
 type Aim = (Duration, Vec<(i32, i32)>, Option<Rect>);
+/// The cursor as last drawn: its arrow, tip, outline and whether that is blue.
+type DrawnCursor = (Arrow, (i32, i32), Option<Rect>, bool);
 
 struct Question {
     number: u64,
@@ -91,6 +93,8 @@ struct Shared {
     hearing: Option<u8>,
     /// A short note for the bar.
     note: Option<&'static str>,
+    /// What Show only or Guide points at, and whether that step is risky.
+    pointed: Option<(Rect, bool)>,
 }
 
 /// What the guard tells the window.
@@ -199,6 +203,7 @@ impl Display for Panel {
         shared.said = None;
         shared.drawings.clear();
         shared.drawn_until = None;
+        shared.pointed = None;
     }
 
     fn finished(&self) {
@@ -210,6 +215,7 @@ impl Display for Panel {
         shared.question = None;
         shared.problem = None;
         shared.aim = None;
+        shared.pointed = None;
         if let Some(said) = &mut shared.said {
             let letters = said.words.chars().count() as u32;
             said.until = Some(now + REPLY + LETTER * letters);
@@ -257,6 +263,10 @@ impl Display for Panel {
         self.lock().problem = Some(what.into());
     }
 
+    fn point(&self, at: Option<(Rect, bool)>) {
+        self.lock().pointed = at;
+    }
+
     fn aim(&self, places: &[(i32, i32)], area: Option<Rect>) -> bool {
         let now = self.system.now();
         let mut shared = self.lock();
@@ -290,6 +300,8 @@ pub struct Shown {
     pub tip: (i32, i32),
     pub arrow: Arrow,
     pub outline: Option<Rect>,
+    /// The outline is blue, for Show only and Guide; else amber.
+    pub blue: bool,
 }
 
 /// Everything on the screen at one moment.
@@ -331,7 +343,7 @@ pub struct Ui {
 
     drawn_face: Option<(Face, Mood, (i32, i32), bool)>,
     drawn_bar: Option<(Words, layout::Bar)>,
-    drawn_cursor: Option<(Arrow, (i32, i32))>,
+    drawn_cursor: Option<DrawnCursor>,
     drawn: Vec<Drawing>,
     closed: bool,
     /// A request the user just sent.
@@ -724,7 +736,7 @@ impl Ui {
     fn view(&mut self, snapshot: &Snapshot) -> View {
         let now = self.system.now();
         let talking = self.panel.mouth.get().is_some_and(|mouth| mouth.busy());
-        let (question, mut problem, aim, said, hearing, told) = {
+        let (question, mut problem, aim, said, hearing, told, pointed) = {
             let mut shared = self.panel.lock();
             // The words stay at least as long as they are spoken.
             if talking
@@ -752,6 +764,7 @@ impl Ui {
                     .map(|said| (said.words.clone(), said.ring)),
                 shared.hearing,
                 shared.note.take(),
+                shared.pointed,
             )
         };
         self.voice = hearing.unwrap_or(0);
@@ -881,7 +894,7 @@ impl Ui {
         if mood != Mood::Thinking || words.kind != Kind::Busy {
             words.beat = 0;
         }
-        let cursor = self.cursor(snapshot, mood, aim);
+        let cursor = self.cursor(snapshot, mood, aim, pointed);
         View {
             mood,
             words: shown.then_some(words),
@@ -889,13 +902,39 @@ impl Ui {
         }
     }
 
-    fn cursor(&mut self, snapshot: &Snapshot, mood: Mood, aim: Option<Aim>) -> Option<Shown> {
+    fn cursor(
+        &mut self,
+        snapshot: &Snapshot,
+        mood: Mood,
+        aim: Option<Aim>,
+        pointed: Option<(Rect, bool)>,
+    ) -> Option<Shown> {
         let now = self.system.now();
         let s = self.scale;
         if mood == Mood::Error {
             self.error_since.get_or_insert(now);
         } else {
             self.error_since = None;
+        }
+        // Show only and Guide: our cursor waits beside the thing, which is
+        // outlined. It never moves the user's pointer.
+        if mood == Mood::Thinking
+            && let Some((area, risky)) = pointed
+        {
+            let tip = (area.x + area.width, area.y + area.height);
+            self.spot = Some(tip);
+            return Some(Shown {
+                tip,
+                arrow: Arrow {
+                    mood,
+                    trail: Vec::new(),
+                    ring: None,
+                    glow: (now.as_millis() % 1600) as f32 / 1600.0,
+                    solid: 1.0,
+                },
+                outline: Some(area),
+                blue: !risky,
+            });
         }
         if mood == Mood::Working {
             let pointer = self.system.pointer();
@@ -973,6 +1012,7 @@ impl Ui {
             tip,
             arrow,
             outline,
+            blue: false,
         })
     }
 
@@ -1021,7 +1061,10 @@ impl Ui {
             self.drawn_bar = bar;
         }
 
-        let cursor = view.cursor.as_ref().map(|c| (c.arrow.clone(), c.tip));
+        let cursor = view
+            .cursor
+            .as_ref()
+            .map(|c| (c.arrow.clone(), c.tip, c.outline, c.blue));
         if cursor != self.drawn_cursor {
             match &view.cursor {
                 Some(shown) => {
@@ -1033,9 +1076,13 @@ impl Ui {
                 }
                 None => self.stage.hide(Piece::Cursor),
             }
-            match view.cursor.as_ref().and_then(|c| c.outline) {
-                Some(area) => {
-                    if let Some(pixels) = draw::outline(area.width, area.height, s) {
+            match view
+                .cursor
+                .as_ref()
+                .and_then(|c| c.outline.map(|o| (o, c.blue)))
+            {
+                Some((area, blue)) => {
+                    if let Some(pixels) = draw::outline(area.width, area.height, s, !blue) {
                         let edge = (draw::OUTLINE_EDGE * s) as i32;
                         let at = (area.x - edge, area.y - edge);
                         self.stage.show(Piece::Outline, at, &draw::picture(pixels));

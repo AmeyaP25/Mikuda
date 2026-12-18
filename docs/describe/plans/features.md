@@ -40,11 +40,16 @@ A local model, Claude Code, Claude API, and later Codex and Gemini. You choose. 
 | Mode | What happens | When |
 |---|---|---|
 | Use my mouse | Mikuda moves the real pointer. Touch it and Mikuda pauses | First |
-| Guide | It points and explains, you click | Phase 11 |
-| Show only | It shows what it would do and changes nothing | Phase 11, and the last setup step |
+| Guide | It points at each step and says what to do; you do it with your own hands, and it waits | Built in phase 11a |
+| Show only | It points at what it would do, step by step, and changes nothing | Built in phase 11a; a small part in phase 9 for the last setup step |
 | Background | Your pointer stays free. Works only in apps that allow it | Phase 11, the hardest |
 
-The setup needs "show only" for its first try in phase 9, so build that small part then.
+**How Show only and Guide work (11a).** The brain gets the screen and its tools as usual, but every action is pointed at instead of done: Mikuda's own cursor waits beside the thing with a blue outline, amber when the step is risky, and the bar says the step ("I would click \"Compose\"" or "Your turn: Click \"Compose\""). Nothing is ever sent to the computer.
+
+- **Show only** points at each step for 1.5 s. Steps on a screen that is not there yet are only named.
+- **Guide** waits until you have done each step: a click inside the outline, or typing, keys or scrolling followed by a short rest, or another window in front. Then the brain sees the new screen and gives the next step. A click somewhere else pauses it. After 2 minutes with nothing done it stops. Stop and Esc twice end it as always.
+- Instant commands that would act go to the brain instead, so it can show or guide them. With no brain they say they did nothing.
+- Without the ability to see the screen, Show only falls back to steps in words, as in phase 9.
 
 ## 6. Later
 

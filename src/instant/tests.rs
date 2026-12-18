@@ -553,6 +553,36 @@ fn show_only_once_changes_nothing_and_then_lets_go() {
 }
 
 #[test]
+fn guide_without_a_brain_does_nothing_and_says_so() {
+    let rig = setup();
+    let showing = Arc::new(crate::brain::Showing::default());
+    showing.choose(&AtomicBool::new(false), "guide");
+    worker_showing(
+        &rig,
+        plain_instant(&rig),
+        &["press enter"],
+        false,
+        showing.clone(),
+        true,
+    );
+    assert!(rig.inputs().is_empty(), "guide never acts");
+    assert_eq!(
+        rig.screen.said.lock().unwrap().as_slice(),
+        [crate::brain::GUIDE_ONLY]
+    );
+    // Words alone still work in guide.
+    worker_showing(
+        &rig,
+        plain_instant(&rig),
+        &["set a timer for 2 minutes"],
+        false,
+        showing,
+        true,
+    );
+    assert_eq!(rig.screen.said.lock().unwrap().len(), 2);
+}
+
+#[test]
 fn private_mode_keeps_every_cloud_brain_out() {
     let rig = setup();
     crate::settings::set(

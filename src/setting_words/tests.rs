@@ -45,6 +45,9 @@ fn clear_sentences_are_read() {
         ("answer only", Change::Way(Way::Answer)),
         ("switch to show only mode", Change::Way(Way::Show)),
         ("show only", Change::Way(Way::Show)),
+        ("guide me", Change::Way(Way::Guide)),
+        ("switch to guide mode", Change::Way(Way::Guide)),
+        ("use guide", Change::Way(Way::Guide)),
         ("use my mouse", Change::Way(Way::Do)),
         ("switch to do it mode", Change::Way(Way::Do)),
         ("use the local brain", Change::Local),
@@ -93,6 +96,7 @@ fn only_safer_changes_need_no_click() {
         Change::Startup(true),
         Change::Startup(false),
         Change::Way(Way::Show),
+        Change::Way(Way::Guide),
         Change::Way(Way::Answer),
         Change::Local,
     ] {
@@ -235,15 +239,26 @@ fn the_way_of_working_only_narrows_by_words() {
     desk.apply("show only");
     assert!(desk.showing.always.load(Ordering::Relaxed));
     assert_eq!(settings::get(&*desk.desk, "way").as_deref(), Some("show"));
+    desk.apply("guide me");
+    assert!(desk.showing.guide.load(Ordering::Relaxed));
+    assert!(!desk.showing.always.load(Ordering::Relaxed));
+    assert_eq!(settings::get(&*desk.desk, "way").as_deref(), Some("guide"));
     desk.apply("answer only");
     assert!(desk.answer_only.load(Ordering::Relaxed));
     assert!(!desk.showing.always.load(Ordering::Relaxed));
+    assert!(!desk.showing.guide.load(Ordering::Relaxed));
     desk.apply("use my mouse");
     assert!(
         desk.answer_only.load(Ordering::Relaxed),
         "still answer only"
     );
     assert_eq!(desk.story.opened(), (1, "way"));
+    // Showing and guiding look at the screen; answer only never does.
+    let said = desk.apply("guide me").said;
+    assert!(said.contains("needs a"), "{said}");
+    assert!(desk.answer_only.load(Ordering::Relaxed));
+    assert!(!desk.showing.guide.load(Ordering::Relaxed));
+    assert_eq!(desk.story.opened(), (2, "way"));
 }
 
 #[test]

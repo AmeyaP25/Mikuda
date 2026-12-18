@@ -376,9 +376,10 @@ body.quick #chat { display: none; }
       <div id="steps" class="quickonly" aria-label="Steps done"></div>
       <div id="compose">
         <div class="box">
-          <div class="seg" role="group" aria-label="Do it or answer only">
+          <div class="seg" role="group" aria-label="Way of working">
             <button type="button" id="doit" aria-pressed="true">Do it</button>
             <button type="button" id="showonly" aria-pressed="false">Show only</button>
+            <button type="button" id="guide" aria-pressed="false">Guide</button>
             <button type="button" id="answeronly" aria-pressed="false">Answer only</button>
           </div>
           <textarea id="text" rows="1" aria-label="Ask Mikuda" placeholder="Message Mikuda" maxlength="2000"></textarea>
@@ -468,7 +469,7 @@ body.quick #chat { display: none; }
           <p><b>It acts only while you watch.</b> Touch the mouse or keyboard and it pauses.</p>
           <p><b>Esc twice stops it,</b> at any moment, from anywhere.</p>
           <p><b>It never takes a yes from this window.</b> For a risky step, look at Mikuda on the screen to confirm.</p>
-          <p><b>Show only</b> says what it would do on the screen and does nothing. <b>Answer only</b> answers in words and never uses the computer. Both are beside the message box.</p>
+          <p><b>Show only</b> points at what it would do on the screen and does nothing. <b>Guide</b> points at each step and waits while you do it yourself; a click somewhere else pauses it. <b>Answer only</b> answers in words and never looks at the screen. All are beside the message box.</p>
           <p><b>Ctrl+K</b> opens every command by name.</p>
         </div>
       </section>
@@ -920,7 +921,7 @@ function show(now) {
   }
   $("tag").textContent = now.brain ? now.brain.split(".")[0] : "Instant commands";
   $("brainabout").textContent = now.brain ? "Now: " + now.brain : "No brain is chosen yet.";
-  for (const [id, way] of [["doit", "do"], ["showonly", "show"], ["answeronly", "answer"]]) {
+  for (const [id, way] of [["doit", "do"], ["showonly", "show"], ["guide", "guide"], ["answeronly", "answer"]]) {
     $(id).setAttribute("aria-pressed", now.way === way ? "true" : "false");
   }
   $("privatetag").hidden = !now.private;
@@ -999,6 +1000,7 @@ $("resume").addEventListener("click", () => post("resume"));
 $("brain").addEventListener("change", (event) => { if (event.target.value) { post("brain", event.target.value); } event.target.blur(); });
 $("doit").addEventListener("click", () => post("way", "do"));
 $("showonly").addEventListener("click", () => post("way", "show"));
+$("guide").addEventListener("click", () => post("way", "guide"));
 $("answeronly").addEventListener("click", () => post("way", "answer"));
 for (const id of ["wake", "speak"]) {
   $(id).addEventListener("click", () => {
@@ -1082,7 +1084,8 @@ const STEPS = [
 ];
 const WAYS = [
   ["do", "Use my mouse", "Mikuda moves the pointer and types while you watch. Touch the mouse and it pauses."],
-  ["show", "Show only", "It says what it would do on the screen, step by step, and changes nothing."],
+  ["show", "Show only", "It points at what it would do on the screen, step by step, and changes nothing."],
+  ["guide", "Guide", "It points at each step and you do it with your own hands. It waits for you."],
   ["answer", "Answer only", "It answers in words and never uses the computer."],
 ];
 
@@ -1348,7 +1351,7 @@ function wayStep() {
   ]) { const line = el("p"); line.append(el("b", null, bold), rest); facts.append(line); }
   const more = el("div", "card");
   more.append(privateRow());
-  box.append(wayCards(), el("p", "quiet small", "Background and Guide come later."), facts, more);
+  box.append(wayCards(), el("p", "quiet small", "Background comes later."), facts, more);
   return box;
 }
 
@@ -1472,7 +1475,8 @@ const COMMANDS = [
   ["How it works", () => openSettings("how")],
   ["Stop", () => post("stop")],
   ["Do it: let Mikuda use the computer", () => post("way", "do")],
-  ["Show only: say what it would do, change nothing", () => post("way", "show")],
+  ["Show only: point at what it would do, change nothing", () => post("way", "show")],
+  ["Guide: point at each step, I do it", () => post("way", "guide")],
   ["Answer only: words, never act", () => post("way", "answer")],
   ["First setup", () => openSetup()],
   ["See the screen here, on or off", () => { go("screen"); $("see").click(); }],

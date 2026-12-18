@@ -463,7 +463,10 @@ fn hands_count_only_once_the_screen_is_used() {
     let keys = || rig.desk.now_happens(user(Hand::Key));
     // Only talking: the user may go on working.
     keys();
-    rig.desk.now_happens(user(Hand::Press { on_mikuda: false }));
+    rig.desk.now_happens(user(Hand::Press {
+        on_mikuda: false,
+        at: (0, 0),
+    }));
     assert_eq!(rig.guard.state(), State::Running);
     rig.desk.world().clock += ms(400);
 

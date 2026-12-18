@@ -476,6 +476,15 @@ fn the_first_setup_keeps_its_answers_and_never_shows_a_key() {
     assert_eq!(state["setupDone"], true);
     assert_eq!(state["private"], true);
     assert_eq!(state["way"], "show");
+
+    // Guide is one of the ways, and choosing it ends show only.
+    desk.now_happens(user(Hand::Key));
+    assert_eq!(window.answer(&post(&at("way"), "guide")).status, 200);
+    assert!(window.parts.showing.guide.load(Ordering::Relaxed));
+    assert!(!window.parts.showing.always.load(Ordering::Relaxed));
+    let state: Value = serde_json::from_slice(&window.answer(&get(&at("state"))).body).unwrap();
+    assert_eq!(state["way"], "guide");
+    assert_eq!(settings::get(&*desk, "way").as_deref(), Some("guide"));
 }
 
 #[test]

@@ -150,6 +150,7 @@ unsafe extern "system" fn mouse(code: i32, message: WPARAM, data: LPARAM) -> LRE
                 WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN => {
                     Some(Hand::Press {
                         on_mikuda: on_mikuda(info.pt),
+                        at: (info.pt.x, info.pt.y),
                     })
                 }
                 WM_MOUSEWHEEL | WM_MOUSEHWHEEL => Some(Hand::Scroll),

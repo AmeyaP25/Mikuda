@@ -13,7 +13,7 @@ const QUOTE_AT_MOST: usize = 40;
 const WHY_AT_MOST: usize = 90;
 
 /// Shortened, on one line, in quotes.
-fn quote(text: &str) -> String {
+pub fn quote(text: &str) -> String {
     let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut short: String = one_line.chars().take(QUOTE_AT_MOST).collect();
     if one_line.chars().count() > QUOTE_AT_MOST {
@@ -23,7 +23,7 @@ fn quote(text: &str) -> String {
 }
 
 /// "youtube.com" from "https://www.youtube.com/results?q=cats".
-fn site(address: &str) -> String {
+pub fn site(address: &str) -> String {
     let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
     let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
     let host = host.strip_prefix("www.").unwrap_or(host);
@@ -106,6 +106,64 @@ pub fn words(action: &Action) -> (String, String) {
     }
 }
 
+/// What the user should do, for Show only and Guide: "Click \"Send\"".
+/// `window` is the title of the window a switch goes to, if known.
+pub fn told(action: &Action, window: Option<&str>) -> String {
+    match action {
+        Action::Look => "Look at the screen".into(),
+        Action::Move(_) => "Move the pointer here".into(),
+        Action::Click {
+            name,
+            button,
+            times,
+            ..
+        } => {
+            let how = match (button, times) {
+                (crate::input::Button::Right, _) => "Right-click",
+                (crate::input::Button::Middle, _) => "Middle-click",
+                (_, 2) => "Double-click",
+                (_, 3) => "Triple-click",
+                _ => "Click",
+            };
+            format!("{how} {}", quote(name))
+        }
+        Action::Drag { name, .. } => format!("Drag {}", quote(name)),
+        Action::Scroll { steps, .. } => {
+            if *steps > 0 {
+                "Scroll up here".into()
+            } else {
+                "Scroll down here".into()
+            }
+        }
+        Action::Keys(keys) => {
+            let keys: String = keys.chars().take(QUOTE_AT_MOST).collect();
+            format!("Press {keys}")
+        }
+        Action::Type(text) => format!("Type {}", quote(text)),
+        Action::Paste(text) => {
+            let lines = text.lines().count().max(1);
+            if lines == 1 {
+                format!("Type {}", quote(text))
+            } else {
+                format!("Type these {lines} lines, starting {}", quote(text))
+            }
+        }
+        Action::Wait(_) => "Wait a moment".into(),
+        Action::Open(Launch::Website(address)) => format!("Open {}", site(address)),
+        Action::Open(Launch::App(name)) => format!("Open {}", quote(name)),
+        Action::Open(Launch::Entry(_)) => "Open the app from the Start menu".into(),
+        Action::Window { action, .. } => {
+            let window = window.map_or_else(|| "the window".to_string(), quote);
+            match action {
+                WindowAction::Show => format!("Switch to {window}"),
+                WindowAction::Minimize => format!("Minimize {window}"),
+                WindowAction::Maximize => format!("Maximize {window}"),
+                WindowAction::Close => format!("Close {window}"),
+            }
+        }
+    }
+}
+
 /// "Step 2 of 5: " in a list of steps, nothing for one action.
 pub fn count(of: Option<(usize, usize)>) -> String {
     match of {
@@ -184,5 +242,33 @@ mod tests {
         assert!(why.starts_with("✗ 3/4 too long"), "{why}");
         assert!(why.chars().count() < 110, "{why}");
         assert_eq!(waiting(None, "cats"), "Waiting for \"cats\"…");
+    }
+
+    #[test]
+    fn what_to_do_is_said_as_an_order_to_the_user() {
+        let click = Action::Click {
+            at: (0.5, 0.5),
+            button: Button::Left,
+            times: 2,
+            name: "Report.docx".into(),
+        };
+        assert_eq!(told(&click, None), "Double-click \"Report.docx\"");
+        assert_eq!(told(&Action::Keys("Ctrl+T".into()), None), "Press Ctrl+T");
+        let open = Action::Open(Launch::Website("https://sheets.new".into()));
+        assert_eq!(told(&open, None), "Open \"sheets.new\"");
+        let switch = Action::Window {
+            action: WindowAction::Show,
+            id: "7".into(),
+        };
+        assert_eq!(
+            told(&switch, Some("Inbox - Mail")),
+            "Switch to \"Inbox - Mail\""
+        );
+        assert_eq!(told(&switch, None), "Switch to the window");
+        let paste = Action::Paste("one\ntwo".into());
+        assert_eq!(
+            told(&paste, None),
+            "Type these 2 lines, starting \"one two\""
+        );
     }
 }

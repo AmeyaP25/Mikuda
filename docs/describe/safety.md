@@ -176,6 +176,17 @@ Never trust only the model's name: a page could trick it into calling "Pay" some
 - After every action take a new screenshot. If that fails, say "done, but I could not see the result". Never do the action again just because the picture failed.
 - A screen that can be seen but not controlled can be looked at. Every action on it is refused, and never offered.
 
+## 12a. Show only and Guide **[new, phase 11a]**
+
+Work that only points at the screen and never acts.
+
+- The guard is told the work only points. From then on it refuses **every** input, so even a mistake elsewhere cannot click or type.
+- The user's hands are free: mouse, keys and scrolling do not pause it. Stop and Esc twice still end it at once.
+- In Guide, Mikuda must see that the user did the step. The watcher keeps only the kind of each touch: a key (never which), a scroll, or a mouse press and **where** it was. Kept only while the work points, and forgotten when it ends.
+- In Guide, a click outside what is pointed at pauses: the user went another way. After 2 minutes with nothing done, it stops.
+- Risky steps are marked in amber and words. The user clicks them, so no Confirm is asked, and none could be given.
+- Show only and Guide **look at the screen**, so with a cloud brain the screen leaves the PC, as with Do it. Leaving Answer only for them by voice needs a click.
+
 ## 13. Privacy
 
 - Keys, API keys and screenshots never go into a log. Write that typing failed, not what was typed.

@@ -66,7 +66,10 @@ fn down(desk: &Pretend) -> Vec<Input> {
 
 const TAKEOVERS: [Hand; 5] = [
     Hand::Key,
-    Hand::Press { on_mikuda: false },
+    Hand::Press {
+        on_mikuda: false,
+        at: (0, 0),
+    },
     Hand::Scroll,
     Hand::EscDown,
     Hand::Move { dx: 7, dy: 0 },
@@ -92,12 +95,21 @@ fn every_takeover_pauses_and_lets_go_in_the_middle_of_a_drag() {
 fn what_is_not_a_takeover() {
     for happens in [
         user(Hand::EscUp),
-        user(Hand::Press { on_mikuda: true }),
+        user(Hand::Press {
+            on_mikuda: true,
+            at: (0, 0),
+        }),
         move_by(5),
         move_by(6),
         Happens::Hand(Whose::Mikuda, Hand::Key),
         Happens::Hand(Whose::Mikuda, Hand::Move { dx: 500, dy: 0 }),
-        Happens::Hand(Whose::Program, Hand::Press { on_mikuda: false }),
+        Happens::Hand(
+            Whose::Program,
+            Hand::Press {
+                on_mikuda: false,
+                at: (0, 0),
+            },
+        ),
     ] {
         let (desk, _, guard, ticket) = working();
         desk.now_happens(happens);
@@ -348,7 +360,15 @@ fn nothing_else_says_yes() {
         |desk| desk.later(ms(1000), Happens::Click(Whose::Program, Press::Confirm(1))),
         |desk| desk.later(ms(1000), Happens::Click(Whose::User, Press::Cancel(1))),
         |desk| desk.later(ms(1000), user(Hand::EscDown)),
-        |desk| desk.later(ms(1000), user(Hand::Press { on_mikuda: false })),
+        |desk| {
+            desk.later(
+                ms(1000),
+                user(Hand::Press {
+                    on_mikuda: false,
+                    at: (0, 0),
+                }),
+            )
+        },
     ];
     for (index, happens) in nobody.into_iter().enumerate() {
         let (desk, done, state) = asking(happens);
@@ -362,7 +382,13 @@ fn nothing_else_says_yes() {
 fn moving_to_reach_confirm_is_allowed() {
     let (_, done, _) = asking(|desk| {
         desk.later(ms(500), move_by(300));
-        desk.later(ms(600), user(Hand::Press { on_mikuda: true }));
+        desk.later(
+            ms(600),
+            user(Hand::Press {
+                on_mikuda: true,
+                at: (0, 0),
+            }),
+        );
         desk.later(ms(600), confirm(1));
     });
     assert_eq!(done, Ok(()));

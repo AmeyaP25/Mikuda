@@ -131,6 +131,7 @@ fn view(mood: Mood, at: (i32, i32), s: f32, time: Duration) -> View {
             tip,
             arrow,
             outline,
+            blue: false,
         }),
     }
 }
@@ -197,7 +198,7 @@ fn cell(writer: &mut Writer, mood: Mood, shade: (u8, u8, u8), s: f32) -> Option<
     put(&mut cell, &body, at);
     if let Some(cursor) = &shown.cursor {
         if let Some(area) = cursor.outline {
-            let line = draw::outline(area.width, area.height, s)?;
+            let line = draw::outline(area.width, area.height, s, !cursor.blue)?;
             let edge = (draw::OUTLINE_EDGE * s) as i32;
             put(&mut cell, &line, (area.x - edge, area.y - edge));
         }
@@ -219,7 +220,7 @@ fn answer(writer: &mut Writer) -> Option<Pixmap> {
         x: 0,
         y: 0,
         width: 1100,
-        height: 620,
+        height: 860,
     };
     let mut sheet = Pixmap::new(free.width as u32, free.height as u32)?;
     sheet.fill(Color::from_rgba8(225, 228, 232, 255));
@@ -242,10 +243,51 @@ fn answer(writer: &mut Writer) -> Option<Pixmap> {
     ];
     let (pixels, at) = draw::drawings(Some(writer), &list, s)?;
     put(&mut sheet, &pixels, at);
+    // Show only and Guide point at a thing: blue, or amber when risky.
+    for (i, (name, risky)) in [("Compose", false), ("Send", true)].into_iter().enumerate() {
+        let area = Rect {
+            x: 60 + i as i32 * 260,
+            y: 560,
+            width: 150,
+            height: 48,
+        };
+        let mut button = Pixmap::new(area.width as u32, area.height as u32)?;
+        button.fill(Color::from_rgba8(255, 255, 255, 255));
+        put(&mut sheet, &button, (area.x, area.y));
+        let label = Drawing {
+            shape: Shape::Words,
+            from: (area.x + 12, area.y + 8),
+            to: (area.x + 12, area.y + 8),
+            words: name.into(),
+        };
+        if let Some((pixels, at)) = draw::drawings(Some(writer), &[label], 1.0) {
+            put(&mut sheet, &pixels, at);
+        }
+        let line = draw::outline(area.width, area.height, s, risky)?;
+        let edge = (draw::OUTLINE_EDGE * s) as i32;
+        put(&mut sheet, &line, (area.x - edge, area.y - edge));
+        let arrow = draw::cursor(
+            &Arrow {
+                mood: Mood::Thinking,
+                trail: Vec::new(),
+                ring: None,
+                glow: 0.3,
+                solid: 1.0,
+            },
+            s,
+        )?;
+        let half = arrow.width() as i32 / 2;
+        put(
+            &mut sheet,
+            &arrow,
+            (area.x + area.width - half, area.y + area.height - half),
+        );
+    }
     for (row, text) in [
         "I typed hello in Notepad.",
         "The invoice is in your Downloads folder. It is from 3 December and the amount is 42 \
          euros. Shall I open it, or do you want me to move it to your Documents folder first?",
+        "2/3 Your turn: Click \"Compose\"",
     ]
     .into_iter()
     .enumerate()

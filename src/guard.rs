@@ -70,9 +70,11 @@ pub enum Hand {
     EscUp,
     /// Some other key was pressed.
     Key,
-    /// A mouse button was pressed.
+    /// A mouse button was pressed, here. Guide uses the place to see that
+    /// the user clicked what it points at.
     Press {
         on_mikuda: bool,
+        at: (i32, i32),
     },
     Scroll,
     Move {
@@ -186,6 +188,9 @@ pub trait Display: Send + Sync {
     fn aim(&self, _places: &[(i32, i32)], _area: Option<Rect>) -> bool {
         false
     }
+    /// Show only and Guide point at this area without acting, with an
+    /// outline that is amber when the step is risky. `None` hides it.
+    fn point(&self, _at: Option<(Rect, bool)>) {}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -276,6 +281,9 @@ struct Question {
 }
 
 const WORDS_ONLY: &str = "This work may only answer, not use the computer.";
+const ONLY_POINTS: &str = "Show only and Guide never use the mouse or keyboard.";
+/// Most of the user's hands kept while pointing.
+const SEEN_AT_MOST: usize = 256;
 
 /// What two actions share when they count as the same.
 #[derive(Clone, Debug)]
@@ -332,6 +340,12 @@ struct Inner {
     winding: bool,
     /// The last work that ended because the user changed course.
     changed: Option<Ticket>,
+    /// Show only or Guide: this work only points. Nothing is ever sent, and
+    /// the user's hands are free.
+    pointing: bool,
+    /// What the user's hands did while this work points, for Guide. Kinds
+    /// only: never which key.
+    seen: VecDeque<(Duration, Hand)>,
 }
 
 /// Things to tell the display, after the lock is let go.
@@ -384,6 +398,8 @@ impl Guard {
                 before_listening: State::Ready,
                 winding: false,
                 changed: None,
+                pointing: false,
+                seen: VecDeque::new(),
             }),
         }
     }
@@ -508,6 +524,12 @@ impl Guard {
         if matches!(what, Hand::EscDown | Hand::Key | Hand::Press { .. }) {
             inner.last_press = Some(at);
         }
+        if inner.pointing && inner.state == State::Running && !matches!(what, Hand::Move { .. }) {
+            inner.seen.push_back((at, what));
+            if inner.seen.len() > SEEN_AT_MOST {
+                inner.seen.pop_front();
+            }
+        }
         let took_over = match what {
             Hand::EscUp => {
                 inner.esc_down = false;
@@ -529,7 +551,7 @@ impl Guard {
                 true
             }
             Hand::Key | Hand::Scroll => true,
-            Hand::Press { on_mikuda } => !on_mikuda,
+            Hand::Press { on_mikuda, .. } => !on_mikuda,
             Hand::Move { dx, dy } => {
                 inner.moves.push_back((at, dx, dy));
                 while inner
@@ -579,6 +601,8 @@ impl Guard {
         inner.acted = None;
         inner.clicked = None;
         inner.done = None;
+        inner.pointing = false;
+        inner.seen.clear();
         inner.state = next;
         self.release(inner);
         if inner.stuck {
@@ -663,6 +687,8 @@ impl Guard {
             inner.settling = false;
             inner.care = care;
             inner.words_only = words_only;
+            inner.pointing = false;
+            inner.seen.clear();
             // What the last work said or drew.
             tell.clear = true;
             Ok(inner.run)
@@ -741,6 +767,9 @@ impl Guard {
             if free || now.saturating_sub(start) >= QUIET_AT_MOST {
                 return self.with(|inner, _| {
                     Self::alive(inner, ticket)?;
+                    if inner.pointing {
+                        return Err(Trouble::Refused(ONLY_POINTS.into()));
+                    }
                     inner.moves.clear();
                     inner.care = Care::Full;
                     Ok(())
@@ -755,9 +784,51 @@ impl Guard {
         self.with(|inner, tell| {
             Self::alive(inner, ticket)?;
             self.wound_down(inner, tell)?;
-            inner.care = Care::Between;
+            // Pointing leaves the user's hands free all along.
+            if !inner.pointing {
+                inner.care = Care::Between;
+            }
             Ok(())
         })
+    }
+
+    /// From now on this work only points: Show only or Guide. Nothing can be
+    /// sent, and the user's mouse and keys never pause it. Stop and Esc
+    /// twice still end it.
+    pub fn only_point(&self, ticket: Ticket) -> Result<(), Trouble> {
+        self.with(|inner, _| {
+            Self::alive(inner, ticket)?;
+            inner.pointing = true;
+            inner.care = Care::Talking;
+            inner.seen.clear();
+            Ok(())
+        })
+    }
+
+    /// What the user's hands did since then, while this work points.
+    pub fn hands_since(
+        &self,
+        ticket: Ticket,
+        since: Duration,
+    ) -> Result<Vec<(Duration, Hand)>, Trouble> {
+        self.with(|inner, _| {
+            Self::alive(inner, ticket)?;
+            Ok(inner
+                .seen
+                .iter()
+                .filter(|(at, _)| *at >= since)
+                .copied()
+                .collect())
+        })
+    }
+
+    /// The user went another way: pause this work.
+    pub fn pause(&self, ticket: Ticket) {
+        self.with(|inner, tell| {
+            if inner.run == ticket && matches!(inner.state, State::Running | State::Asking) {
+                self.end(inner, tell, State::Paused);
+            }
+        });
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -907,6 +978,9 @@ impl Guard {
             Self::alive(inner, ticket)?;
             if inner.words_only {
                 return Err(Trouble::Refused(WORDS_ONLY.into()));
+            }
+            if inner.pointing {
+                return Err(Trouble::Refused(ONLY_POINTS.into()));
             }
             if self.system.send(input).is_err() {
                 // What was typed is never written down.

@@ -370,6 +370,14 @@ impl System for Pretend {
             .map(|(_, name)| name.clone())
     }
 
+    fn area_at(&self, x: i32, y: i32) -> Option<Rect> {
+        self.world()
+            .names
+            .iter()
+            .find(|(area, _)| area.contains(x, y))
+            .map(|(area, _)| *area)
+    }
+
     /// The named places, as buttons, while a window is in front.
     fn things(&self, _window: &Front) -> Option<Vec<Thing>> {
         let world = self.world();
@@ -488,6 +496,8 @@ pub struct Screen {
     pub said: Mutex<Vec<String>>,
     pub steps: Mutex<Vec<String>>,
     pub drawn: Mutex<Vec<Drawing>>,
+    /// Every place Show only or Guide pointed at, and whether it was risky.
+    pub pointed: Mutex<Vec<(Rect, bool)>>,
     /// Runs as soon as a question is shown.
     pub on_ask: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -528,6 +538,12 @@ impl Display for Screen {
 
     fn step(&self, words: &str) {
         self.steps.lock().unwrap().push(words.into());
+    }
+
+    fn point(&self, at: Option<(Rect, bool)>) {
+        if let Some(at) = at {
+            self.pointed.lock().unwrap().push(at);
+        }
     }
 }
 

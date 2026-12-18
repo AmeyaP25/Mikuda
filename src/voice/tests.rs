@@ -243,7 +243,10 @@ fn taking_over_closes_the_conversation() {
     // It acts, and the user takes the mouse.
     rig.guard.begin(Source::User).unwrap();
     rig.tick();
-    rig.desk.now_happens(user(Hand::Press { on_mikuda: false }));
+    rig.desk.now_happens(user(Hand::Press {
+        on_mikuda: false,
+        at: (0, 0),
+    }));
     rig.sound(QUIET, 100);
     assert_eq!(rig.guard.state(), State::Paused);
     assert_eq!(rig.says("I think we can close it."), None);

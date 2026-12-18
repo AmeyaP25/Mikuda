@@ -22,6 +22,8 @@ pub enum Way {
     /// Use the mouse and keyboard.
     Do,
     Show,
+    /// Point at each step; the user does it.
+    Guide,
     Answer,
 }
 
@@ -30,7 +32,17 @@ impl Way {
         match self {
             Self::Do => "do",
             Self::Show => "show",
+            Self::Guide => "guide",
             Self::Answer => "answer",
+        }
+    }
+
+    fn read(written: &str) -> Self {
+        match written {
+            "show" => Self::Show,
+            "guide" => Self::Guide,
+            "answer" => Self::Answer,
+            _ => Self::Do,
         }
     }
 }
@@ -312,6 +324,10 @@ pub fn read(request: &str) -> Option<Change> {
     match moded.unwrap_or(way) {
         "answer only" | "words only" => return Some(Change::Way(Way::Answer)),
         "show only" => return Some(Change::Way(Way::Show)),
+        "guide me" | "guide me through it" | "guide me step by step" => {
+            return Some(Change::Way(Way::Guide));
+        }
+        "guide" if marked => return Some(Change::Way(Way::Guide)),
         "my mouse" | "you can use my mouse" | "take control" => {
             return Some(Change::Way(Way::Do));
         }
@@ -523,25 +539,25 @@ pub fn apply(change: Change, here: &Here) -> Done {
             }
         }
         Change::Way(way) => {
-            let now = if here.answer_only.load(Ordering::Relaxed) {
-                Way::Answer
-            } else if here.showing.always.load(Ordering::Relaxed) {
-                Way::Show
-            } else {
-                Way::Do
-            };
+            let now = Way::read(here.showing.way(here.answer_only));
             let words = match way {
                 Way::Answer => "answer only: I answer in words and do not use the computer",
-                _ => "show only: I say what I would do, and do nothing",
+                Way::Guide => "guide: I point at each step on the screen, and you do it",
+                Way::Show => "show only: I point at what I would do, and do nothing",
+                Way::Do => "do it: I use the mouse and keyboard while you watch",
             };
             if now == way {
                 return said(format!("It is already {words}."));
             }
-            here.answer_only
-                .store(way == Way::Answer, Ordering::Relaxed);
-            here.showing
-                .always
-                .store(way == Way::Show, Ordering::Relaxed);
+            // Answer only never looks at the screen; showing and guiding do.
+            if now == Way::Answer {
+                here.story.open("way");
+                return said(
+                    "Showing and guiding look at your screen, so leaving answer only needs a \
+                     click: press the way you want beside the message box.",
+                );
+            }
+            here.showing.choose(here.answer_only, way.written());
             saved(
                 here,
                 &[("way", Some(way.written().into()))],

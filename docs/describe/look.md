@@ -65,6 +65,7 @@ Not drawn yet. Show the user two or three pictures before building (N3).
 | Paused | Amber, still, with a pause sign |
 | Error | Red, shakes once |
 | Done | Green, a check mark, then fades out |
+| Show only, Guide (phase 11a) | Waits at the corner of the thing it means, with a slow soft glow and a thin **blue** outline around it; amber when that step is risky. The user's own pointer is never moved |
 | Idle, listening | **Not shown.** The character shows these |
 
 The face, bar and cursor always show the same state.
@@ -149,6 +150,8 @@ One window, about 900 × 720. At the top a picture band with our cloud, then sma
 **Built in phase 9:** a sheet over the main window, not a window of its own, in the same glass style as Settings. It opens by itself until it is finished once, and again from Settings or Ctrl+K. The band draws our character, in the mood of the step, beside a drawing of what the step is about. Step 2 has "one app only" as "coming later": only the whole screen can be shared yet. Step 5 offers "Use my mouse", "Show only" and "Answer only"; Guide and Background say "later". Step 6 runs its first try in show only, once, and offers "Start with Windows".
 
 **Show only (small part, phase 9):** instant commands that act say they did not; a brain gets no hands and is asked to say, in a few numbered steps, what it would do. It is also the third choice beside the message box.
+
+**Show only and Guide (phase 11a):** beside the message box are now Do it, Show only, Guide and Answer only, and the same four are in step 5 and Ctrl+K. Step 5 says only Background comes later. Show only and Guide point on the screen (section 4); see `plans/features.md` section 5.
 
 ## 9. How to test
 

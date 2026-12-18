@@ -540,7 +540,9 @@ pub fn cursor(look: &Arrow, s: f32) -> Option<Pixmap> {
 
 /// The amber line round what will be clicked. `width` and `height` are of the
 /// thing itself.
-pub fn outline(width: i32, height: i32, s: f32) -> Option<Pixmap> {
+/// Amber around what will be clicked after a question; blue around what
+/// Show only and Guide point at.
+pub fn outline(width: i32, height: i32, s: f32, amber: bool) -> Option<Pixmap> {
     let edge = OUTLINE_EDGE * s;
     let (w, h) = (width as f32 + 2.0 * edge, height as f32 + 2.0 * edge);
     let mut pixels = Pixmap::new(w as u32, h as u32)?;
@@ -548,7 +550,7 @@ pub fn outline(width: i32, height: i32, s: f32) -> Option<Pixmap> {
     line(
         &mut pixels,
         round(half, half, w - edge, h - edge, 8.0 * s),
-        AMBER,
+        if amber { AMBER } else { BLUE },
         2.2 * s,
     );
     Some(pixels)
