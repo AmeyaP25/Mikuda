@@ -1388,6 +1388,15 @@ impl Hands {
         })
     }
 
+    /// One frame for a brain that watches the screen as video: a kept
+    /// screenshot of the monitor in front, made small, and its number.
+    pub fn frame(&self, ticket: Ticket, size: u32) -> Result<(u64, Vec<u8>), Trouble> {
+        let seen = act::look(&self.guard, ticket)?;
+        let file = jpeg::shrink(&seen.picture, size)
+            .ok_or_else(|| Trouble::Refused("The picture could not be made.".into()))?;
+        Ok((seen.shot.id, file))
+    }
+
     fn show(&self, before: &str, seen: &[Seen]) -> Result<Answer, Trouble> {
         let size = self.size.load(Ordering::Relaxed);
         let mut answer = Answer::said(before);

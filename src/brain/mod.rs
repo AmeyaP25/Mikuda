@@ -2,6 +2,7 @@
 //! `docs/describe/brains.md`.
 
 pub mod claude_code;
+pub mod live;
 pub mod local_model;
 pub mod messages;
 pub mod quick;
@@ -38,6 +39,8 @@ use work::Talk;
 const CLAUDE: &str = "https://api.anthropic.com/v1/messages";
 const CLAUDE_MODEL: &str = "claude-sonnet-5-5";
 const CLAUDE_TIME: Duration = Duration::from_secs(60);
+/// The longest Gemini Live may stay silent while nothing runs.
+const LIVE_TIME: Duration = Duration::from_secs(60);
 /// Longest side of the pictures for chat models.
 const PICTURE: u32 = 1024;
 /// For Claude Code. Claude makes bigger pictures this small anyway, so more
@@ -69,6 +72,7 @@ pub fn on_path(name: &str) -> Option<PathBuf> {
 pub enum Choice {
     ClaudeCode,
     Claude,
+    GeminiLive,
     Local(PathBuf),
 }
 
@@ -77,6 +81,7 @@ impl Choice {
         match text.trim() {
             "claude-code" => Some(Self::ClaudeCode),
             "claude" => Some(Self::Claude),
+            "gemini-live" => Some(Self::GeminiLive),
             other => {
                 let path = other.strip_prefix("local ")?.trim();
                 (!path.is_empty()).then(|| Self::Local(path.into()))
@@ -88,6 +93,7 @@ impl Choice {
         match self {
             Self::ClaudeCode => "claude-code".into(),
             Self::Claude => "claude".into(),
+            Self::GeminiLive => "gemini-live".into(),
             Self::Local(path) => format!("local {}", path.display()),
         }
     }
@@ -100,6 +106,11 @@ impl Choice {
                 .into(),
             Self::Claude => "Claude API. Billed to your own key. Your request, and pictures and \
                              text of your screen, go to Anthropic."
+                .into(),
+            Self::GeminiLive => "Gemini Live. Billed to your own key. While a task runs, your \
+                                 screen streams to Google as video, about one picture a second, \
+                                 with your request and the text of your screen. Nothing streams \
+                                 between tasks."
                 .into(),
             Self::Local(path) => format!(
                 "Local model, {}. Free. Nothing leaves this PC.",
@@ -130,6 +141,11 @@ fn key() -> Option<Secret> {
     Secret::new(&std::env::var("ANTHROPIC_API_KEY").ok()?)
 }
 
+/// The Gemini key, also only from the environment until phase 9.
+fn gemini_key() -> Option<Secret> {
+    Secret::new(&std::env::var("GEMINI_API_KEY").ok()?)
+}
+
 /// `mikuda brain`: show what there is, or choose one.
 pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
     let choice = match words {
@@ -139,6 +155,7 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
         }
         ["claude-code"] => Choice::ClaudeCode,
         ["claude"] => Choice::Claude,
+        ["gemini-live"] => Choice::GeminiLive,
         ["local", path] => {
             let path = std::path::absolute(path).map_err(|_| "That is not a place.")?;
             let files = local_model::find(&path)?;
@@ -147,12 +164,19 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
             }
             Choice::Local(path)
         }
-        _ => return Err("Use: mikuda brain [claude-code | claude | local <folder>]".into()),
+        _ => {
+            return Err(
+                "Use: mikuda brain [claude-code | claude | gemini-live | local <folder>]".into(),
+            );
+        }
     };
     choice.save(system)?;
     let mut text = format!("Chosen: {}", choice.about());
     if choice == Choice::Claude && key().is_none() {
         text += "\nIt needs a key in ANTHROPIC_API_KEY, which is not set here.";
+    }
+    if choice == Choice::GeminiLive && gemini_key().is_none() {
+        text += "\nIt needs a key in GEMINI_API_KEY, which is not set here.";
     }
     Ok(text)
 }
@@ -180,6 +204,12 @@ fn list(system: &dyn System) -> String {
         " No key is set in ANTHROPIC_API_KEY."
     };
     add("claude", &Choice::Claude, note);
+    let note = if gemini_key().is_some() {
+        ""
+    } else {
+        " No key is set in GEMINI_API_KEY."
+    };
+    add("gemini-live", &Choice::GeminiLive, note);
     let local = match &saved {
         Some(local @ Choice::Local(_)) => local.clone(),
         _ => Choice::Local("<folder>".into()),
@@ -428,8 +458,9 @@ impl Worker {
         let full = choice == Choice::ClaudeCode;
         // A simple request starts on the quick model. Going on with work that
         // was cut off is never simple.
-        let quick =
-            !matches!(choice, Choice::Local(_)) && unfinished.is_none() && quick::simple(request);
+        let quick = matches!(choice, Choice::Claude | Choice::ClaudeCode)
+            && unfinished.is_none()
+            && quick::simple(request);
         let mut hands = Hands::new(
             self.guard.clone(),
             display.clone(),
@@ -546,6 +577,7 @@ impl Worker {
                     match choice {
                         Choice::ClaudeCode => "claude-code",
                         Choice::Claude => "claude",
+                        Choice::GeminiLive => "gemini-live",
                         Choice::Local(_) => "local",
                     },
                     match (quick, hands.stepped_up()) {
@@ -857,6 +889,21 @@ impl Worker {
                 };
                 (Arc::new(server), CLAUDE_MODEL)
             }
+            Choice::GeminiLive => {
+                let key = gemini_key().ok_or("Gemini Live needs a key in GEMINI_API_KEY.")?;
+                let live = live::Live {
+                    guard: &self.guard,
+                    display: &**self.service.display(),
+                    hands: hands.map(|hands| &**hands),
+                    url: live::URL,
+                    key: Some(&key),
+                    model: live::MODEL,
+                    about: &about(hands.is_some()),
+                    past: &kept.past,
+                    limit: LIVE_TIME,
+                };
+                return Ok(live.run(ticket, request));
+            }
             Choice::Local(path) => {
                 let (server, sees) = self.load(kept, path, ticket)?;
                 // Without eyes it must not click.
@@ -962,6 +1009,12 @@ pub fn choices(system: &dyn System) -> Vec<(Choice, Option<String>)> {
             key()
                 .is_none()
                 .then(|| "Set ANTHROPIC_API_KEY first.".to_string()),
+        ),
+        (
+            Choice::GeminiLive,
+            gemini_key()
+                .is_none()
+                .then(|| "Set GEMINI_API_KEY first.".to_string()),
         ),
     ];
     let mut local = Vec::new();

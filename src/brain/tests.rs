@@ -650,11 +650,12 @@ fn choices_are_read_back_as_written() {
     for choice in [
         Choice::ClaudeCode,
         Choice::Claude,
+        Choice::GeminiLive,
         Choice::Local("C:\\AI Models\\One".into()),
     ] {
         assert_eq!(Choice::read(&choice.written()), Some(choice));
     }
-    for wrong in ["", "local", "local  ", "gemini"] {
+    for wrong in ["", "local", "local  ", "gemini", "gemini live"] {
         assert_eq!(Choice::read(wrong), None, "{wrong}");
     }
 }

@@ -22,11 +22,11 @@ use crate::{
 pub const TURN: Duration = Duration::from_millis(8);
 /// A request that needs more replies than this has gone wrong somewhere, and
 /// each one costs money.
-const REPLIES_AT_MOST: u32 = 40;
+pub const REPLIES_AT_MOST: u32 = 40;
 const LONGEST_REPLY: u32 = 4096;
 /// A local model remembers little, so only its newest pictures are kept.
 const LOCAL_PICTURES: usize = 2;
-const TOOLS: [&str; 3] = ["look", "act", "draw"];
+pub const TOOLS: [&str; 3] = ["look", "act", "draw"];
 
 pub struct Talk<'a> {
     pub guard: &'a Guard,

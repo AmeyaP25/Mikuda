@@ -31,6 +31,11 @@ impl Secret {
         let text = text.trim();
         (!text.is_empty()).then(|| Self(text.into()))
     }
+
+    /// Only where it is sent, never to be shown.
+    pub fn reveal(&self) -> &str {
+        &self.0
+    }
 }
 
 impl fmt::Debug for Secret {

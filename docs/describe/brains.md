@@ -21,6 +21,7 @@ It gives back words and actions, in pieces as they are made.
 | Claude Code | The installed program, with its own loop, using our tool server | The user's plan | Anthropic |
 | Claude API | Over the internet | The user's key, billed apart | Anthropic |
 | Codex, Gemini | Later | Own sign-in, or a key | OpenAI, Google |
+| Gemini Live (phase F7) | A WebSocket to Google, only while a task runs | The user's key in `GEMINI_API_KEY`, billed apart | Google: the screen streams as video, about one picture a second |
 
 The picker shows Claude Code only if it is installed, then Claude API, then the local models in the chosen folder. The last choice is remembered.
 
