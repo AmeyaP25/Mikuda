@@ -5,7 +5,8 @@ Phase N3. Colours, sizes and pictures are in [look.md](look.md). This file says 
 ## 1. What the user sees
 
 - The head on its blue cloud floats above other windows, at the bottom right at first.
-- Below it, a glass bar shows what Mikuda is doing. The bar is hidden when there is nothing to say.
+- Below it, a glass bar of **one row** shows what Mikuda is doing, as a short title such as "Playing 2048" or "Drafting the Excalidraw sketch". It is only as wide as its words. The bar is hidden when there is nothing to say.
+- **A small black box** says what the user must see right where they look: a question beside what will be clicked ("Tab to send"), or a question or problem beside our cursor ("What comes after Design?"). If it cannot be shown there, it is on the bar.
 - The user can drag the character anywhere. It remembers its place.
 - A small X appears at the top left **only while the mouse is over it**. It closes Mikuda.
 
@@ -16,9 +17,9 @@ Phase N3. Colours, sizes and pictures are in [look.md](look.md). This file says 
 | Idle | Nothing to do | Hidden |
 | Listening | Hearing the user, or a follow-up needs no name | Listening, Stop |
 | Typing | The user types a request | A text box, Stop |
-| Thinking | Work is running, and nothing was clicked or typed in the last 0.7 s | Thinking with three jumping dots, Stop |
-| Working | Something was clicked or typed in the last 0.7 s | Working, Stop |
-| Asking | Waiting for a yes | Question, what will happen, seconds left, yes, no, Stop |
+| Thinking | Work is running, and nothing was clicked or typed in the last 0.7 s | The title of the work (or Thinking) with three jumping dots, Stop |
+| Working | Something was clicked or typed in the last 0.7 s | The title of the work (or Working), Stop |
+| Asking | Waiting for a yes | "Shall I do this?" and Stop; the question is in the small box beside the target. With no place for it: the question with a ring, Cancel, Confirm, Stop |
 | Paused | The user took over | Paused, Resume, Stop |
 | Error | Paused because of a problem | The problem in plain words, Resume, Stop |
 | Done | For 1.5 s after work ends well | Done, Stop |
@@ -83,8 +84,9 @@ Our own words. Keep them together in one file, so they can be translated.
 | Place | Words |
 |---|---|
 | Moods | Listening · Thinking · Working · Done · Paused · Stopped |
-| Asking | "Shall I do this?" and below it what will happen, such as "Delete 3 files" |
-| Time left | "8 s" |
+| Asking | "Shall I do this?" on the bar; in the box "Tab to send" or "Click here to delete" |
+| Time left | A ring that runs down |
+| Title | Made from the request with no model trip: "play 2048" gives "Playing 2048" |
 | Buttons | Confirm · Cancel · Resume |
 | Empty text box | "What can I do for you?" |
 | The user took over | "Over to you" |

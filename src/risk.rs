@@ -38,6 +38,70 @@ const NAMES: &[&str] = &[
     "sign out",
 ];
 
+/// The part of `NAMES` that only lets others see something. For these a real
+/// press of Tab will do, see section 7a.
+const SEEN: &[&str] = &["send", "publish", "submit", "post", "reply", "share"];
+
+/// Words that are not risky by themselves, but with which "send" or "submit"
+/// is about money or access.
+const NOT_ONLY_SEEN: &[&str] = &[
+    "access",
+    "account",
+    "amount",
+    "application",
+    "bank",
+    "bid",
+    "bill",
+    "cancel",
+    "card",
+    "cash",
+    "clear",
+    "code",
+    "confirm",
+    "contract",
+    "crypto",
+    "deposit",
+    "discard",
+    "donate",
+    "donation",
+    "fee",
+    "gift",
+    "invest",
+    "invoice",
+    "key",
+    "loan",
+    "login",
+    "money",
+    "offer",
+    "orders",
+    "overwrite",
+    "owner",
+    "passcode",
+    "password",
+    "payment",
+    "payments",
+    "payout",
+    "paypal",
+    "price",
+    "refund",
+    "sell",
+    "sign",
+    "stock",
+    "subscribe",
+    "subscription",
+    "tax",
+    "tip",
+    "token",
+    "trade",
+    "transaction",
+    "transfers",
+    "wallet",
+    "wipe",
+    "wire",
+    "withdraw",
+    "withdrawal",
+];
+
 /// Words that make typed text risky.
 const COMMANDS: &[&str] = &[
     "del",
@@ -125,6 +189,34 @@ pub fn risky_name(name: &str) -> bool {
     has(name, NAMES)
 }
 
+/// Whether pressing `name` only lets others see something, so that Tab will
+/// do. `about` is everything else said about it: the model's name and reason,
+/// and the window's title. Anything unclear is a no.
+pub fn only_seen(name: &str, about: &[&str]) -> bool {
+    const LONGEST: usize = 40;
+    if !has(name, SEEN) || name.chars().count() > LONGEST {
+        return false;
+    }
+    let others: Vec<&str> = NAMES
+        .iter()
+        .filter(|word| !SEEN.contains(word))
+        .chain(NOT_ONLY_SEEN)
+        .copied()
+        .collect();
+    let money = |text: &str| text.contains(['$', '€', '£', '¥', '₹', '৳', '₿', '₽', '₩']);
+    !about
+        .iter()
+        .chain([&name])
+        .any(|text| has(text, &others) || money(text))
+}
+
+/// Whether a name starts with what it does, as "Send" or "Delete all" do, and
+/// is short enough to be read as part of a sentence.
+pub fn says_what_it_does(name: &str) -> bool {
+    let mut words = name.split_whitespace();
+    words.next().is_some_and(risky_name) && words.count() < 4
+}
+
 pub fn risky_text(text: &str) -> bool {
     has(text, COMMANDS)
 }
@@ -184,6 +276,43 @@ pub fn risky_files(deletes: bool, changed: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tab_will_do_only_when_others_see_it_and_nothing_else() {
+        for name in [
+            "Send",
+            "Reply all",
+            "Post",
+            "Share…",
+            "SUBMIT",
+            "Publish now",
+        ] {
+            assert!(
+                only_seen(name, &["Send button", "", "Re: lunch - Mail"]),
+                "{name}"
+            );
+        }
+        for name in [
+            "Delete",
+            "Pay",
+            "Next",
+            "",
+            "Submit order",
+            "Send money",
+            "Send $5",
+            "Send and delete",
+            "Submit payment",
+            "Unsubscribe",
+            "Send a very long name that nobody can read in a moment",
+        ] {
+            assert!(!only_seen(name, &[]), "{name}");
+        }
+        for word in NAMES.iter().filter(|word| !SEEN.contains(word)) {
+            assert!(!only_seen("Send", &[&format!("to {word} it")]), "{word}");
+        }
+        assert!(!only_seen("Send", &["Send", "Checkout - Shop"]));
+        assert!(!only_seen("Submit", &["Sends the payment form"]));
+    }
 
     #[test]
     fn every_listed_word_asks_and_look_alikes_do_not() {

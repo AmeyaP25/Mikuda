@@ -47,12 +47,13 @@ use crate::{
 };
 
 /// Lowest first.
-const PIECES: [Piece; 5] = [
+const PIECES: [Piece; 6] = [
     Piece::Drawing,
     Piece::Outline,
     Piece::Bar,
     Piece::Character,
     Piece::Cursor,
+    Piece::Pill,
 ];
 /// Not in screenshots. Windows 10 (2004) and newer.
 const LEFT_OUT: u32 = 0x11;
@@ -191,7 +192,7 @@ struct Window {
 }
 
 pub struct Windows {
-    windows: [Window; 5],
+    windows: [Window; 6],
     /// The app in front before the text box.
     before: HWND,
 }
@@ -363,17 +364,19 @@ unsafe fn draw(window: HWND, at: (i32, i32), picture: &Picture) -> bool {
 }
 
 impl Stage for Windows {
-    fn show(&mut self, piece: Piece, at: (i32, i32), picture: &Picture) {
+    fn show(&mut self, piece: Piece, at: (i32, i32), picture: &Picture) -> bool {
         real_pixels();
         let window = self.window(piece);
         let (handle, was) = (window.handle, window.visible);
         // SAFETY: our own live window.
-        if unsafe { draw(handle, at, picture) } && !was {
+        let drawn = unsafe { draw(handle, at, picture) };
+        if drawn && !was {
             // SAFETY: our own live window.
             unsafe { ShowWindow(handle, SW_SHOWNOACTIVATE) };
             self.window(piece).visible = true;
             self.stack();
         }
+        drawn
     }
 
     fn hide(&mut self, piece: Piece) {

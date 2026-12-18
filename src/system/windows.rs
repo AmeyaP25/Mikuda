@@ -121,6 +121,10 @@ impl System for Windows {
         input::anything_down()
     }
 
+    fn watch_tab(&self, when: Option<(Duration, Duration)>) -> bool {
+        watch::watch_tab(when)
+    }
+
     fn name_at(&self, x: i32, y: i32) -> Option<String> {
         names::at(x, y)
     }

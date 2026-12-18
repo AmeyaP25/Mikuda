@@ -1,7 +1,8 @@
 //! The two watchers for the user's own mouse and keys, on a thread that does
 //! nothing else: Windows quietly removes a slow one.
 //!
-//! For keys only "Esc" or "some other key" is kept. Never which key.
+//! For keys only "Esc" or "some other key" is kept. Never which key. The one
+//! exception is Tab, and only while a question waits for it.
 
 use std::{
     sync::{Mutex, MutexGuard, OnceLock, mpsc},
@@ -16,19 +17,19 @@ use windows_sys::Win32::{
         Threading::GetCurrentProcessId,
     },
     UI::{
-        Input::KeyboardAndMouse::VK_ESCAPE,
+        Input::KeyboardAndMouse::{VK_ESCAPE, VK_TAB},
         WindowsAndMessaging::{
             CallNextHookEx, GA_ROOT, GetAncestor, GetCursorPos, GetMessageW, GetSystemMetrics,
-            GetWindowThreadProcessId, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLMHF_INJECTED, MSG,
-            MSLLHOOKSTRUCT, SM_SWAPBUTTON, SetWindowsHookExW, WH_KEYBOARD_LL, WH_MOUSE_LL,
-            WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEHWHEEL,
-            WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
-            WM_XBUTTONDOWN, WindowFromPoint,
+            GetWindowThreadProcessId, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_INJECTED,
+            LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, SM_SWAPBUTTON, SetWindowsHookExW, WH_KEYBOARD_LL,
+            WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
+            WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
+            WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WindowFromPoint,
         },
     },
 };
 
-use super::{MARK, Windows, real_pixels};
+use super::{MARK, Windows, input, real_pixels};
 use crate::{
     guard::{Event, Hand, Inbox, Whose},
     system::{System, Touch},
@@ -38,6 +39,75 @@ use crate::{
 const BEHIND: u32 = 1000;
 /// We sent something and saw none of it for this long: the watcher is gone.
 const DEAF: Duration = Duration::from_millis(500);
+
+/// A key that is held comes again at least this often. Tab later than this is
+/// a new press, whose letting go was missed.
+const REPEATS: Duration = Duration::from_millis(1500);
+
+/// What to do with a Tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tabbed {
+    /// A key like all others.
+    Pass,
+    /// It answers the question. The app never gets it.
+    Counts,
+    /// The rest of that press: held down, or let go. The app gets nothing.
+    Swallow,
+}
+
+/// Tab while a question waits for it. The app in front must not get that one
+/// press, from going down to coming up, and must get every other.
+struct Tab {
+    when: Option<(Duration, Duration)>,
+    /// When the press that counted was last seen down.
+    held: Option<Duration>,
+}
+
+impl Tab {
+    /// `alone` looks whether nothing else is held, and is asked only when it
+    /// matters.
+    fn key(&mut self, down: bool, real: bool, alone: impl Fn() -> bool, now: Duration) -> Tabbed {
+        if !real {
+            return Tabbed::Pass;
+        }
+        if !down {
+            return match self.held.take() {
+                Some(_) => Tabbed::Swallow,
+                None => Tabbed::Pass,
+            };
+        }
+        if let Some(last) = self.held
+            && now.saturating_sub(last) < REPEATS
+        {
+            self.held = Some(now);
+            return Tabbed::Swallow;
+        }
+        self.held = None;
+        let open = self
+            .when
+            .is_some_and(|(from, until)| now >= from && now < until);
+        if open && alone() {
+            self.when = None;
+            self.held = Some(now);
+            return Tabbed::Counts;
+        }
+        Tabbed::Pass
+    }
+}
+
+static TAB: Mutex<Tab> = Mutex::new(Tab {
+    when: None,
+    held: None,
+});
+
+fn tab() -> MutexGuard<'static, Tab> {
+    TAB.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn watch_tab(when: Option<(Duration, Duration)>) -> bool {
+    tab().when = when;
+    alive()
+}
 
 static INBOX: OnceLock<Inbox> = OnceLock::new();
 static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
@@ -173,6 +243,20 @@ unsafe extern "system" fn keyboard(code: i32, message: WPARAM, data: LPARAM) -> 
             *unseen() = None;
         } else {
             let esc = info.vkCode == u32::from(VK_ESCAPE);
+            let injected = info.flags & LLKHF_INJECTED != 0;
+            if info.vkCode == u32::from(VK_TAB) {
+                // A key that just goes down does not count as down yet, so
+                // Tab itself shows here only when it is held.
+                let alone = || info.flags & LLKHF_ALTDOWN == 0 && !input::anything_down();
+                let down = matches!(message as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+                let tabbed = tab().key(down, !injected, alone, Windows.now());
+                if tabbed == Tabbed::Counts {
+                    tell(Hand::Tab, false, info.time);
+                }
+                if tabbed != Tabbed::Pass {
+                    return 1;
+                }
+            }
             let what = match message as u32 {
                 WM_KEYDOWN | WM_SYSKEYDOWN if esc => Some(Hand::EscDown),
                 WM_KEYDOWN | WM_SYSKEYDOWN => Some(Hand::Key),
@@ -180,7 +264,7 @@ unsafe extern "system" fn keyboard(code: i32, message: WPARAM, data: LPARAM) -> 
                 _ => None,
             };
             if let Some(what) = what {
-                tell(what, info.flags & LLKHF_INJECTED != 0, info.time);
+                tell(what, injected, info.time);
             }
         }
     }
@@ -215,5 +299,59 @@ pub fn start(inbox: Inbox) -> Result<(), String> {
     match started.recv_timeout(Duration::from_secs(2)) {
         Ok(true) => Ok(()),
         _ => Err(failed()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ms(time: u64) -> Duration {
+        Duration::from_millis(time)
+    }
+
+    fn waiting() -> Tab {
+        Tab {
+            when: Some((ms(1000), ms(5000))),
+            held: None,
+        }
+    }
+
+    #[test]
+    fn one_tab_counts_and_the_app_gets_none_of_it() {
+        let mut tab = waiting();
+        assert_eq!(tab.key(true, true, || true, ms(2000)), Tabbed::Counts);
+        // Held down: still that press.
+        assert_eq!(tab.key(true, true, || true, ms(2500)), Tabbed::Swallow);
+        assert_eq!(tab.key(true, true, || true, ms(2530)), Tabbed::Swallow);
+        assert_eq!(tab.key(false, true, || true, ms(2600)), Tabbed::Swallow);
+        // The next one is the app's.
+        assert_eq!(tab.key(true, true, || true, ms(2700)), Tabbed::Pass);
+        assert_eq!(tab.key(false, true, || true, ms(2800)), Tabbed::Pass);
+    }
+
+    #[test]
+    fn every_other_tab_goes_to_the_app() {
+        // A program's, with another key or already held, too early, too late.
+        for (real, alone, at) in [
+            (false, true, 2000),
+            (true, false, 2000),
+            (true, true, 999),
+            (true, true, 5000),
+        ] {
+            let mut tab = waiting();
+            let seen = tab.key(true, real, || alone, ms(at));
+            assert_eq!(seen, Tabbed::Pass, "{real} {alone} {at}");
+            assert_eq!(tab.key(false, real, || alone, ms(at)), Tabbed::Pass);
+        }
+        let mut none = Tab {
+            when: None,
+            held: None,
+        };
+        assert_eq!(none.key(true, true, || true, ms(2000)), Tabbed::Pass);
+        // Letting go was missed: a later press is a new one.
+        let mut lost = waiting();
+        lost.key(true, true, || true, ms(2000));
+        assert_eq!(lost.key(true, true, || true, ms(4000)), Tabbed::Pass);
     }
 }

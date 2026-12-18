@@ -26,7 +26,8 @@ use crate::{
         face::{Face, Mood, character},
         motion::{motion, turned},
     },
-    guard::{Display, Drawing, Guard, Press, Snapshot, State, Whose},
+    guard::{Asked, Display, Drawing, Guard, Press, READ_FIRST, Snapshot, State, Whose},
+    live,
     screen::{Monitor, Rect},
     settings,
     system::{Piece, Stage, System, Touch, Typed},
@@ -39,14 +40,14 @@ use layout::{Button, Kind};
 /// Working turns back into thinking this long after the last click or key.
 const WORKING: Duration = Duration::from_millis(700);
 const DONE: Duration = Duration::from_millis(1500);
-/// A click made before the question could be read does nothing.
-const READ_FIRST: Duration = Duration::from_millis(400);
 /// How long Mikuda's windows let a click through after aiming at them.
 const AIM: Duration = Duration::from_millis(700);
 const NOTE: Duration = Duration::from_secs(4);
 /// How long an answer stays: a moment, and time to read each letter.
 const REPLY: Duration = Duration::from_secs(4);
 const LETTER: Duration = Duration::from_millis(60);
+/// One row shows no more letters than this; the rest is in the chat.
+const LETTERS_AT_MOST: usize = 90;
 /// How long drawings stay after the work.
 const DRAWN: Duration = Duration::from_secs(10);
 const DRAWINGS_AT_MOST: usize = 20;
@@ -63,10 +64,18 @@ type Aim = (Duration, Vec<(i32, i32)>, Option<Rect>);
 /// The cursor as last drawn: its arrow, tip, outline and whether that is blue.
 type DrawnCursor = (Arrow, (i32, i32), Option<Rect>, bool);
 
+#[derive(Clone)]
 struct Question {
     number: u64,
     what: String,
     since: Duration,
+    /// It is about the place that was aimed at.
+    here: bool,
+    tab: bool,
+}
+
+fn time_to_read(words: &str) -> Duration {
+    REPLY + LETTER * words.chars().count().min(LETTERS_AT_MOST) as u32
 }
 
 /// What the brain said, and until when it stays. `None` while it works.
@@ -97,6 +106,8 @@ struct Shared {
     pointed: Option<(Rect, bool)>,
     /// The site Mikuda works on in Background.
     site: Option<String>,
+    /// What this work is about, in a few words.
+    title: Option<String>,
 }
 
 /// What the guard tells the window.
@@ -154,10 +165,9 @@ impl Panel {
             mouth.say(words);
             mouth.finish();
         }
-        let letters = words.chars().count() as u32;
         self.lock().said = Some(Said {
             words: words.into(),
-            until: Some(self.system.now() + REPLY + LETTER * letters),
+            until: Some(self.system.now() + time_to_read(words)),
             ring: true,
         });
     }
@@ -189,15 +199,27 @@ impl Display for Panel {
         self.alive()
     }
 
-    fn ask(&self, number: u64, what: &str) -> bool {
-        let note = format!("Look at Mikuda to confirm: {what}");
+    fn ask(&self, number: u64, asked: &Asked) -> bool {
+        let note = format!("Look at Mikuda to confirm: {}", asked.what);
         self.story.add(Who::Note, &note, None);
-        self.lock().question = Some(Question {
+        let mut shared = self.lock();
+        if !asked.here {
+            // The last place has nothing to do with this question.
+            shared.aim = None;
+        }
+        shared.question = Some(Question {
             number,
-            what: what.into(),
+            what: asked.what.into(),
             since: self.system.now(),
+            here: asked.here,
+            tab: asked.tab,
         });
+        drop(shared);
         self.alive()
+    }
+
+    fn title(&self, request: &str) {
+        self.lock().title = live::title(request);
     }
 
     fn clear(&self) {
@@ -213,6 +235,7 @@ impl Display for Panel {
         shared.drawn_until = None;
         shared.pointed = None;
         shared.site = None;
+        shared.title = None;
     }
 
     fn finished(&self) {
@@ -227,8 +250,7 @@ impl Display for Panel {
         shared.pointed = None;
         shared.site = None;
         if let Some(said) = &mut shared.said {
-            let letters = said.words.chars().count() as u32;
-            said.until = Some(now + REPLY + LETTER * letters);
+            said.until = Some(now + time_to_read(&said.words));
         }
         shared.drawn_until = Some(now + DRAWN);
     }
@@ -318,13 +340,28 @@ pub struct Shown {
     pub blue: bool,
 }
 
+/// The small box beside a target or our cursor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pill {
+    pub words: String,
+    /// Without its shadow.
+    pub area: Rect,
+    /// The question it asks, and how much time is left. Without one it is a
+    /// message, which never takes a click.
+    pub asks: Option<(u64, u8)>,
+}
+
 /// Everything on the screen at one moment.
 #[derive(Clone)]
 pub struct View {
     pub mood: Mood,
     pub words: Option<Words>,
     pub cursor: Option<Shown>,
+    pub pill: Option<Pill>,
 }
+
+/// What a small box is about: its words, its target, and whether it asks.
+type About = (String, Rect, bool);
 
 pub struct Ui {
     system: Arc<dyn System>,
@@ -346,6 +383,8 @@ pub struct Ui {
 
     down: Option<Down>,
     hover: bool,
+    /// The mouse is over the bar.
+    over_bar: bool,
     typed: String,
     typing: bool,
     note: Option<(&'static str, Duration)>,
@@ -358,6 +397,17 @@ pub struct Ui {
     drawn_face: Option<(Face, Mood, (i32, i32), bool)>,
     drawn_bar: Option<(Words, layout::Bar)>,
     drawn_cursor: Option<DrawnCursor>,
+    drawn_pill: Option<Pill>,
+    /// When Confirm was last clicked, and the box that was clicked.
+    confirmed: Option<(Option<Pill>, Duration)>,
+    /// The last question whose box was really shown, and since when.
+    boxed: Option<(u64, Duration)>,
+    /// A question whose box could not be shown: it is on the bar.
+    no_box: Option<u64>,
+    /// The last place looked for, so that a box never jumps.
+    placed: Option<(About, Option<Rect>)>,
+    /// How wide the last words are.
+    measured: Option<(String, f32, f32)>,
     drawn: Vec<Drawing>,
     closed: bool,
     /// A request the user just sent.
@@ -404,6 +454,7 @@ impl Ui {
             angle: 0.0,
             down: None,
             hover: false,
+            over_bar: false,
             typed: String::new(),
             typing: false,
             note: None,
@@ -414,6 +465,12 @@ impl Ui {
             drawn_face: None,
             drawn_bar: None,
             drawn_cursor: None,
+            drawn_pill: None,
+            confirmed: None,
+            boxed: None,
+            no_box: None,
+            placed: None,
+            measured: None,
             drawn: Vec::new(),
             closed: false,
             asked: None,
@@ -516,14 +573,97 @@ impl Ui {
         true
     }
 
-    fn bar(&self, words: &Words) -> layout::Bar {
-        let mut bar = layout::bar(words.kind, self.at, self.free, self.scale);
-        bar.buttons
-            .retain(|(button, _)| *button != Button::Resume || words.resume);
-        bar
+    /// How wide words are, half bold, in real pixels.
+    fn measure(&mut self, text: &str, size: f32) -> f32 {
+        if let Some((last, at, wide)) = &self.measured
+            && last == text
+            && *at == size
+        {
+            return *wide;
+        }
+        let wide = match &mut self.writer {
+            Some(writer) => writer.width(text, size, true),
+            None => text.chars().count() as f32 * size * 0.55,
+        };
+        self.measured = Some((text.into(), size, wide));
+        wide
+    }
+
+    fn bar(&mut self, words: &Words) -> layout::Bar {
+        let s = self.scale;
+        let wide = self.measure(&words.main, draw::BAR_WORDS * s) + words.more() * s;
+        // Under the user's hand the buttons stay where they are.
+        let held = self
+            .drawn_bar
+            .as_ref()
+            .filter(|(old, _)| self.over_bar && old.kind != Kind::Stopped)
+            .map(|(_, bar)| bar.area.x + bar.area.width);
+        layout::bar(words.kind, wide, words.resume, self.at, self.free, s, held)
+    }
+
+    /// Put a small box close to what it is about. `None` when there is no
+    /// room: then it is all on the bar.
+    fn place(&mut self, about: &About) -> Option<Rect> {
+        if let Some((last, place)) = &self.placed
+            && last == about
+        {
+            return *place;
+        }
+        let s = self.scale;
+        let (words, target, asks) = about;
+        let wide = self.measure(words, draw::PILL_WORDS * s);
+        let width = layout::pill_width(wide, *asks, s);
+        let (x, y) = target.middle();
+        let free = self
+            .system
+            .monitors()
+            .ok()?
+            .iter()
+            .find(|m| m.area.contains(x, y))
+            .map(|m| self.system.free_area(m))?;
+        // Never over Mikuda, its bar, our cursor or the other places.
+        let room = layout::room(self.at, s);
+        let mut avoid = vec![
+            room,
+            Rect {
+                x: room.x + (room.width - (370.0 * s) as i32) / 2,
+                y: room.y + (layout::BAR_TOP * s) as i32,
+                width: (370.0 * s) as i32,
+                height: (44.0 * s) as i32,
+            },
+            arrow_room((target.x + target.width, target.y + target.height), s),
+        ];
+        if *asks && let Some((_, places, _)) = &self.panel.lock().aim {
+            let near = (20.0 * s) as i32;
+            avoid.extend(places.iter().map(|(x, y)| Rect {
+                x: x - near,
+                y: y - near,
+                width: 2 * near,
+                height: 2 * near,
+            }));
+        }
+        // With our cursor itself as the target, it is in the way already.
+        let above = *asks || self.spot_area() != Some(*target);
+        if !above {
+            avoid.remove(2);
+        }
+        let place = layout::pill(*target, width, &avoid, free, s, above);
+        self.placed = Some((about.clone(), place));
+        place
+    }
+
+    /// Where our cursor waits, as big as it is drawn.
+    fn spot_area(&self) -> Option<Rect> {
+        self.spot.map(|spot| arrow_room(spot, self.scale))
     }
 
     fn spot_at(&self, x: i32, y: i32) -> Option<Spot> {
+        if let Some(pill) = &self.drawn_pill
+            && pill.asks.is_some()
+            && pill.area.contains(x, y)
+        {
+            return Some(Spot::Button(Button::Confirm));
+        }
         if self.hover && layout::close(self.at, self.scale).contains(x, y) {
             return Some(Spot::Button(Button::Close));
         }
@@ -605,7 +745,8 @@ impl Ui {
                         self.start_typing();
                     }
                 }
-                Spot::Words => self.start_typing(),
+                Spot::Words if !self.just_confirmed() => self.start_typing(),
+                Spot::Words => {}
             }
         }
     }
@@ -613,6 +754,10 @@ impl Ui {
     fn drag(&mut self) {
         let (x, y) = self.system.pointer();
         self.hover = layout::room(self.at, self.scale).contains(x, y);
+        self.over_bar = self
+            .drawn_bar
+            .as_ref()
+            .is_some_and(|(_, bar)| bar.area.contains(x, y));
         let Some(down) = &mut self.down else {
             return;
         };
@@ -656,11 +801,20 @@ impl Ui {
                     .question
                     .as_ref()
                     .filter(|q| Some(q.number) == question)
-                    .map(|q| (q.number, now.saturating_sub(q.since) >= READ_FIRST));
+                    .map(|q| {
+                        let since = match self.boxed {
+                            Some((number, at)) if number == q.number => at,
+                            _ => q.since,
+                        };
+                        (q.number, now.saturating_sub(since) >= READ_FIRST)
+                    });
                 match (button, asked) {
                     (Button::Confirm, Some((number, true))) => {
                         self.guard.press(Whose::User, Press::Confirm(number));
                         self.panel.lock().question = None;
+                        // A second click of a double click lands on nothing.
+                        let pill = self.drawn_pill.clone().filter(|p| p.asks.is_some());
+                        self.confirmed = Some((pill, now));
                     }
                     (Button::Cancel, Some((number, _))) => {
                         self.guard.press(Whose::User, Press::Cancel(number));
@@ -750,7 +904,7 @@ impl Ui {
     fn view(&mut self, snapshot: &Snapshot) -> View {
         let now = self.system.now();
         let talking = self.panel.mouth.get().is_some_and(|mouth| mouth.busy());
-        let (question, mut problem, aim, said, hearing, told, pointed, site) = {
+        let (question, mut problem, aim, said, hearing, told, pointed, site, title) = {
             let mut shared = self.panel.lock();
             // The words stay at least as long as they are spoken.
             if talking
@@ -769,7 +923,7 @@ impl Ui {
                 shared.drawn_until = None;
             }
             (
-                shared.question.as_ref().map(|q| (q.what.clone(), q.since)),
+                shared.question.clone(),
                 shared.problem.clone(),
                 shared.aim.clone(),
                 shared
@@ -780,6 +934,7 @@ impl Ui {
                 shared.note.take(),
                 shared.pointed,
                 shared.site.clone(),
+                shared.title.clone(),
             )
         };
         self.voice = hearing.unwrap_or(0);
@@ -829,12 +984,21 @@ impl Ui {
             kind: Kind::Busy,
             mood,
             main: String::new(),
-            small: String::new(),
-            seconds: None,
+            ring: 0,
             typed: String::new(),
             resume: false,
             beat: (now.as_millis() % 1100 * 1000 / 1100) as u16,
         };
+        let at_work = matches!(snapshot.state, State::Running);
+        // Where a small box goes, and the one that is there.
+        // The box that was just clicked stays a moment, and does nothing.
+        let mut pill = self
+            .confirmed
+            .as_ref()
+            .filter(|_| self.just_confirmed())
+            .and_then(|(pill, _)| pill.clone());
+        // Our cursor stays while it has something to say.
+        let mut speaks = false;
         let stopped_or_paused = matches!(snapshot.state, State::Paused | State::Stopped);
         let note = self.note.filter(|_| {
             matches!(
@@ -855,8 +1019,30 @@ impl Ui {
                     _ => false,
                 }
         }) {
-            words.kind = Kind::Reply;
-            words.main = said;
+            let pointed = pointed.filter(|_| at_work).map(|(area, _)| area);
+            let asks_user = !at_work && said.trim_end().ends_with('?');
+            let target = pointed.or_else(|| self.spot_area().filter(|_| asks_user));
+            let about = target
+                .filter(|_| !snapshot.behind)
+                .map(|target| (said.clone(), target, false));
+            if let Some(about) = about
+                && let Some(area) = self.place(&about)
+            {
+                // The box says it, right where the user looks.
+                pill = Some(Pill {
+                    words: about.0,
+                    area,
+                    asks: None,
+                });
+                speaks = asks_user;
+                words.main = title.unwrap_or_else(|| wording::YOUR_TURN.into());
+            } else if at_work && let Some(title) = title {
+                // One title for the whole work. Each step is in the chat.
+                words.main = title;
+            } else {
+                words.kind = Kind::Reply;
+                words.main = said;
+            }
             true
         } else {
             match mood {
@@ -870,6 +1056,18 @@ impl Ui {
                     words.kind = Kind::Message;
                     words.main = problem.unwrap_or_default();
                     words.resume = stopped_or_paused;
+                    let target = self.spot_area().filter(|_| !snapshot.behind);
+                    let about = target.map(|target| (words.main.clone(), target, false));
+                    if let Some(about) = about
+                        && let Some(area) = self.place(&about)
+                    {
+                        pill = Some(Pill {
+                            words: about.0,
+                            area,
+                            asks: None,
+                        });
+                        words.main = wording::PROBLEM.into();
+                    }
                     true
                 }
                 Mood::Paused => {
@@ -884,13 +1082,19 @@ impl Ui {
                     true
                 }
                 Mood::Asking => {
-                    words.kind = Kind::Asking;
                     words.main = wording::ASKING.into();
-                    if let Some((what, since)) = question {
+                    if let Some(question) = question {
                         let waits = snapshot.question_time;
-                        let left = waits.saturating_sub(now.saturating_sub(since));
-                        words.small = what;
-                        words.seconds = Some(left.as_millis().div_ceil(1000) as u64);
+                        let left = waits.saturating_sub(now.saturating_sub(question.since));
+                        let steps = f32::from(draw::RING_STEPS);
+                        let left = (left.as_secs_f32() / waits.as_secs_f32() * steps).ceil() as u8;
+                        pill = self.beside(&question, aim.as_ref(), snapshot.behind, left);
+                        if pill.is_none() {
+                            // No place beside it: on the bar, and only a click.
+                            words.kind = Kind::Asking;
+                            words.main = format!("{}?", question.what);
+                            words.ring = left;
+                        }
                     }
                     true
                 }
@@ -900,13 +1104,13 @@ impl Ui {
                     true
                 }
                 Mood::Listening | Mood::Thinking | Mood::Working | Mood::Done => {
-                    words.main = match mood {
-                        Mood::Listening => wording::LISTENING,
-                        Mood::Thinking => wording::THINKING,
-                        Mood::Working => wording::WORKING,
-                        _ => wording::DONE,
-                    }
-                    .into();
+                    words.main = match (mood, title) {
+                        (Mood::Thinking | Mood::Working, Some(title)) => title,
+                        (Mood::Listening, _) => wording::LISTENING.into(),
+                        (Mood::Thinking, _) => wording::THINKING.into(),
+                        (Mood::Working, _) => wording::WORKING.into(),
+                        _ => wording::DONE.into(),
+                    };
                     true
                 }
             }
@@ -926,12 +1130,63 @@ impl Ui {
             None
         } else {
             self.cursor(snapshot, mood, aim, pointed)
+                .or_else(|| self.speaking().filter(|_| speaks))
         };
         View {
             mood,
             words: shown.then_some(words),
             cursor,
+            pill,
         }
+    }
+
+    /// The box for a question about a place on the screen, if it can be shown
+    /// there.
+    fn beside(
+        &mut self,
+        question: &Question,
+        aim: Option<&Aim>,
+        behind: bool,
+        left: u8,
+    ) -> Option<Pill> {
+        if !question.here || behind || self.no_box == Some(question.number) {
+            return None;
+        }
+        let target = aimed_at(aim?, self.scale)?;
+        let about = (
+            wording::question(&question.what, question.tab),
+            target,
+            true,
+        );
+        let area = self.place(&about)?;
+        Some(Pill {
+            words: about.0,
+            area,
+            asks: Some((question.number, left)),
+        })
+    }
+
+    fn just_confirmed(&self) -> bool {
+        let now = self.system.now();
+        self.confirmed
+            .as_ref()
+            .is_some_and(|(_, at)| now.saturating_sub(*at) < DOUBLE_CLICK)
+    }
+
+    /// Our cursor after the work, beside what it still says.
+    fn speaking(&self) -> Option<Shown> {
+        Some(Shown {
+            tip: self.spot?,
+            arrow: Arrow {
+                mood: Mood::Working,
+                trail: Vec::new(),
+                ring: None,
+                glow: 0.0,
+                solid: 1.0,
+            },
+            outline: None,
+            blue: false,
+        })
     }
 
     fn cursor(
@@ -1007,17 +1262,7 @@ impl Ui {
                 self.spot?
             }
             Mood::Asking => {
-                let (_, places, area) = aim?;
-                let (x, y) = *places.first()?;
-                // A thing as big as a window says nothing about what is meant.
-                let area = area
-                    .filter(|a| a.width as f32 <= 600.0 * s && a.height as f32 <= 200.0 * s)
-                    .unwrap_or_else(|| Rect {
-                        x: x - (40.0 * s) as i32,
-                        y: y - (20.0 * s) as i32,
-                        width: (80.0 * s) as i32,
-                        height: (40.0 * s) as i32,
-                    });
+                let area = aimed_at(&aim?, s)?;
                 outline = Some(area);
                 (area.x + area.width, area.y + area.height)
             }
@@ -1124,6 +1369,7 @@ impl Ui {
             }
             self.drawn_cursor = cursor;
         }
+        self.show_pill(view.pill.as_ref(), now);
         let drawings = self.panel.lock().drawings.clone();
         if drawings != self.drawn {
             match draw::drawings(self.writer.as_mut(), &drawings, s) {
@@ -1136,6 +1382,41 @@ impl Ui {
         }
         self.busy = matches!(view.mood, Mood::Working);
         self.let_clicks_through(now);
+    }
+
+    /// The small box goes up, changes or goes away.
+    fn show_pill(&mut self, pill: Option<&Pill>, now: Duration) {
+        if pill == self.drawn_pill.as_ref() {
+            return;
+        }
+        let s = self.scale;
+        let Some(pill) = pill else {
+            self.stage.hide(Piece::Pill);
+            self.drawn_pill = None;
+            return;
+        };
+        // Only a question takes a click. Set before it can be seen.
+        self.stage.pass_through(Piece::Pill, pill.asks.is_none());
+        let left = pill.asks.map(|(_, left)| left);
+        let edge = (layout::PILL_EDGE * s).round() as i32;
+        let at = (pill.area.x - edge, pill.area.y - edge);
+        let drawn = draw::pill(self.writer.as_mut(), &pill.words, left, pill.area.width, s)
+            .is_some_and(|pixels| self.stage.show(Piece::Pill, at, &draw::picture(pixels)));
+        match pill.asks {
+            Some((number, _)) if !drawn => {
+                self.no_box = Some(number);
+                self.stage.hide(Piece::Pill);
+                self.drawn_pill = None;
+                return;
+            }
+            Some((number, _)) if self.boxed.is_none_or(|(last, _)| last != number) => {
+                self.boxed = Some((number, now));
+                // From here the time to read it runs, also for Tab.
+                self.guard.shown(number);
+            }
+            _ => {}
+        }
+        self.drawn_pill = Some(pill.clone());
     }
 
     /// Mikuda must be able to click what is under itself, for as short a time
@@ -1181,6 +1462,29 @@ impl Ui {
         face.turn = (self.angle * 10.0) as u16;
         face.blink = mood == Mood::Idle && millis % 4200 < 130;
         face
+    }
+}
+
+/// What will be clicked. A thing as big as a window says nothing about what
+/// is meant, so then it is the place itself.
+fn aimed_at((_, places, area): &Aim, s: f32) -> Option<Rect> {
+    let (x, y) = *places.first()?;
+    let small = |a: &Rect| a.width as f32 <= 600.0 * s && a.height as f32 <= 200.0 * s;
+    Some(area.filter(small).unwrap_or_else(|| Rect {
+        x: x - (40.0 * s) as i32,
+        y: y - (20.0 * s) as i32,
+        width: (80.0 * s) as i32,
+        height: (40.0 * s) as i32,
+    }))
+}
+
+/// The room our cursor takes, with its tip here.
+fn arrow_room(tip: (i32, i32), s: f32) -> Rect {
+    Rect {
+        x: tip.0 - (2.0 * s) as i32,
+        y: tip.1 - (2.0 * s) as i32,
+        width: (30.0 * s) as i32,
+        height: (30.0 * s) as i32,
     }
 }
 

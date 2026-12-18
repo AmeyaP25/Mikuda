@@ -228,7 +228,7 @@ pub fn run_unseen(guard: &Guard, ticket: Ticket, request: &Request) -> Result<()
     still_there(guard, &shot, action)?;
     let targets = targets(&shot, action)?;
     guard.aim(ticket, &targets)?;
-    if let Some(question) = needs_confirm(guard, &shot, request, &targets)? {
+    if let Some((question, tab)) = needs_confirm(guard, &shot, request, &targets)? {
         // Strict around the target and the front window, not a clock in the
         // corner.
         let window = shot.front.as_ref().map_or(shot.monitor.area, |f| f.area);
@@ -242,7 +242,8 @@ pub fn run_unseen(guard: &Guard, ticket: Ticket, request: &Request) -> Result<()
             })
             .chain([window])
             .collect();
-        ask_and_compare(guard, ticket, &shot, &question, &areas)?;
+        let here = (!targets.is_empty()).then_some(tab);
+        ask_and_compare(guard, ticket, &shot, &question, here, &areas)?;
         guard.aim(ticket, &targets)?;
     }
     perform(guard, ticket, &shot, action, &targets)
@@ -306,13 +307,15 @@ pub fn disagree(model: &str, windows: &str) -> bool {
         })
 }
 
-/// What to show on Confirm, if this needs it.
+/// What to show on Confirm, if this needs it, and whether a real press of Tab
+/// will do for it.
 fn needs_confirm(
     guard: &Guard,
     shot: &Shot,
     request: &Request,
     targets: &[(i32, i32)],
-) -> Result<Option<String>, Trouble> {
+) -> Result<Option<(String, bool)>, Trouble> {
+    let mut tab = false;
     let in_chat = shot
         .front
         .as_ref()
@@ -328,6 +331,17 @@ fn needs_confirm(
                 .collect();
             let risky = real.iter().find(|name| risk::risky_name(name));
             if let Some(real) = risky {
+                // Only a plain click on one thing, by the name Windows gives.
+                let title = shot.front.as_ref().map_or("", |f| f.title.as_str());
+                tab = matches!(
+                    request.action,
+                    Action::Click {
+                        button: Button::Left,
+                        times: 1,
+                        ..
+                    }
+                ) && shot.front.is_some()
+                    && risk::only_seen(real, &[name, &request.reason, title]);
                 Some(format!("Click \"{}\"", short(real)))
             } else if reason || risk::risky_name(name) {
                 Some(format!("Click \"{}\"", short(name)))
@@ -357,7 +371,7 @@ fn needs_confirm(
         Action::Window { .. } => reason.then(|| short(&request.reason)),
         _ => reason.then(|| short(&request.reason)),
     };
-    Ok(question)
+    Ok(question.map(|question| (question, tab)))
 }
 
 pub fn short(text: &str) -> String {
@@ -369,16 +383,22 @@ pub fn short(text: &str) -> String {
 }
 
 /// Ask, and only go on if a real hand said yes and the screen is the same.
+/// `here` is for a question about the place just aimed at, and says whether
+/// Tab will do.
 fn ask_and_compare(
     guard: &Guard,
     ticket: Ticket,
     shot: &Shot,
     question: &str,
+    here: Option<bool>,
     areas: &[Rect],
 ) -> Result<(), Trouble> {
     let system = guard.system();
     let before = system.capture(&shot.monitor).or_else(refused)?;
-    guard.ask(ticket, question)?;
+    match here {
+        Some(tab) => guard.ask_here(ticket, question, tab)?,
+        None => guard.ask(ticket, question)?,
+    }
     let changed = || refused("The screen changed, so I did not do it.");
     let local = |area: Rect| Rect {
         x: area.x - shot.monitor.area.x,
@@ -603,5 +623,5 @@ pub fn confirm(guard: &Guard, ticket: Ticket, question: &str) -> Result<(), Trou
     } else {
         vec![window]
     };
-    ask_and_compare(guard, ticket, &shot, question, &areas)
+    ask_and_compare(guard, ticket, &shot, question, None, &areas)
 }

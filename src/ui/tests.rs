@@ -10,7 +10,7 @@ use super::{layout::Button, *};
 use crate::{
     guard::{Hand, Ticket, Trouble},
     pretend::{Pretend, ms, user},
-    screen::Picture,
+    screen::{Picture, Rect},
     system::Touch,
 };
 
@@ -21,18 +21,24 @@ struct Record {
     through: Vec<Piece>,
     typed: Vec<Typed>,
     no_keyboard: bool,
+    /// The small box cannot be shown.
+    no_pill: bool,
     has_keyboard: bool,
 }
 
 struct Paper(Arc<Mutex<Record>>);
 
 impl Stage for Paper {
-    fn show(&mut self, piece: Piece, at: (i32, i32), _: &Picture) {
+    fn show(&mut self, piece: Piece, at: (i32, i32), _: &Picture) -> bool {
         let mut record = self.0.lock().unwrap();
+        if record.no_pill && piece == Piece::Pill {
+            return false;
+        }
         record.shown.push((piece, at));
         if !record.visible.contains(&piece) {
             record.visible.push(piece);
         }
+        true
     }
 
     fn hide(&mut self, piece: Piece) {
@@ -164,6 +170,7 @@ fn a_real_click_on_confirm_says_yes_once() {
     rig.click_at(confirm, Whose::User);
     assert_eq!(asking.join().unwrap(), Ok(()));
     assert_eq!(rig.guard.state(), State::Running);
+    // The second click of a double click does nothing either.
     rig.click_at(confirm, Whose::User);
     assert_eq!(rig.guard.state(), State::Running);
 }
@@ -485,4 +492,167 @@ fn in_background_the_bar_names_the_site_and_gives_30_seconds() {
     let confirm = rig.button(Button::Confirm);
     rig.click_at(confirm, Whose::User);
     assert_eq!(asking.join().unwrap(), Ok(()));
+}
+
+/// Ask about a place on the screen, and wait until it is shown.
+fn ask_here(rig: &mut Rig, tab: bool) -> thread::JoinHandle<Result<(), Trouble>> {
+    let ticket = rig.work();
+    let target = Rect {
+        x: 300,
+        y: 300,
+        width: 80,
+        height: 30,
+    };
+    rig.panel.lock().aim = Some((rig.desk.now(), vec![(340, 315)], Some(target)));
+    let guard = rig.guard.clone();
+    let asking = thread::spawn(move || guard.ask_here(ticket, "Click \"Send\"", tab));
+    while rig.panel.lock().question.is_none() {
+        thread::sleep(ms(1));
+    }
+    rig.pass(ms(1));
+    asking
+}
+
+#[test]
+fn a_question_about_a_place_shows_beside_it_and_a_click_there_says_yes() {
+    let mut rig = rig();
+    let asking = ask_here(&mut rig, false);
+    let pill = rig.ui.drawn_pill.clone().expect("a box");
+    assert_eq!(pill.words, "Click here to send");
+    assert!(!pill.area.contains(340, 315), "never over its target");
+    // It takes clicks; the bar only says that it asks, and has Stop.
+    assert!(!rig.record.lock().unwrap().through.contains(&Piece::Pill));
+    let (words, bar) = rig.ui.drawn_bar.clone().expect("a bar");
+    assert_eq!(words.kind, Kind::Busy);
+    assert_eq!(bar.buttons.len(), 1);
+
+    let on_it = pill.area.middle();
+    rig.click_at(on_it, Whose::User);
+    assert_eq!(rig.guard.state(), State::Asking, "too soon to have read it");
+    rig.pass(READ_FIRST);
+    rig.click_at(on_it, Whose::Program);
+    assert_eq!(
+        rig.guard.state(),
+        State::Asking,
+        "a program is not the user"
+    );
+    assert_eq!(rig.desk.world().tab, None, "only a click will do");
+    rig.click_at(on_it, Whose::User);
+    assert_eq!(asking.join().unwrap(), Ok(()));
+    rig.click_at(on_it, Whose::User);
+    assert_eq!(rig.guard.state(), State::Running, "a double click");
+    rig.pass(DOUBLE_CLICK);
+    assert!(rig.ui.drawn_pill.is_none());
+    assert!(!rig.record.lock().unwrap().visible.contains(&Piece::Pill));
+}
+
+#[test]
+fn tab_counts_from_when_the_box_was_really_shown() {
+    let mut rig = rig();
+    let asking = ask_here(&mut rig, true);
+    assert_eq!(rig.ui.drawn_pill.as_ref().unwrap().words, "Tab to send");
+    let shown = rig.desk.now();
+    let (from, _) = rig.desk.world().tab.expect("Tab is watched");
+    assert_eq!(from, shown + READ_FIRST);
+    rig.pass(READ_FIRST);
+    rig.desk.now_happens(user(Hand::Tab));
+    rig.pass(ms(1));
+    assert_eq!(asking.join().unwrap(), Ok(()));
+    assert_eq!(rig.desk.world().tab, None, "Tab is the user's again");
+}
+
+#[test]
+fn a_box_that_cannot_be_shown_puts_the_question_on_the_bar_without_tab() {
+    let mut rig = rig();
+    rig.record.lock().unwrap().no_pill = true;
+    let asking = ask_here(&mut rig, true);
+    rig.pass(ms(1));
+    assert!(rig.ui.drawn_pill.is_none());
+    assert_eq!(rig.desk.world().tab, None);
+    let words = rig.ui.drawn_bar.as_ref().unwrap().0.main.clone();
+    assert_eq!(words, "Click \"Send\"?");
+    rig.pass(READ_FIRST);
+    let confirm = rig.button(Button::Confirm);
+    rig.click_at(confirm, Whose::User);
+    assert_eq!(asking.join().unwrap(), Ok(()));
+}
+
+#[test]
+fn a_question_without_a_place_never_points_at_the_last_one() {
+    let mut rig = rig();
+    rig.panel.lock().aim = Some((rig.desk.now(), vec![(340, 315)], None));
+    let asking = rig.ask();
+    assert!(rig.ui.drawn_pill.is_none());
+    assert!(rig.ui.drawn_cursor.is_none());
+    rig.button(Button::Confirm);
+    rig.guard.stop();
+    assert_eq!(asking.join().unwrap(), Err(Trouble::Ended));
+}
+
+#[test]
+fn a_question_to_the_user_is_beside_our_cursor_and_the_bar_keeps_the_title() {
+    use crate::guard::Display;
+    let mut rig = rig();
+    let ticket = rig.work();
+    rig.panel
+        .title("open excalidraw and draft the excalidraw sketch");
+    rig.guard
+        .send(ticket, crate::input::Input::MoveTo(300, 300))
+        .unwrap();
+    rig.panel.step("1/2 Clicking \"Text\"…");
+    rig.pass(ms(1));
+    let bar = |rig: &Rig| rig.ui.drawn_bar.as_ref().unwrap().0.main.clone();
+    assert_eq!(bar(&rig), "Drafting the excalidraw sketch");
+    assert!(rig.ui.drawn_pill.is_none());
+
+    rig.panel.say("What comes after Design?");
+    rig.guard.finish(ticket);
+    rig.pass(DONE + ms(1));
+    let pill = rig.ui.drawn_pill.clone().expect("a box");
+    assert_eq!(pill.words, "What comes after Design?");
+    assert_eq!(bar(&rig), "Drafting the excalidraw sketch");
+    let record = rig.record.lock().unwrap();
+    assert!(
+        record.through.contains(&Piece::Pill),
+        "it never takes a click"
+    );
+    assert!(record.visible.contains(&Piece::Cursor));
+    drop(record);
+    rig.pass(time_to_read("What comes after Design?"));
+    assert!(rig.ui.drawn_pill.is_none());
+    assert!(rig.ui.drawn_bar.is_none());
+}
+
+#[test]
+fn a_plain_answer_and_background_stay_on_the_bar() {
+    use crate::guard::Display;
+    let mut rig = rig();
+    let ticket = rig.guard.begin_words().unwrap();
+    rig.panel.say("Shall I go on?");
+    rig.guard.finish(ticket);
+    rig.pass(ms(1));
+    assert!(rig.ui.drawn_pill.is_none(), "there is no cursor of ours");
+    assert_eq!(rig.ui.drawn_bar.as_ref().unwrap().0.main, "Shall I go on?");
+}
+
+#[test]
+fn stop_does_not_slip_away_while_the_mouse_is_over_the_bar() {
+    use crate::guard::Display;
+    let mut rig = rig();
+    rig.work();
+    let stop = rig.button(Button::Stop);
+    rig.panel.step("Clicking a button with a rather long name");
+    rig.pass(ms(1));
+    assert_ne!(rig.button(Button::Stop), stop, "nobody is there");
+
+    let stop = rig.button(Button::Stop);
+    rig.desk.world().pointer = stop;
+    rig.pass(ms(1));
+    for words in ["Looked", "Clicking something else that is long", "Ok"] {
+        rig.panel.step(words);
+        rig.pass(ms(1));
+        assert_eq!(rig.button(Button::Stop), stop, "{words}");
+    }
+    rig.click_at(stop, Whose::User);
+    assert_eq!(rig.guard.state(), State::Stopped);
 }

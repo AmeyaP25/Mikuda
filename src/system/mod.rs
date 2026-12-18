@@ -148,6 +148,9 @@ pub enum Piece {
     Bar,
     Character,
     Cursor,
+    /// The small box beside a target or our cursor: a question to click, or
+    /// a message.
+    Pill,
 }
 
 /// What the user did in the text box.
@@ -178,7 +181,8 @@ pub struct Touch {
 /// Mikuda's own windows. Used from one thread only.
 pub trait Stage {
     /// Put a picture (see-through where empty) with its top left at a place.
-    fn show(&mut self, piece: Piece, at: (i32, i32), picture: &Picture);
+    /// False if it could not be shown.
+    fn show(&mut self, piece: Piece, at: (i32, i32), picture: &Picture) -> bool;
     fn hide(&mut self, piece: Piece);
     /// Let clicks go through to whatever is underneath.
     fn pass_through(&mut self, piece: Piece, on: bool);
@@ -273,6 +277,12 @@ pub trait System: Send + Sync {
     fn watching(&self) -> bool;
     /// Whether any key or mouse button is down. Never says which.
     fn hands_down(&self) -> bool;
+    /// From and until when a real Tab, pressed alone, answers a question:
+    /// the app in front does not get it then. `None` ends that. False where
+    /// Tab cannot be watched and kept from the app.
+    fn watch_tab(&self, _when: Option<(Duration, Duration)>) -> bool {
+        false
+    }
 
     /// The real name of what is at a place, if the system knows it quickly.
     fn name_at(&self, x: i32, y: i32) -> Option<String>;

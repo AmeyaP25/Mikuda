@@ -2,7 +2,7 @@
 //! section 14, all on the pretend desktop.
 
 use std::{
-    sync::{Arc, mpsc},
+    sync::{Arc, Mutex, mpsc},
     thread,
 };
 
@@ -812,4 +812,122 @@ fn stop_still_wins_during_a_change_of_course() {
     assert_eq!(guard.check(ticket), Err(Trouble::Ended));
     assert!(!guard.changed_course(ticket));
     assert!(down(&desk).is_empty());
+}
+
+/// Ask to click "Send" with the box shown at once, and let `happens` answer.
+/// Says whether Tab was offered.
+fn sending(name: &str, happens: impl FnOnce(&Pretend)) -> (Result<(), Trouble>, State, bool) {
+    let (desk, screen, guard, ticket) = working();
+    let whole = desk.world().monitors[0].area;
+    desk.world().names = vec![(whole, name.into())];
+    let shower = guard.clone();
+    *screen.on_ask.lock().unwrap() = Some(Box::new(move || shower.shown(1)));
+    happens(&desk);
+    let done = act(&guard, ticket, click((0.5, 0.5), name)).map(|_| ());
+    let offered = *screen.tab.lock().unwrap();
+    assert_eq!(desk.world().tab, None, "Tab is the user's own again");
+    let clicked = desk
+        .world()
+        .inputs()
+        .iter()
+        .any(|input| matches!(input, Input::ButtonDown(_)));
+    assert_eq!(clicked, done.is_ok());
+    (done, guard.state(), offered)
+}
+
+#[test]
+fn a_real_tab_sends() {
+    let (done, _, offered) = sending("Send", |desk| desk.later(ms(1000), user(Hand::Tab)));
+    assert_eq!((done, offered), (Ok(()), true));
+}
+
+/// A case, and what happens in it.
+type Case = (&'static str, fn(&Pretend));
+
+#[test]
+fn no_other_tab_says_yes() {
+    let cases: [Case; 8] = [
+        ("a program's", |desk| {
+            desk.later(ms(1000), Happens::Hand(Whose::Program, Hand::Tab));
+        }),
+        ("too early", |desk| desk.later(ms(300), user(Hand::Tab))),
+        // Held down, or with Shift or Alt: the watcher reports it as a key.
+        ("with another key", |desk| {
+            desk.later(ms(1000), user(Hand::Key))
+        }),
+        ("while typing", |desk| {
+            desk.later(ms(0), user(Hand::Key));
+            desk.later(ms(1), user(Hand::Tab));
+        }),
+        ("after the time", |desk| {
+            desk.later(ms(10_500), user(Hand::Tab))
+        }),
+        ("after Esc", |desk| {
+            desk.later(ms(900), user(Hand::EscDown));
+            desk.later(ms(1000), user(Hand::Tab));
+        }),
+        ("from Mikuda", |desk| {
+            desk.later(ms(1000), Happens::Hand(Whose::Mikuda, Hand::Tab));
+        }),
+        ("then another key", |desk| {
+            desk.later(ms(1000), user(Hand::Tab));
+            desk.later(ms(1000), user(Hand::Key));
+        }),
+    ];
+    for (case, happens) in cases {
+        let (done, state, _) = sending("Send", happens);
+        assert_eq!(done, Err(Trouble::Ended), "{case}");
+        assert_eq!(state, State::Paused, "{case}");
+    }
+}
+
+#[test]
+fn tab_never_deletes_or_pays() {
+    for name in ["Delete", "Pay now", "Submit order", "Allow"] {
+        let (done, _, offered) = sending(name, |desk| desk.later(ms(1000), user(Hand::Tab)));
+        assert_eq!((done, offered), (Err(Trouble::Ended), false), "{name}");
+    }
+    // Where Tab cannot be kept from the app, it is never offered.
+    let (done, _, offered) = sending("Send", |desk| {
+        desk.world().no_tab = true;
+        desk.later(ms(1000), user(Hand::Tab));
+    });
+    assert_eq!((done, offered), (Err(Trouble::Ended), false));
+}
+
+#[test]
+fn tab_waits_for_a_pause_in_typing_and_for_the_box() {
+    let (desk, screen, guard, ticket) = working();
+    guard.between_actions(ticket).unwrap();
+    // A brain that only talks so far does not mind the user's typing.
+    guard.finish(ticket);
+    let ticket = guard.begin_talking().unwrap();
+    desk.now_happens(user(Hand::Key));
+    let typed = desk.now();
+    let (shower, watched) = (guard.clone(), desk.clone());
+    let seen = Arc::new(Mutex::new(None));
+    let saw = seen.clone();
+    *screen.on_ask.lock().unwrap() = Some(Box::new(move || {
+        let hidden = watched.world().tab;
+        shower.shown(1);
+        *saw.lock().unwrap() = Some((hidden, watched.world().tab));
+    }));
+    desk.later(ms(1500), user(Hand::Tab));
+    assert_eq!(guard.ask_here(ticket, "Click \"Send\"", true), Ok(()));
+    let (hidden, shown) = seen.lock().unwrap().take().unwrap();
+    assert_eq!(hidden, None, "not before the box is there");
+    assert_eq!(shown.unwrap().0, typed + ms(1000));
+}
+
+#[test]
+fn in_background_tab_is_the_users_own() {
+    let (desk, screen, guard, _) = working();
+    let ticket = guard.begin_talking().unwrap();
+    guard.only_behind(ticket).unwrap();
+    let shower = guard.clone();
+    *screen.on_ask.lock().unwrap() = Some(Box::new(move || shower.shown(1)));
+    desk.later(ms(1000), user(Hand::Tab));
+    let done = guard.ask_here(ticket, "Click \"Send\"", true);
+    assert_eq!(done, Err(Trouble::Ended), "the time ran out");
+    assert!(!*screen.tab.lock().unwrap());
 }

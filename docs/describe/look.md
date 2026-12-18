@@ -34,7 +34,8 @@ In points, multiplied by the display scaling.
 | Room for the character | 124 × 116 |
 | Cloud in it | 108 × 108, at 8, 4 |
 | Bar | Starts 102 below the top, tucked under the cloud. Corners 22 |
-| Bar width × height | In the middle under the character. Stopped 150 × 44 · every other state 370 wide, so Stop never moves: 44 high, a message 60, asking and answers 108. Near a screen edge it slides inside |
+| Bar width × height | **Always one row, 44 high.** As wide as its words, at most 370 (a message 560, a question on the bar 640); longer words end in "…", and the whole answer is in the app's chat. In the middle under the character; near a screen edge it slides inside. While the mouse is over the bar its right end stays where it is, so Stop never slips away from the hand |
+| Small box | Black pill 34 high, round ends, a thin light edge (white, about 35%) and a soft shadow. Words 14, half bold, white. A question has a white ring of 14 in front that runs down with the time: "Tab to send", "Click here to delete". A message has no ring: "What comes after Design?". At most 420 wide |
 | Stop button | Round, 32. Dark circle, cream rounded square of 12 |
 | Resume, Cancel | 78 × 32, corners 14 |
 | Confirm | 92 × 32, corners 14 |
@@ -44,7 +45,7 @@ In points, multiplied by the display scaling.
 ## 3. The bar
 
 - Dark glass: 46, 47, 50 and 95% solid, with a thin light edge: 190, 192, 196 and about 43% solid, 1.25 wide. A real blur is harder and can come later.
-- A round dot of 9 in the mood's colour, then the words. Same mood colours as the cloud, cream for the normal moods.
+- No dot: the cloud shows the mood. The words start 18 from the left. A question on the bar has an amber ring in front.
 - Words 14, half bold. Small words 13.
 - **New text colours**, as the old ones were not ours: main 247, 248, 242 · quiet 165, 170, 180.
 - Confirm and Resume are cream with dark words. Cancel is dark with light words.
@@ -61,7 +62,7 @@ Not drawn yet. Show the user two or three pictures before building (N3).
 |---|---|
 | Working | Glides to the target. A short, fading blue trail. A small ring spreads out at each click |
 | Thinking | Waits where it is, with a slow soft glow |
-| Asking | Waits beside the target. A thin amber outline around what will be clicked |
+| Asking | Waits beside the target. A thin amber outline around what will be clicked, and the small box with the question just above it, never on it |
 | Paused | Amber, still, with a pause sign |
 | Error | Red, shakes once |
 | Done | Green, a check mark, then fades out |

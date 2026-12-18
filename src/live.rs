@@ -22,6 +22,169 @@ pub fn quote(text: &str) -> String {
     format!("\"{short}\"")
 }
 
+/// Most words and letters of a title.
+const TITLE_WORDS: usize = 6;
+const TITLE_AT_MOST: usize = 38;
+
+/// What starts a request, and how a title says it.
+const DOING: &[(&str, &str)] = &[
+    ("add", "Adding"),
+    ("answer", "Answering"),
+    ("arrange", "Arranging"),
+    ("book", "Booking"),
+    ("build", "Building"),
+    ("change", "Changing"),
+    ("check", "Checking"),
+    ("clean", "Cleaning"),
+    ("close", "Closing"),
+    ("compare", "Comparing"),
+    ("convert", "Converting"),
+    ("copy", "Copying"),
+    ("create", "Creating"),
+    ("crop", "Cropping"),
+    ("delete", "Deleting"),
+    ("design", "Designing"),
+    ("download", "Downloading"),
+    ("draft", "Drafting"),
+    ("draw", "Drawing"),
+    ("edit", "Editing"),
+    ("export", "Exporting"),
+    ("fill", "Filling"),
+    ("find", "Finding"),
+    ("fix", "Fixing"),
+    ("go", "Going"),
+    ("install", "Installing"),
+    ("look", "Looking"),
+    ("make", "Making"),
+    ("move", "Moving"),
+    ("open", "Opening"),
+    ("organize", "Organizing"),
+    ("paint", "Painting"),
+    ("plan", "Planning"),
+    ("play", "Playing"),
+    ("post", "Posting"),
+    ("prepare", "Preparing"),
+    ("read", "Reading"),
+    ("remove", "Removing"),
+    ("rename", "Renaming"),
+    ("reply", "Replying"),
+    ("resize", "Resizing"),
+    ("save", "Saving"),
+    ("schedule", "Scheduling"),
+    ("search", "Searching"),
+    ("send", "Sending"),
+    ("show", "Showing"),
+    ("sketch", "Sketching"),
+    ("sort", "Sorting"),
+    ("start", "Starting"),
+    ("summarize", "Summarizing"),
+    ("translate", "Translating"),
+    ("turn", "Turning"),
+    ("type", "Typing"),
+    ("update", "Updating"),
+    ("write", "Writing"),
+];
+
+/// What people say before what they want.
+const BEFORE: &[&str] = &[
+    "a", "ahead", "alright", "and", "can", "could", "go", "hello", "help", "hey", "hi", "i",
+    "just", "kindly", "let's", "lets", "like", "me", "mikuda", "need", "next", "no", "now", "ok",
+    "okay", "please", "so", "then", "to", "want", "will", "would", "yes", "you",
+];
+
+/// A title for the bar, from the request itself, so that it costs no model
+/// trip: "Playing 2048" from "can you play 2048 for me?". `None` when the
+/// request does not say what to do.
+pub fn title(request: &str) -> Option<String> {
+    let bare = |word: &str| {
+        word.trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase()
+    };
+    let doing = |word: &str| {
+        let word = bare(word);
+        DOING.iter().find(|(does, _)| *does == word).map(|d| d.1)
+    };
+    let words: Vec<&str> = request.split_whitespace().collect();
+    let mut first = None;
+    for (at, word) in words.iter().enumerate() {
+        if let Some(says) = doing(word)
+            // "Go ahead and play" is about playing.
+            && !(says == "Going" && words.get(at + 1).is_some_and(|w| bare(w) != "to"))
+        {
+            first = Some((at, says));
+            break;
+        }
+        if !BEFORE.contains(&bare(word).as_str()) {
+            return None;
+        }
+    }
+    let mut start = first?;
+    // "Open Excalidraw and draw a plan" is about drawing.
+    if matches!(start.1, "Opening" | "Going" | "Starting") {
+        let next = words
+            .iter()
+            .enumerate()
+            .skip(start.0 + 2)
+            .find_map(|(at, w)| {
+                let joined = matches!(bare(words[at - 1]).as_str(), "and" | "then")
+                    || words[at - 1].ends_with([',', '.', ';']);
+                doing(w).filter(|_| joined).map(|says| (at, says))
+            });
+        start = next.unwrap_or(start);
+    }
+    let mut title: Vec<&str> = vec![start.1];
+    for word in &words[start.0 + 1..] {
+        let plain = bare(word);
+        if matches!(
+            plain.as_str(),
+            "and" | "then" | "because" | "so" | "but" | "which" | "that" | "please"
+        ) || title.len() >= TITLE_WORDS
+        {
+            break;
+        }
+        if title.len() == 1 && plain == "me" {
+            continue;
+        }
+        let ends = word.ends_with([',', '.', ';', ':', '!', '?']);
+        let word = word.trim_end_matches([',', '.', ';', ':', '!', '?']);
+        let long = title.iter().map(|w| w.chars().count() + 1).sum::<usize>();
+        if long + word.chars().count() > TITLE_AT_MOST {
+            break;
+        }
+        title.push(word);
+        if ends {
+            break;
+        }
+    }
+    // Never end in the middle of a thought.
+    while title.len() > 1
+        && title.last().is_some_and(|word| {
+            matches!(
+                bare(word).as_str(),
+                "a" | "an"
+                    | "the"
+                    | "to"
+                    | "in"
+                    | "on"
+                    | "of"
+                    | "for"
+                    | "my"
+                    | "with"
+                    | "me"
+                    | "your"
+                    | "from"
+                    | "at"
+                    | "by"
+                    | "is"
+                    | ""
+            )
+        })
+    {
+        title.pop();
+    }
+    Some(title.join(" "))
+}
+
 /// "youtube.com" from "https://www.youtube.com/results?q=cats".
 pub fn site(address: &str) -> String {
     let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
@@ -270,5 +433,28 @@ mod tests {
             told(&paste, None),
             "Type these 2 lines, starting \"one two\""
         );
+    }
+}
+
+#[cfg(test)]
+mod titles {
+    use super::title;
+
+    #[test]
+    fn a_title_is_made_from_the_request() {
+        for (request, says) in [
+            ("play 2048", Some("Playing 2048")),
+            ("Can you please play 2048 for me?", Some("Playing 2048")),
+            (
+                "open excalidraw and draft a sketch of the login page",
+                Some("Drafting a sketch of the login"),
+            ),
+            ("open Calculator", Some("Opening Calculator")),
+            ("go ahead and send it", Some("Sending it")),
+            ("what can you see?", None),
+            ("the weather in Dhaka", None),
+        ] {
+            assert_eq!(title(request).as_deref(), says, "{request}");
+        }
     }
 }

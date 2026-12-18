@@ -995,6 +995,7 @@ impl Worker {
         if behind && self.guard.only_behind(ticket).is_err() {
             return;
         }
+        display.title(request);
         let start = self.system.now();
         // A simple request starts on the quick model. Going on with work that
         // was cut off is never simple.
@@ -1281,6 +1282,7 @@ impl Worker {
         let start = self.system.now();
         let hands = Hands::new(self.guard.clone(), display.clone(), Some(PICTURE))
             .keeping(kept.notes.clone());
+        display.title(request);
         display.step("Doing it from saved steps…");
         let mut failed = None;
         for chunk in routine.steps.chunks(hands::STEPS_AT_MOST) {

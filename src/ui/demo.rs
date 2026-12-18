@@ -6,7 +6,7 @@ use std::{f32::consts::TAU, fs, path::Path, time::Duration};
 use tiny_skia::{Color, Pixmap, PixmapPaint, Transform};
 
 use super::{
-    Shown, Ui, View,
+    Pill, Shown, Ui, View,
     draw::{self, Arrow, Words, Writer},
     layout::{self, Kind},
     wording,
@@ -40,8 +40,7 @@ fn view(mood: Mood, at: (i32, i32), s: f32, time: Duration) -> View {
         kind: Kind::Busy,
         mood,
         main: String::new(),
-        small: String::new(),
-        seconds: None,
+        ring: 0,
         typed: String::new(),
         resume: false,
         beat: 0,
@@ -59,10 +58,7 @@ fn view(mood: Mood, at: (i32, i32), s: f32, time: Duration) -> View {
         }
         Mood::Working => words.main = wording::WORKING.into(),
         Mood::Asking => {
-            words.kind = Kind::Asking;
             words.main = wording::ASKING.into();
-            words.small = "Delete 3 files".into();
-            words.seconds = Some(8);
         }
         Mood::Paused => {
             words.kind = Kind::Paused;
@@ -90,6 +86,7 @@ fn view(mood: Mood, at: (i32, i32), s: f32, time: Duration) -> View {
         solid: 1.0,
     };
     let mut outline = None;
+    let mut pill = None;
     let tip = match mood {
         Mood::Working => {
             // A small circle, so the trail can be seen.
@@ -119,6 +116,22 @@ fn view(mood: Mood, at: (i32, i32), s: f32, time: Duration) -> View {
                 height: px(34.0),
             };
             outline = Some(area);
+            let words = wording::question("Click \"Send\"", true);
+            let wide = layout::pill_width(px(80.0) as f32, true, s);
+            let left = 60 - (time.as_millis() % EACH.as_millis() * 60 / EACH.as_millis()) as u8;
+            // The picture of one state, as in `cell`.
+            let free = Rect {
+                x: at.0 - px(173.0),
+                y: at.1 - px(15.0),
+                width: px(470.0),
+                height: px(230.0),
+            };
+            let room = layout::room(at, s);
+            pill = layout::pill(area, wide, &[room], free, s, true).map(|area| Pill {
+                words,
+                area,
+                asks: Some((0, left)),
+            });
             Some((area.x + area.width, area.y + area.height))
         }
         Mood::Thinking | Mood::Paused | Mood::Error | Mood::Done => Some(spot),
@@ -133,6 +146,7 @@ fn view(mood: Mood, at: (i32, i32), s: f32, time: Duration) -> View {
             outline,
             blue: false,
         }),
+        pill,
     }
 }
 
@@ -166,6 +180,20 @@ fn put(on: &mut Pixmap, picture: &Pixmap, at: (i32, i32)) {
     );
 }
 
+/// The bar for these words, as wide as they are.
+fn place(writer: &mut Writer, words: &Words, at: (i32, i32), free: Rect, s: f32) -> layout::Bar {
+    let wide = writer.width(&words.main, draw::BAR_WORDS * s, true) + words.more() * s;
+    layout::bar(words.kind, wide, words.resume, at, free, s, None)
+}
+
+fn put_pill(on: &mut Pixmap, writer: &mut Writer, pill: &Pill, s: f32) -> Option<()> {
+    let left = pill.asks.map(|(_, left)| left);
+    let pixels = draw::pill(Some(writer), &pill.words, left, pill.area.width, s)?;
+    let edge = (layout::PILL_EDGE * s).round() as i32;
+    put(on, &pixels, (pill.area.x - edge, pill.area.y - edge));
+    Some(())
+}
+
 /// One state on one background.
 fn cell(writer: &mut Writer, mood: Mood, shade: (u8, u8, u8), s: f32) -> Option<Pixmap> {
     let px = |points: f32| (points * s) as i32;
@@ -180,10 +208,7 @@ fn cell(writer: &mut Writer, mood: Mood, shade: (u8, u8, u8), s: f32) -> Option<
     let at = (px(173.0), px(15.0));
     let shown = view(mood, at, s, Duration::from_millis(520));
     if let Some(words) = &shown.words {
-        let mut place = layout::bar(words.kind, at, free, s);
-        place
-            .buttons
-            .retain(|(b, _)| *b != layout::Button::Resume || words.resume);
+        let place = place(writer, words, at, free, s);
         let bar = draw::bar(Some(writer), words, &place, s)?;
         put(&mut cell, &bar, (place.area.x, place.area.y));
     }
@@ -209,6 +234,9 @@ fn cell(writer: &mut Writer, mood: Mood, shade: (u8, u8, u8), s: f32) -> Option<
             &arrow,
             (cursor.tip.0 - half, cursor.tip.1 - half),
         );
+    }
+    if let Some(pill) = &shown.pill {
+        put_pill(&mut cell, writer, pill, s)?;
     }
     Some(cell)
 }
@@ -283,21 +311,51 @@ fn answer(writer: &mut Writer) -> Option<Pixmap> {
             (area.x + area.width - half, area.y + area.height - half),
         );
     }
-    for (row, text) in [
-        "I typed hello in Notepad.",
-        "The invoice is in your Downloads folder. It is from 3 December and the amount is 42 \
-         euros. Shall I open it, or do you want me to move it to your Documents folder first?",
-        "2/3 Your turn: Click \"Compose\"",
+    for (row, (kind, text)) in [
+        (Kind::Reply, "Typed hello in Notepad"),
+        (Kind::Busy, "Drafting the Excalidraw sketch"),
+        (
+            Kind::Reply,
+            "The invoice is in your Downloads folder. It is from 3 December.",
+        ),
+        (Kind::Asking, "Move 3 files to the Recycle Bin?"),
     ]
     .into_iter()
     .enumerate()
     {
-        let mut words = view(Mood::Done, (0, 0), s, EACH).words?;
-        words.kind = Kind::Reply;
+        let mut words = view(Mood::Thinking, (0, 0), s, EACH).words?;
+        words.kind = kind;
         words.main = text.into();
-        let place = layout::bar(Kind::Reply, (850, row as i32 * 200), free, s);
+        words.ring = 42;
+        let place = place(writer, &words, (700, row as i32 * 90 - 120), free, s);
         let bar = draw::bar(Some(writer), &words, &place, s)?;
         put(&mut sheet, &bar, (place.area.x, place.area.y));
+    }
+    // The small box: a message, and questions about a place.
+    for (row, (text, left)) in [
+        ("What comes after Design?".to_string(), None),
+        (
+            wording::question("Click \"Send (Ctrl-Enter)\"", true),
+            Some(50),
+        ),
+        (wording::question("Click \"Delete all\"", false), Some(25)),
+        (wording::question("Click \"বাংলা 😀\"", false), Some(5)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let wide = writer.width(&text, draw::PILL_WORDS * s, true);
+        let pill = Pill {
+            words: text,
+            area: Rect {
+                x: 620,
+                y: 520 + row as i32 * 76,
+                width: layout::pill_width(wide, left.is_some(), s),
+                height: (layout::PILL * s) as i32,
+            },
+            asks: left.map(|left| (0, left)),
+        };
+        put_pill(&mut sheet, writer, &pill, s)?;
     }
     Some(sheet)
 }

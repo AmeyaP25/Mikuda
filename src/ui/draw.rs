@@ -32,8 +32,14 @@ const BLUE: Color = Color::rgb(14, 120, 255);
 const AMBER: Color = Color::rgb(255, 176, 32);
 const RED: Color = Color::rgb(255, 84, 112);
 const GREEN: Color = Color::rgb(46, 208, 130);
-const GREY: Color = Color::rgb(140, 148, 162);
 const WHITE: Color = Color::rgb(255, 255, 255);
+const BLACK: Color = Color::rgb(12, 13, 15);
+
+/// How big the words are on the bar and in the small box. Both half bold.
+pub const BAR_WORDS: f32 = 14.0;
+pub const PILL_WORDS: f32 = 14.0;
+/// In how many steps the ring runs down.
+pub const RING_STEPS: u8 = 60;
 
 /// How big the cursor's window is, in points. The tip is in its middle.
 pub const CURSOR: f32 = 200.0;
@@ -179,31 +185,31 @@ fn blend(pixel: &mut PremultipliedColorU8, color: Color) {
     }
 }
 
-pub fn mood_color(mood: Mood) -> Color {
-    match mood {
-        Mood::Paused | Mood::Asking => AMBER,
-        Mood::Error => RED,
-        Mood::Done => GREEN,
-        Mood::Stopped => GREY,
-        _ => CREAM,
-    }
-}
-
 /// What the bar says.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Words {
     pub kind: Kind,
     pub mood: Mood,
     pub main: String,
-    /// What will happen, under the question.
-    pub small: String,
-    pub seconds: Option<u64>,
+    /// How much time is left for a question, up to `RING_STEPS`.
+    pub ring: u8,
     /// What is in the text box.
     pub typed: String,
     /// Whether Resume is offered.
     pub resume: bool,
     /// Where the jumping dots are, in thousandths.
     pub beat: u16,
+}
+
+impl Words {
+    /// Room for the jumping dots or the ring beside the words, in points.
+    pub fn more(&self) -> f32 {
+        match self.kind {
+            Kind::Busy if self.mood == Mood::Thinking => layout::DOTS,
+            Kind::Asking => layout::RING,
+            _ => 0.0,
+        }
+    }
 }
 
 pub fn bar(
@@ -224,28 +230,21 @@ pub fn bar(
         edge,
     );
     let mut writer = writer;
-    let start = 16.0 * s;
-    let color = mood_color(words.mood);
-    let row = if words.kind == Kind::Message {
-        30.0
-    } else {
-        22.0
-    } * s;
-    fill(
-        &mut pixels,
-        PathBuilder::from_circle(start + 4.5 * s, row, 4.5 * s),
-        color,
-    );
-    let left = start + 16.0 * s;
-    // Words stop before the first button on the top row.
+    let row = h / 2.0;
+    let mut left = layout::EDGE * s;
+    if words.kind == Kind::Asking {
+        ring(&mut pixels, (left + 8.0 * s, row), words.ring, AMBER, s);
+        left += layout::RING * s;
+    }
+    let dots = words.kind == Kind::Busy && words.mood == Mood::Thinking;
+    // Words stop before the first button.
     let right = bar
         .buttons
         .iter()
-        .map(|(_, r)| ((r.x - bar.area.x) as f32, (r.y - bar.area.y) as f32))
-        .filter(|(x, y)| *y < 40.0 * s && *x > left)
-        .map(|(x, _)| x)
+        .map(|(_, r)| (r.x - bar.area.x) as f32)
         .fold(w - 8.0 * s, f32::min);
-    let room = right - left - 8.0 * s;
+    let after = if dots { layout::DOTS + 8.0 } else { 8.0 };
+    let room = right - left - after * s;
 
     for (button, place) in &bar.buttons {
         let (x, y) = ((place.x - bar.area.x) as f32, (place.y - bar.area.y) as f32);
@@ -268,7 +267,6 @@ pub fn bar(
                 fill(&mut pixels, square, CREAM);
                 continue;
             }
-            Button::Resume if !words.resume => continue,
             Button::Resume => (CREAM, DARK, wording::RESUME),
             Button::Confirm => (CREAM, DARK, wording::CONFIRM),
             Button::Cancel => (RAISED, MAIN, wording::CANCEL),
@@ -316,61 +314,8 @@ pub fn bar(
                 );
             }
         }
-        Kind::Message => {
-            writer.write(
-                &mut pixels,
-                &words.main,
-                (left, 12.0 * s),
-                room,
-                2,
-                13.0 * s,
-                MAIN,
-                false,
-            );
-        }
-        Kind::Reply => {
-            writer.write(
-                &mut pixels,
-                &words.main,
-                (left, 12.0 * s),
-                room,
-                5,
-                13.0 * s,
-                MAIN,
-                false,
-            );
-        }
-        Kind::Asking => {
-            writer.write(
-                &mut pixels,
-                &words.main,
-                (left, top),
-                room,
-                1,
-                14.0 * s,
-                MAIN,
-                true,
-            );
-            if let Some(seconds) = words.seconds {
-                let text = wording::seconds(seconds);
-                let wide = writer.width(&text, 13.0 * s, false);
-                let at = (right - wide - 8.0 * s, top + 1.0 * s);
-                writer.write(&mut pixels, &text, at, wide + s, 1, 13.0 * s, QUIET, false);
-            }
-            let at = (16.0 * s, 43.0 * s);
-            writer.write(
-                &mut pixels,
-                &words.small,
-                at,
-                w - 32.0 * s,
-                1,
-                13.0 * s,
-                QUIET,
-                false,
-            );
-        }
         _ => {
-            let size = 14.0 * s;
+            let size = BAR_WORDS * s;
             writer.write(
                 &mut pixels,
                 &words.main,
@@ -381,8 +326,9 @@ pub fn bar(
                 MAIN,
                 true,
             );
-            if words.mood == Mood::Thinking {
-                let after = left + writer.width(&words.main, size, true) + 8.0 * s;
+            if dots {
+                let wide = writer.width(&words.main, size, true).min(room);
+                let after = left + wide + 9.0 * s;
                 jumping(
                     &mut pixels,
                     (after, row + 4.0 * s),
@@ -392,6 +338,96 @@ pub fn bar(
                 );
             }
         }
+    }
+    Some(pixels)
+}
+
+/// The time that is left, as a ring that runs down from the top.
+fn ring(pixels: &mut Pixmap, middle: (f32, f32), left: u8, color: Color, s: f32) {
+    let radius = 7.0 * s;
+    let faint = Color::rgba(255, 255, 255, 60);
+    let round = PathBuilder::from_circle(middle.0, middle.1, radius);
+    line(pixels, round, faint, 2.6 * s);
+    let part = f32::from(left.min(RING_STEPS)) / f32::from(RING_STEPS);
+    if part <= 0.0 {
+        return;
+    }
+    let mut path = PathBuilder::new();
+    for step in 0..=48 {
+        // It empties the way a clock turns.
+        let angle = TAU * (1.0 - part * (1.0 - step as f32 / 48.0)) - TAU / 4.0;
+        let (x, y) = (
+            middle.0 + angle.cos() * radius,
+            middle.1 + angle.sin() * radius,
+        );
+        if step == 0 {
+            path.move_to(x, y);
+        } else {
+            path.line_to(x, y);
+        }
+    }
+    line(pixels, path.finish(), color, 2.6 * s);
+}
+
+/// The small black box beside a target or our cursor. With a ring it is a
+/// question. `width` is of the box; the picture has room for its shadow.
+pub fn pill(
+    writer: Option<&mut Writer>,
+    words: &str,
+    left: Option<u8>,
+    width: i32,
+    s: f32,
+) -> Option<Pixmap> {
+    let (w, h) = (width as f32, (layout::PILL * s).round());
+    let edge = (layout::PILL_EDGE * s).round();
+    let mut pixels = Pixmap::new((w + 2.0 * edge) as u32, (h + 2.0 * edge) as u32)?;
+    for step in 1..=5 {
+        let out = step as f32 * 1.2 * s;
+        fill(
+            &mut pixels,
+            round(
+                edge - out,
+                edge - out + 1.5 * s,
+                w + 2.0 * out,
+                h + 2.0 * out,
+                h / 2.0 + out,
+            ),
+            Color::rgba(0, 0, 0, 16),
+        );
+    }
+    fill(&mut pixels, round(edge, edge, w, h, h / 2.0), BLACK);
+    let thin = 1.25 * s;
+    line(
+        &mut pixels,
+        round(
+            edge + thin / 2.0,
+            edge + thin / 2.0,
+            w - thin,
+            h - thin,
+            (h - thin) / 2.0,
+        ),
+        Color::rgba(255, 255, 255, 90),
+        thin,
+    );
+    let mut start = edge + layout::PILL_SIDE * s;
+    let middle = edge + h / 2.0;
+    if let Some(left) = left {
+        ring(&mut pixels, (start + 7.0 * s, middle), left, WHITE, s);
+        start += layout::RING * s;
+    }
+    if let Some(writer) = writer {
+        let room = edge + w - layout::PILL_SIDE * s - start;
+        let at = (start, middle - 9.5 * s);
+        writer.write(
+            &mut pixels,
+            words,
+            at,
+            room + 1.0,
+            1,
+            PILL_WORDS * s,
+            WHITE,
+            true,
+        );
     }
     Some(pixels)
 }

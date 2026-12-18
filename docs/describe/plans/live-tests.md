@@ -204,3 +204,8 @@ Use `target\release\mikuda.exe app` with Claude Code chosen. Chrome must be inst
 | 103 | Chrome in front with several tabs: "close it". Then "close this window" in a window you can lose | Only the tab closes; then the whole window | ⬜ |
 | 104 | Chrome in front, one YouTube tab open behind another tab: "open YouTube tab" | It goes to that tab with no brain, and opens no new one | ⬜ |
 | 105 | With Claude Code: "play 2048", "what can you see?", "explain what a layer mask is" | The first two answers are at most about 8 words; the last is one or two short sentences | ⬜ |
+| 106 | Ask with Claude Code: "play 2048", then "open excalidraw and draft a sketch of a login page" | The bar is one row, only as wide as its words: "Playing 2048", "Drafting a sketch of a login". It never grows taller | ⬜ |
+| 107 | While Mikuda works, rest the mouse on Stop for a while | The bar may change its words, but Stop stays under the pointer. Clicking it stops | ⬜ |
+| 108 | In a mail page you own, ask Mikuda to write a mail to yourself and send it | A black box "Tab to send" with a ring shows just above Send, never on it, with the amber outline. A real Tab sends, and the page gets no Tab. Try again with Shift+Tab, with Tab held down, and with Tab right after typing: none sends | ⬜ |
+| 109 | Ask for something that deletes, such as "press delete" in a file list | The box says "Click here to …"; Tab does nothing but pause. A click on the box confirms; a double click does no more | ⬜ |
+| 110 | Ask the brain something it must ask you back | The question shows in a black box beside Mikuda's blue cursor; the bar keeps the title | ⬜ |

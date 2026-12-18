@@ -8,7 +8,7 @@ Lines marked **[new]** are better than the old version. They close holes found w
 
 - The user is always in charge. Touching the mouse or keyboard stops Mikuda's hands at once.
 - **Esc twice** stops everything, at any moment.
-- Risky actions wait for a **real click** on Confirm. Nothing else can say yes: no voice, model, tool or app window. For some actions a real press of Tab will also do (section 7a, approved, not built yet).
+- Risky actions wait for a **real click** on Confirm. Nothing else can say yes: no voice, model, tool or app window. For some actions a real press of Tab will also do (section 7a).
 - Whatever way work ends, no key or mouse button stays held down.
 - If Mikuda cannot watch for the user, it does not act.
 - In Background (12e) the user's hands are free, and using them does not pause it. Stop, Esc twice and a spoken "stop" always end it.
@@ -145,7 +145,7 @@ Never trust only the model's name: a page could trick it into calling "Pay" some
 
 ## 7a. Confirm beside the target
 
-**Approved by the user on 2026-12-19. Not built yet: until then only a real click on the bar confirms.**
+**Approved by the user on 2026-12-19. Built the same day.** How: the guard tells the keyboard watcher from and until when Tab counts. Only then, and only for a real Tab with nothing else held, does the watcher keep that Tab from the app, from down to up, and report it. Every other key is still only "a key". The 0.4 s count from when the box was really drawn, not from when it was asked for. A double click on the box or Confirm does nothing the second time.
 
 The question shows in a small black box beside what will be clicked, with a ring that runs down with the time. Section 7 stays as it is, with one addition:
 

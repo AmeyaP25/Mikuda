@@ -9,7 +9,7 @@ use std::{
 };
 
 use crate::{
-    guard::{Display, Drawing, Event, Guard, Hand, Inbox, Press, Source, Ticket, Whose},
+    guard::{Asked, Display, Drawing, Event, Guard, Hand, Inbox, Press, Source, Ticket, Whose},
     input::Input,
     screen::{Monitor, Picture, Rect},
     system::{
@@ -56,6 +56,10 @@ pub struct World {
     pub watch_fails: bool,
     pub watching: bool,
     pub hands_down: bool,
+    /// When Tab answers a question, as the guard last said.
+    pub tab: Option<(Duration, Duration)>,
+    /// Whether Tab can be watched here.
+    pub no_tab: bool,
     pub capture_fails: bool,
     pub send_fails: Option<Box<dyn Fn(Input) -> bool + Send>>,
     /// The next capture waits here until the sender is used or dropped.
@@ -174,6 +178,8 @@ impl Pretend {
             watch_fails: false,
             watching: false,
             hands_down: false,
+            tab: None,
+            no_tab: false,
             capture_fails: false,
             send_fails: None,
             hang_capture: None,
@@ -367,6 +373,12 @@ impl System for Pretend {
         self.world().hands_down
     }
 
+    fn watch_tab(&self, when: Option<(Duration, Duration)>) -> bool {
+        let mut world = self.world();
+        world.tab = when;
+        !world.no_tab
+    }
+
     fn touches(&self) -> Vec<Touch> {
         std::mem::take(&mut self.world().touches)
     }
@@ -527,6 +539,8 @@ pub struct Screen {
     pub no_button: Mutex<bool>,
     pub cannot_show: Mutex<bool>,
     pub asked: Mutex<Vec<(u64, String)>>,
+    /// Whether Tab would do for the last question.
+    pub tab: Mutex<bool>,
     pub cleared: Mutex<u32>,
     pub problems: Mutex<Vec<String>>,
     pub said: Mutex<Vec<String>>,
@@ -544,8 +558,10 @@ impl Display for Screen {
         !*self.no_button.lock().unwrap()
     }
 
-    fn ask(&self, number: u64, what: &str) -> bool {
-        self.asked.lock().unwrap().push((number, what.into()));
+    fn ask(&self, number: u64, asked: &Asked) -> bool {
+        let what = asked.what.to_string();
+        self.asked.lock().unwrap().push((number, what));
+        *self.tab.lock().unwrap() = asked.tab;
         if let Some(then) = self.on_ask.lock().unwrap().take() {
             then();
         }

@@ -1,5 +1,7 @@
 //! Every word on the bar, in one place, so it can be translated.
 
+use crate::risk;
+
 pub const LISTENING: &str = "Listening";
 pub const THINKING: &str = "Thinking";
 pub const WORKING: &str = "Working";
@@ -17,10 +19,49 @@ pub const RESUME: &str = "Resume";
 pub const EMPTY_BOX: &str = "What can I do for you?";
 pub const ONLY_A_TEST: &str = "This is only a test. Use \"start\" to get an answer.";
 pub const NO_KEYBOARD: &str = "I could not take the keyboard.";
+/// On the bar, while the box beside our cursor says the rest.
+pub const YOUR_TURN: &str = "Your turn";
+pub const PROBLEM: &str = "I need your help";
 pub const STUCK_WINDOW: &str = "My window stopped answering, so I stopped.";
 
-pub fn seconds(left: u64) -> String {
-    format!("{left} s")
+/// The name of a button without its keys, such as "(Ctrl-Enter)", and without
+/// letters that hide or turn others. It comes from a page or a program.
+fn tidy(name: &str) -> String {
+    let name = match name.split_once('(') {
+        Some((name, keys)) if keys.contains("Ctrl") => name,
+        _ => name,
+    };
+    name.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .filter(|c| {
+            !matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}')
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn small_start(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(letters).collect()
+    })
+}
+
+/// What will happen, as the box beside the target says it: "Tab to send",
+/// "Click here to delete". `what` is the question, such as `Click "Send"`.
+pub fn question(what: &str, tab: bool) -> String {
+    let name = what
+        .strip_prefix("Click \"")
+        .and_then(|rest| rest.strip_suffix('"'))
+        .map(tidy);
+    let does = match name {
+        Some(name) if risk::says_what_it_does(&name) => small_start(&name),
+        Some(name) => format!("press \"{name}\""),
+        None => small_start(&tidy(what)),
+    };
+    format!("{} to {does}", if tab { "Tab" } else { "Click here" })
 }
 
 pub const HEARD_NOTHING: &str = "I did not hear any words.";
@@ -32,3 +73,29 @@ pub const ONLY_MINE: &str = "I only answer to my user's voice.";
 pub const NOT_SURE: &str = "I'm not sure that was you. Say it again, or hold the talk key.";
 pub const CANNOT_CHECK: &str = "I cannot check whose voice that is. Hold the talk key, or type.";
 pub const NO_KEY: &str = "Another program is using the talk key.";
+
+#[cfg(test)]
+mod tests {
+    use super::question;
+
+    #[test]
+    fn a_question_says_what_to_press_and_what_happens() {
+        for (what, tab, says) in [
+            ("Click \"Send\"", true, "Tab to send"),
+            ("Click \"Send (Ctrl-Enter)\"", true, "Tab to send"),
+            ("Click \"Reply all\"", true, "Tab to reply all"),
+            ("Click \"Delete\"", false, "Click here to delete"),
+            ("Click \"Next\"", false, "Click here to press \"Next\""),
+            // What a name really says is never left out.
+            (
+                "Click \"Send (to everyone)\"",
+                true,
+                "Tab to send (to everyone)",
+            ),
+            ("Click \"Se\u{202e}nd\nnow\"", true, "Tab to send now"),
+            ("Move the file", false, "Click here to move the file"),
+        ] {
+            assert_eq!(question(what, tab), says);
+        }
+    }
+}

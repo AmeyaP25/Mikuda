@@ -32,6 +32,11 @@ const PRESSED_LATELY: Duration = Duration::from_millis(1500);
 pub const QUESTION_TIME: Duration = Duration::from_secs(10);
 /// The same in Background, where the user is busy with something else.
 pub const QUESTION_TIME_BEHIND: Duration = Duration::from_secs(30);
+/// Yes counts only after the question was shown this long: time to read it.
+pub const READ_FIRST: Duration = Duration::from_millis(400);
+/// After the user's last key, Tab says yes only this much later. Until then
+/// it may belong to what they were typing.
+const TYPED_LATELY: Duration = Duration::from_secs(1);
 /// Quiet hands needed before work starts, and the longest wait for them.
 const QUIET: Duration = Duration::from_millis(300);
 const QUIET_AT_MOST: Duration = Duration::from_millis(2500);
@@ -67,7 +72,8 @@ pub enum Whose {
     Program,
 }
 
-/// What a watcher saw. It never says which key, except Esc.
+/// What a watcher saw. It never says which key, except Esc, and Tab while a
+/// question waits for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(dead_code)] // Only the watchers use it, and Mac and Linux have none yet.
 pub enum Hand {
@@ -75,6 +81,9 @@ pub enum Hand {
     EscUp,
     /// Some other key was pressed.
     Key,
+    /// Tab, pressed alone while a question waits for it. The app in front
+    /// did not get it.
+    Tab,
     /// A mouse button was pressed, here. Guide uses the place to see that
     /// the user clicked what it points at.
     Press {
@@ -178,7 +187,10 @@ pub trait Display: Send + Sync {
     /// Whether a Confirm button can be shown at all.
     fn can_ask(&self) -> bool;
     /// Show the question. False if it could not be shown.
-    fn ask(&self, number: u64, what: &str) -> bool;
+    fn ask(&self, number: u64, asked: &Asked) -> bool;
+    /// What the user asked for, when work on it starts. The bar makes its
+    /// title from it.
+    fn title(&self, _request: &str) {}
     /// Work ended: drop the question, the drawings and the queued voice, and
     /// show Mikuda's windows again if they were hidden.
     fn clear(&self);
@@ -213,6 +225,16 @@ pub trait Display: Send + Sync {
     fn point(&self, _at: Option<(Rect, bool)>) {}
     /// The site Mikuda works on in Background. The bar shows it all the time.
     fn site(&self, _name: &str) {}
+}
+
+/// A question, and where it belongs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Asked<'a> {
+    pub what: &'a str,
+    /// It is about the place that was just aimed at, so it may show there.
+    pub here: bool,
+    /// A real press of Tab will do too, if the question shows there.
+    pub tab: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -304,6 +326,10 @@ struct Question {
     number: u64,
     until: Duration,
     yes: bool,
+    /// Tab may say yes too.
+    tab: bool,
+    /// Since when it can be read beside the target.
+    shown: Option<Duration>,
 }
 
 const WORDS_ONLY: &str = "This work may only answer, not use the computer.";
@@ -353,6 +379,10 @@ struct Inner {
     last_hand: Option<Duration>,
     /// When a real hand last pressed a key or a mouse button.
     last_press: Option<Duration>,
+    /// When a real hand last pressed a key.
+    last_key: Option<Duration>,
+    /// When Tab counts, as the watcher was last told.
+    tab_told: Option<(Duration, Duration)>,
     esc_down: bool,
     last_esc: Option<Duration>,
     moves: VecDeque<(Duration, i32, i32)>,
@@ -423,6 +453,8 @@ impl Guard {
                 words_only: false,
                 last_hand: None,
                 last_press: None,
+                last_key: None,
+                tab_told: None,
                 esc_down: false,
                 last_esc: None,
                 moves: VecDeque::new(),
@@ -467,7 +499,14 @@ impl Guard {
         let result = {
             let mut inner = self.lock();
             self.read(&mut inner, &mut tell);
-            then(&mut inner, &mut tell)
+            let result = then(&mut inner, &mut tell);
+            // However a question ended, Tab is the user's own again.
+            let tab = Self::tab_time(&inner);
+            if inner.tab_told != tab {
+                inner.tab_told = tab;
+                self.system.watch_tab(tab);
+            }
+            result
         };
         if tell.finished {
             self.display.finished();
@@ -542,12 +581,9 @@ impl Guard {
                     }
                     Press::Confirm(number) => {
                         let asked = inner.state == State::Asking;
-                        match &mut inner.question {
+                        match &inner.question {
                             Some(q) if asked && q.number == number && at < q.until => {
-                                q.yes = true;
-                                inner.state = State::Running;
-                                // The way to the button is not a takeover.
-                                inner.moves.clear();
+                                Self::yes(inner);
                             }
                             Some(q) if q.number == number && at >= q.until => {
                                 self.end(inner, tell, State::Paused);
@@ -598,10 +634,47 @@ impl Guard {
         }
     }
 
+    /// When Tab says yes to the question now open, if it may at all.
+    fn tab_time(inner: &Inner) -> Option<(Duration, Duration)> {
+        let question = inner.question.as_ref()?;
+        if inner.state != State::Asking || inner.behind || !question.tab || question.yes {
+            return None;
+        }
+        let read = question.shown? + READ_FIRST;
+        let from = inner
+            .last_key
+            .map_or(read, |last| read.max(last + TYPED_LATELY));
+        (from < question.until).then_some((from, question.until))
+    }
+
+    /// A real hand said yes.
+    fn yes(inner: &mut Inner) {
+        if let Some(question) = &mut inner.question {
+            question.yes = true;
+            inner.state = State::Running;
+            // The way to the button is not a takeover.
+            inner.moves.clear();
+        }
+    }
+
     /// A real hand did something.
     fn hand(&self, inner: &mut Inner, tell: &mut Tell, what: Hand, at: Duration) {
-        if matches!(what, Hand::EscDown | Hand::Key | Hand::Press { .. }) {
+        if matches!(
+            what,
+            Hand::EscDown | Hand::Key | Hand::Tab | Hand::Press { .. }
+        ) {
             inner.last_press = Some(at);
+        }
+        if what == Hand::Tab
+            && Self::tab_time(inner).is_some_and(|(from, until)| at >= from && at < until)
+        {
+            Self::yes(inner);
+            return;
+        }
+        // Any other Tab is a key like all others, and takes over.
+        let what = if what == Hand::Tab { Hand::Key } else { what };
+        if matches!(what, Hand::EscDown | Hand::Key) {
+            inner.last_key = Some(at);
         }
         if inner.pointing && inner.state == State::Running && !matches!(what, Hand::Move { .. }) {
             inner.seen.push_back((at, what));
@@ -629,7 +702,7 @@ impl Guard {
                 }
                 true
             }
-            Hand::Key | Hand::Scroll => true,
+            Hand::Key | Hand::Tab | Hand::Scroll => true,
             Hand::Press { on_mikuda, .. } => !on_mikuda,
             Hand::Move { dx, dy } => {
                 inner.moves.push_back((at, dx, dy));
@@ -1240,24 +1313,53 @@ impl Guard {
     /// Show a question and wait for a real click on Confirm. `Ok` means yes,
     /// and it can only be used once.
     pub fn ask(&self, ticket: Ticket, what: &str) -> Result<(), Trouble> {
+        self.question(ticket, what, false, false)
+    }
+
+    /// The same about the place that was just aimed at: the question shows
+    /// beside it. With `tab` a real press of Tab will do too.
+    pub fn ask_here(&self, ticket: Ticket, what: &str, tab: bool) -> Result<(), Trouble> {
+        self.question(ticket, what, true, tab)
+    }
+
+    /// The question can now be read beside its target. Until this is said,
+    /// Tab does nothing for it.
+    pub fn shown(&self, number: u64) {
+        let now = self.system.now();
+        self.with(|inner, _| {
+            if let Some(question) = &mut inner.question
+                && question.number == number
+            {
+                question.shown.get_or_insert(now);
+            }
+        });
+    }
+
+    fn question(&self, ticket: Ticket, what: &str, here: bool, tab: bool) -> Result<(), Trouble> {
         if !self.display.can_ask() {
             return Err(Trouble::Refused(
                 "This needs your Confirm, and there is no Confirm button yet, so I will not do it."
                     .into(),
             ));
         }
-        let number = self.with(|inner, _| {
+        // Where Tab cannot be watched and kept from the app, only a click will do.
+        let can_watch = tab && self.system.watch_tab(None);
+        let (number, tab) = self.with(|inner, _| {
             Self::alive(inner, ticket)?;
+            let tab = can_watch && !inner.behind;
+            inner.tab_told = None;
             inner.questions += 1;
             inner.question = Some(Question {
                 number: inner.questions,
                 until: self.system.now() + Self::question_time(inner),
                 yes: false,
+                tab,
+                shown: None,
             });
             inner.state = State::Asking;
-            Ok(inner.questions)
+            Ok((inner.questions, tab))
         })?;
-        if !self.display.ask(number, what) {
+        if !self.display.ask(number, &Asked { what, here, tab }) {
             self.with(|inner, tell| {
                 self.end(inner, tell, State::Stopped);
                 tell.problem = Some("I could not show my window, so I stopped.");
