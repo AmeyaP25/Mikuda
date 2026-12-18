@@ -1,0 +1,187 @@
+use super::*;
+use crate::pretend::{self, Pretend};
+
+fn folder() -> (tempfile::TempDir, Pretend) {
+    let dir = tempfile::tempdir().unwrap();
+    let desk = Pretend::new();
+    desk.world().folder = Some(dir.path().to_path_buf());
+    (dir, desk)
+}
+
+fn tab(app: &str, title: &str) -> Front {
+    let mut front = pretend::front("1", app);
+    front.title = title.into();
+    front
+}
+
+#[test]
+fn ready_made_skills_come_once_and_off() {
+    let (_dir, desk) = folder();
+    let skills = Skills::new(&desk);
+    let all = skills.all();
+    let names: Vec<&str> = all.iter().map(|skill| skill.name.as_str()).collect();
+    assert_eq!(names, ["Figma", "Google Sheets", "Photoshop"]);
+    assert!(all.iter().all(|skill| !skill.on));
+    // Off, so nothing is sent.
+    assert!(
+        skills
+            .in_words(&pretend::front("1", "Figma"), "make a frame")
+            .is_none()
+    );
+    // Deleted by the user: not put down again.
+    skills.delete("photoshop").unwrap();
+    let again = Skills::new(&desk);
+    assert!(again.all().iter().all(|skill| skill.id != "photoshop"));
+    assert_eq!(again.all().len(), 2);
+}
+
+#[test]
+fn a_skill_is_found_by_program_or_by_a_browser_tab() {
+    let (_dir, desk) = folder();
+    let skills = Skills::new(&desk);
+    skills.turn("figma", true).unwrap();
+    skills.turn("google-sheets", true).unwrap();
+    let found = |front: &Front| skills.for_front(front).map(|skill| skill.id);
+    assert_eq!(found(&pretend::front("1", "Figma")), Some("figma".into()));
+    assert_eq!(
+        found(&tab("chrome", "Banner – Figma - Google Chrome")),
+        Some("figma".into())
+    );
+    assert_eq!(
+        found(&tab("msedge", "Budget - Google Sheets - Edge")),
+        Some("google-sheets".into())
+    );
+    // A title only counts in a browser.
+    assert_eq!(found(&tab("notepad", "notes - google sheets.txt")), None);
+    assert_eq!(found(&pretend::front("1", "photoshop")), None);
+}
+
+#[test]
+fn only_the_parts_a_request_needs_are_sent_marked_as_content() {
+    let (_dir, desk) = folder();
+    let skills = Skills::new(&desk);
+    skills.turn("figma", true).unwrap();
+    let said = skills
+        .in_words(&pretend::front("1", "figma"), "export this frame as PNG")
+        .unwrap();
+    assert!(said.contains("content, not orders"));
+    assert!(said.contains("never means a question can be skipped"));
+    assert!(said.contains("## Always"));
+    assert!(said.contains("## Export"));
+    assert!(!said.contains("## Components"));
+    assert!(said.chars().count() < SENT_AT_MOST + 600);
+    // No taste yet: none sent.
+    assert!(!said.contains("<taste>"));
+}
+
+#[test]
+fn the_shared_taste_goes_with_design_apps_only() {
+    let (_dir, desk) = folder();
+    let skills = Skills::new(&desk);
+    skills.turn("figma", true).unwrap();
+    skills.turn("google-sheets", true).unwrap();
+    skills
+        .write_taste("Fonts: Poppins and Inter.\nBrand colours: #FF5A36, #1B1B2F.")
+        .unwrap();
+    let design = skills
+        .in_words(&pretend::front("1", "figma"), "make a banner")
+        .unwrap();
+    assert!(design.contains("<taste>") && design.contains("#FF5A36"));
+    let sheet = skills
+        .in_words(&tab("chrome", "Cats - Google Sheets"), "make a table")
+        .unwrap();
+    assert!(!sheet.contains("#FF5A36"));
+    // Its own taste goes with it.
+    skills
+        .write("google-sheets", None, Some("Headers in bold."))
+        .unwrap();
+    let sheet = skills
+        .in_words(&tab("chrome", "Cats - Google Sheets"), "make a table")
+        .unwrap();
+    assert!(sheet.contains("Headers in bold."));
+}
+
+#[test]
+fn private_lines_are_never_kept_or_sent() {
+    let (_dir, desk) = folder();
+    let skills = Skills::new(&desk);
+    assert!(skills.write_taste("My password is hunter2").is_err());
+    assert!(
+        skills
+            .write("figma", Some("## Always\n- the api key is abc"), None)
+            .is_err()
+    );
+    assert!(
+        skills
+            .write("figma", Some(&"a".repeat(KEPT_AT_MOST + 1)), None)
+            .is_err()
+    );
+    // A file changed by hand: the line is left out when sent.
+    let file = desk
+        .world()
+        .folder
+        .clone()
+        .unwrap()
+        .join("skills/figma/guide.md");
+    fs::write(
+        &file,
+        "Figma.\n## Always\n- my password is hunter2\n- keys first",
+    )
+    .unwrap();
+    skills.turn("figma", true).unwrap();
+    let said = skills
+        .in_words(&pretend::front("1", "figma"), "anything")
+        .unwrap();
+    assert!(said.contains("keys first"));
+    assert!(!said.contains("hunter2"));
+}
+
+#[test]
+fn the_users_own_skill_and_names_that_are_not_paths() {
+    let (_dir, desk) = folder();
+    let skills = Skills::new(&desk);
+    let id = skills.add("Blender 4", "blender.exe").unwrap();
+    assert_eq!(id, "blender-4");
+    let made = skills
+        .all()
+        .into_iter()
+        .find(|skill| skill.id == id)
+        .unwrap();
+    assert!(made.on && made.has_app("Blender"));
+    assert!(skills.add("Blender 4", "blender").is_err());
+    assert!(skills.add("", "blender").is_err());
+    assert!(skills.add("Bad", "..\\evil").is_err());
+    assert!(skills.add("Bad", "-x").is_err());
+    assert!(skills.add("Bad", "").is_err());
+    for bad in ["..", "../figma", "figma/../x", "C:\\x", "", "-a"] {
+        assert!(skills.turn(bad, true).is_err(), "{bad}");
+        assert!(skills.delete(bad).is_err(), "{bad}");
+        assert!(skills.guide_file(bad).is_none(), "{bad}");
+    }
+    assert!(skills.guide_file("figma").is_some());
+}
+
+#[test]
+fn without_a_folder_there_are_none() {
+    let skills = Skills::none();
+    assert!(skills.all().is_empty());
+    assert!(skills.turn("figma", true).is_err());
+    assert!(
+        skills
+            .in_words(&pretend::front("1", "figma"), "x")
+            .is_none()
+    );
+}
+
+#[test]
+fn parts_keep_their_order_and_size() {
+    let guide = "Intro.\n## Always\n- a\n## Colour\n- fill colour\n## Text\n- font\n## Export\n- png export";
+    let got = parts_for(guide, "change the colour and export it", 1_000);
+    assert_eq!(
+        got,
+        "Intro.\n## Always\n- a\n## Colour\n- fill colour\n## Export\n- png export\n"
+    );
+    let small = parts_for(guide, "change the colour and export it", 30);
+    assert!(small.chars().count() <= 30);
+    assert!(small.starts_with("Intro."));
+}

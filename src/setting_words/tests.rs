@@ -298,6 +298,7 @@ fn the_worker_changes_settings_with_no_brain() {
         answer_only: Arc::default(),
         showing: Arc::default(),
         routines: Arc::new(Routines::new(&*desk)),
+        skills: Arc::new(crate::skills::Skills::none()),
         memory: Arc::new(crate::memory::Memory::new(&*desk)),
         controls: None,
         jobs: None,

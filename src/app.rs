@@ -22,6 +22,7 @@ use crate::{
     memory::Memory,
     routines::Routines,
     settings,
+    skills::Skills,
     system::{self, Shell, Shown, System},
     trial,
     ui::{Panel, Ui, demo, draw::Writer, wording},
@@ -193,6 +194,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     let showing = Arc::new(Showing::default());
     showing.choose(&answer_only, way.as_deref().unwrap_or("do"));
     let routines = Arc::new(Routines::new(&*system));
+    let skills = Arc::new(Skills::new(&*system));
     let memory = Arc::new(Memory::new(&*system));
     // A job's end is told in the chat, and out loud when nothing else runs.
     let jobs = Arc::new(Jobs::new(system.clone(), guard.clone(), history.clone(), {
@@ -233,6 +235,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             answer_only: answer_only.clone(),
             showing: showing.clone(),
             routines: routines.clone(),
+            skills: skills.clone(),
             memory: memory.clone(),
             controls: voice.as_ref().map(|voice| voice.controls().clone()),
             jobs: Some(jobs.clone()),
@@ -288,6 +291,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             web: service.web().clone(),
             history: history.clone(),
             routines: routines.clone(),
+            skills: skills.clone(),
             memory: memory.clone(),
             answer_only: answer_only.clone(),
             showing: showing.clone(),
@@ -395,7 +399,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             match line.who {
                 Who::You => println!("You: {}", line.text),
                 Who::Mikuda => println!("Mikuda: {}", line.text),
-                Who::Note => println!("({})", line.text),
+                Who::Note | Who::Keep => println!("({})", line.text),
             }
         }
     }

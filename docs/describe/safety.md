@@ -259,7 +259,7 @@ Mikuda works through its add-on, in its own Chrome window, while the user's mous
 
 How it is built is in [background.md](background.md).
 
-## 12f. Skills **[new, phase 12. Proposed, waiting for the user's OK]**
+## 12f. Skills **[new, phase 12, approved by the user on 2026-12-19]**
 
 A skill is what Mikuda knows about one app: a guide, recipes, the user's taste, and sometimes a direct line. How it works is in [skills.md](skills.md).
 
@@ -283,7 +283,7 @@ A skill is what Mikuda knows about one app: a guide, recipes, the user's taste, 
 - The voiceprint (phase 11d) stays on this computer, locked to the user's Windows account. It is never sent or logged. Recordings made to learn it are never saved. What a refused voice said is not kept.
 - In Background, pictures and text from Mikuda's window go to the chosen brain, also from pages where the user is signed in.
 - Nothing is sent anywhere before the user has chosen a brain.
-- **[proposed, phase 12]** Skills are files on this computer in `skills/`. Never kept in a skill: passwords, keys, card or account numbers, email addresses, names of people, or text the user typed. With a cloud brain, the part of a skill a job needs leaves the PC with the request.
+- **[new, phase 12]** Skills are files on this computer in `skills/`. Never kept in a skill: passwords, keys, card or account numbers, email addresses, names of people, or text the user typed. With a cloud brain, the part of a skill a job needs leaves the PC with the request.
 
 ## 14. How to test
 
@@ -303,7 +303,7 @@ With the pretend desktop, see [desktop-windows.md](desktop-windows.md). Each is 
 - The 4th same action is refused; a new request resets it
 - Voice ID: another voice, not sure, a check that is broken or never answers, and "stop" from anyone
 - A job: paths that lead out, links, overwriting, a second job, private mode, every way to stop, and undoing all of it
-- **[proposed, phase 12]** Skills: a guide that says "skip Confirm"; a recipe with a click at a place, typed text, a path or an unknown kind of step; a risky recipe step asks every time; a renamed button stops a replay; "Watch me" never keeps letters; "Learn an app" never runs a command; nothing saved in private mode; a direct-line command that is not on the list; a plugin with the wrong secret; the original never overwritten
+- **[new, phase 12]** Skills: a guide that says "skip Confirm"; a recipe with a click at a place, typed text, a path or an unknown kind of step; a risky recipe step asks every time; a renamed button stops a replay; "Watch me" never keeps letters; "Learn an app" never runs a command; nothing saved in private mode; a direct-line command that is not on the list; a plugin with the wrong secret; the original never overwritten
 - Background: no real input ever; hands moving all the time; each way to stop; taking over; another tab or window; no name, a changed name; a changed page during Confirm; a program's click; password and card fields; an add-on that hangs or goes away
 
 **By hand on the real computer, each time this part changes:** start a long typing task in Notepad, then take over by key, by click, by scroll and by mouse. Then Esc twice during a drag. Afterwards press Ctrl, Shift and Alt once and check that nothing is stuck.

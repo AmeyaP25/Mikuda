@@ -26,6 +26,7 @@ fn window() -> (Arc<Pretend>, Arc<Guard>, Window, Receiver<String>) {
         brains: false,
         history: Arc::new(History::none()),
         routines: Arc::new(Routines::none()),
+        skills: Arc::new(crate::skills::Skills::none()),
         memory: Arc::new(crate::memory::Memory::none()),
         answer_only: Arc::default(),
         showing: Arc::default(),
@@ -249,6 +250,7 @@ fn a_real_server_answers_only_on_this_pc() {
         brains: false,
         history: Arc::new(History::none()),
         routines: Arc::new(Routines::none()),
+        skills: Arc::new(crate::skills::Skills::none()),
         memory: Arc::new(crate::memory::Memory::none()),
         answer_only: Arc::default(),
         showing: Arc::default(),
@@ -342,6 +344,7 @@ fn pictures_of_the_page() {
             brains: true,
             history,
             routines: Arc::new(Routines::none()),
+            skills: Arc::new(crate::skills::Skills::none()),
             memory: Arc::new(crate::memory::Memory::none()),
             answer_only: Arc::default(),
             showing: Arc::default(),
@@ -560,7 +563,7 @@ fn every_place_and_settings_section_has_its_own_part() {
         assert!(PAGE.contains(&format!("id=\"pane-{place}\"")), "{place}");
     }
     let parts = named("data-part=\"");
-    assert_eq!(parts.len(), 6);
+    assert_eq!(parts.len(), 7);
     for part in parts {
         assert!(PAGE.contains(&format!("id=\"part-{part}\"")), "{part}");
     }
@@ -627,6 +630,71 @@ fn memory_and_undo_in_the_window_need_a_real_press() {
 }
 
 #[test]
+fn skills_and_keep_in_the_window_need_a_real_press() {
+    let (desk, _, mut window, _) = window();
+    let dir = tempfile::tempdir().unwrap();
+    desk.world().folder = Some(dir.path().to_path_buf());
+    window.parts.skills = Arc::new(crate::skills::Skills::new(&*desk));
+    let at = |what: &str| format!("/{}/{what}", window.secret);
+    let shown = |window: &Window| -> Value {
+        serde_json::from_slice(&window.answer(&get(&at("skills"))).body).unwrap()
+    };
+    let got = shown(&window);
+    assert_eq!(got["here"], true);
+    assert_eq!(got["skills"].as_array().unwrap().len(), 3);
+    assert_eq!(got["waiting"], Value::Null);
+    let steps = vec![
+        json!({"action": "keys", "keys": "Ctrl+Shift+E"}),
+        json!({"action": "click", "name": "Export"}),
+    ];
+    assert!(window.parts.routines.offer("Figma", "export it", steps));
+    assert_eq!(shown(&window)["waiting"]["request"], "export it");
+    let on = r#"{"id":"figma","on":true}"#;
+    for (what, body) in [
+        ("routine-keep", ""),
+        ("skill-on", on),
+        ("taste-save", "Poppins"),
+        ("skill-delete", "figma"),
+    ] {
+        assert_eq!(window.answer(&post(&at(what), body)).status, 403, "{what}");
+    }
+    assert!(window.parts.routines.find("figma", "export it").is_none());
+
+    desk.now_happens(user(Hand::Key));
+    assert_eq!(window.answer(&post(&at("routine-keep"), "")).status, 200);
+    assert_eq!(window.answer(&post(&at("routine-keep"), "")).status, 404);
+    assert!(window.parts.routines.find("figma", "export it").is_some());
+    assert_eq!(window.answer(&post(&at("skill-on"), on)).status, 200);
+    let got = shown(&window);
+    let figma = &got["skills"][0];
+    assert_eq!(figma["on"], true);
+    assert_eq!(figma["recipes"][0]["request"], "export it");
+    assert_eq!(
+        window
+            .answer(&post(&at("taste-save"), "my password is x"))
+            .status,
+        409
+    );
+    assert_eq!(
+        window.answer(&post(&at("taste-save"), "Poppins")).status,
+        200
+    );
+    assert_eq!(shown(&window)["taste"], "Poppins");
+    assert_eq!(
+        window.answer(&post(&at("skill-delete"), "../figma")).status,
+        409
+    );
+    assert_eq!(
+        window.answer(&post(&at("skill-delete"), "figma")).status,
+        200
+    );
+    let got = shown(&window);
+    assert_eq!(got["skills"].as_array().unwrap().len(), 2);
+    // Its steps stay, under other apps.
+    assert_eq!(got["others"][0]["request"], "export it");
+}
+
+#[test]
 fn voice_id_is_changed_only_after_a_real_press() {
     let (desk, _, guard) = rig();
     let _dir = crate::voice::who::tests::install(&desk);
@@ -643,6 +711,7 @@ fn voice_id_is_changed_only_after_a_real_press() {
         brains: false,
         history: Arc::new(History::none()),
         routines: Arc::new(Routines::none()),
+        skills: Arc::new(crate::skills::Skills::none()),
         memory: Arc::new(crate::memory::Memory::none()),
         answer_only: Arc::default(),
         showing: Arc::default(),

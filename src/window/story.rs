@@ -15,6 +15,8 @@ pub enum Who {
     Mikuda,
     /// What Mikuda does, a question or a problem.
     Note,
+    /// Steps that worked, offered with Keep and No (`safety.md` 12f).
+    Keep,
 }
 
 #[derive(Clone, Debug, PartialEq)]

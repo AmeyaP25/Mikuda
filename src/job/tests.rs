@@ -605,6 +605,7 @@ fn the_worker_refuses_a_job_where_none_may_run() {
         answer_only: Arc::default(),
         showing: Arc::default(),
         routines: Arc::new(crate::routines::Routines::new(&*desk)),
+        skills: Arc::new(crate::skills::Skills::none()),
         memory: Arc::new(crate::memory::Memory::new(&*desk)),
         controls: None,
         jobs: Some(jobs.clone()),

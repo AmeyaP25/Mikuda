@@ -21,6 +21,7 @@ mod routines;
 mod screen;
 mod setting_words;
 mod settings;
+mod skills;
 mod speed;
 mod system;
 mod trial;

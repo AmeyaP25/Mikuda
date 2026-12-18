@@ -209,3 +209,14 @@ Use `target\release\mikuda.exe app` with Claude Code chosen. Chrome must be inst
 | 108 | In a mail page you own, ask Mikuda to write a mail to yourself and send it | A black box "Tab to send" with a ring shows just above Send, never on it, with the amber outline. A real Tab sends, and the page gets no Tab. Try again with Shift+Tab, with Tab held down, and with Tab right after typing: none sends | ⬜ |
 | 109 | Ask for something that deletes, such as "press delete" in a file list | The box says "Click here to …"; Tab does nothing but pause. A click on the box confirms; a double click does no more | ⬜ |
 | 110 | Ask the brain something it must ask you back | The question shows in a black box beside Mikuda's blue cursor; the bar keeps the title | ⬜ |
+
+## 12: App skills
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 111 | With `app`: Settings > Skills | Figma, Google Sheets and Photoshop are there, all off. Open one: its guide shows. Change a line, Save, close Settings and open it again: the change is kept | ⬜ |
+| 112 | In "Your design taste" type your fonts and colours, Save. Then type "my password is x" and Save | The first is kept. The second is refused, and says why | ⬜ |
+| 113 | Turn Figma on. With Figma in front and Claude Code: "make a 1080 by 1080 frame with the title Summer sale" | The chat says "Using what I know about Figma." It uses Figma's keys (F, T) more than clicks. Note the time in `task-times.csv` | ⬜ |
+| 114 | Any task of 2 or more steps that works, such as "export this frame as PNG" in Figma | The chat asks "Keep them?" with Keep and No. No: nothing in Saved steps. The same again, then Keep: it shows under Figma in Skills. Ask a third time: done "with no brain" | ⬜ |
+| 115 | Add an app: name "Blender", program "blender". Then Delete it (two clicks) | It shows, turned on, with a short guide to fill in. Delete needs the second click, then it is gone | ⬜ |
+| 116 | Settings > Privacy: private mode on, with a local brain. A task of 2 or more steps that works | No "Keep them?" is asked | ⬜ |

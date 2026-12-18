@@ -57,6 +57,20 @@ pub fn allowed(step: &Value) -> bool {
 }
 
 impl Routine {
+    /// Made only if it keeps the rules.
+    fn checked(app: &str, request: &str, steps: Vec<Value>) -> Option<Self> {
+        let routine = Self {
+            app: app.to_lowercase(),
+            request: key(request),
+            steps,
+        };
+        let fine = !routine.request.is_empty()
+            && !routine.steps.is_empty()
+            && routine.steps.len() <= STEPS_AT_MOST
+            && routine.steps.iter().all(allowed);
+        fine.then_some(routine)
+    }
+
     fn to_json(&self) -> Value {
         json!({"app": self.app, "request": self.request, "steps": self.steps})
     }
@@ -80,6 +94,9 @@ impl Routine {
 pub struct Routines {
     file: Option<PathBuf>,
     list: Mutex<Vec<Routine>>,
+    /// The last steps that worked, kept only after a click on Keep
+    /// (`safety.md` 12f). Never written to disk while they wait.
+    waiting: Mutex<Option<Routine>>,
 }
 
 impl Routines {
@@ -100,6 +117,7 @@ impl Routines {
         Self {
             file,
             list: Mutex::new(list),
+            waiting: Mutex::default(),
         }
     }
 
@@ -125,20 +143,51 @@ impl Routines {
     }
 
     /// Keep it, in place of an older one for the same request and app. False
-    /// if it breaks the rules.
+    /// if it breaks the rules. Only tests keep without Keep.
+    #[cfg(test)]
     pub fn keep(&self, app: &str, request: &str, steps: Vec<Value>) -> bool {
-        let routine = Routine {
-            app: app.to_lowercase(),
-            request: key(request),
-            steps,
-        };
-        let fine = !routine.request.is_empty()
-            && !routine.steps.is_empty()
-            && routine.steps.len() <= STEPS_AT_MOST
-            && routine.steps.iter().all(allowed);
-        if !fine {
-            return false;
+        match Routine::checked(app, request, steps) {
+            Some(routine) => {
+                self.store(routine);
+                true
+            }
+            None => false,
         }
+    }
+
+    /// Offer the steps that just worked: they wait for a click on Keep, in
+    /// place of any older offer. False if they break the rules.
+    pub fn offer(&self, app: &str, request: &str, steps: Vec<Value>) -> bool {
+        let Some(routine) = Routine::checked(app, request, steps) else {
+            return false;
+        };
+        *self.waiting_lock() = Some(routine);
+        true
+    }
+
+    /// The user clicked Keep: the waiting steps are kept. None if nothing
+    /// waits.
+    pub fn keep_waiting(&self) -> Option<Routine> {
+        let routine = self.waiting_lock().take()?;
+        self.store(routine.clone());
+        Some(routine)
+    }
+
+    /// The user said no, or the offer is old. True if one was waiting.
+    pub fn drop_waiting(&self) -> bool {
+        self.waiting_lock().take().is_some()
+    }
+
+    /// The steps waiting for Keep.
+    pub fn waiting(&self) -> Option<Routine> {
+        self.waiting_lock().clone()
+    }
+
+    fn waiting_lock(&self) -> MutexGuard<'_, Option<Routine>> {
+        self.waiting.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn store(&self, routine: Routine) {
         let mut list = self.lock();
         list.retain(|old| !(old.app == routine.app && old.request == routine.request));
         list.push(routine);
@@ -146,7 +195,6 @@ impl Routines {
             list.remove(0);
         }
         self.save(&list);
-        true
     }
 
     /// It did not work any more: the app may have changed.
@@ -163,6 +211,7 @@ impl Routines {
         Self {
             file: None,
             list: Mutex::default(),
+            waiting: Mutex::default(),
         }
     }
 
@@ -177,6 +226,7 @@ impl Routines {
 
     /// Forget them all. Gives how many there were.
     pub fn clear(&self) -> usize {
+        self.drop_waiting();
         let mut list = self.lock();
         let count = list.len();
         list.clear();
@@ -281,6 +331,33 @@ mod tests {
         assert!(read.find("notepad", "b").is_some());
         assert_eq!(read.clear(), 1);
         assert!(Routines::new(&desk).find("notepad", "b").is_none());
+    }
+
+    #[test]
+    fn offered_steps_are_kept_only_after_keep() {
+        let (_dir, desk) = folder();
+        let routines = Routines::new(&desk);
+        assert!(routines.offer("Figma", "export this as png", steps()));
+        // Waiting is not kept: not found, and gone after a restart.
+        assert!(routines.find("figma", "export this as png").is_none());
+        assert!(Routines::new(&desk).waiting().is_none());
+        // A newer offer takes the place of the older one.
+        assert!(routines.offer("figma", "make a frame", steps()));
+        assert_eq!(routines.waiting().unwrap().request, "make a frame");
+        let kept = routines.keep_waiting().unwrap();
+        assert_eq!(kept.request, "make a frame");
+        assert!(routines.keep_waiting().is_none());
+        assert!(Routines::new(&desk).find("figma", "make a frame").is_some());
+        assert!(routines.find("figma", "export this as png").is_none());
+        // No: nothing is kept.
+        assert!(routines.offer("figma", "rename it", steps()));
+        assert!(routines.drop_waiting());
+        assert!(!routines.drop_waiting());
+        assert!(routines.find("figma", "rename it").is_none());
+        // The same rules as keeping.
+        let typed = vec![json!({"action": "type", "text": "secret"})];
+        assert!(!routines.offer("figma", "type it", typed));
+        assert!(routines.waiting().is_none());
     }
 
     #[test]

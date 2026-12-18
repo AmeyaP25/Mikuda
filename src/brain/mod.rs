@@ -38,6 +38,7 @@ use crate::{
     notes::Notes,
     routines::{self, Routines},
     setting_words, settings,
+    skills::Skills,
     system::System,
     voice::Controls,
     web,
@@ -486,6 +487,8 @@ pub struct Worker {
     pub showing: Arc<Showing>,
     /// Steps that worked before, for the same request in the same app.
     pub routines: Arc<Routines>,
+    /// What Mikuda knows about apps: guides and taste.
+    pub skills: Arc<Skills>,
     /// What the user asked Mikuda to remember, kept on this PC.
     pub memory: Arc<Memory>,
     /// The voice switches, when the voice runs.
@@ -1033,6 +1036,22 @@ impl Worker {
             asked += "\n\n";
             asked += &facts;
         }
+        // What Mikuda knows about the app in front. Not in Background, where
+        // the front window is not the one worked in.
+        if screen
+            && !behind
+            && let Some(front) = self.system.front()
+            && let Some(skill) = self.skills.for_front(&front)
+            && let Some(known) = self.skills.in_words(&front, request)
+        {
+            asked += "\n\n";
+            asked += &known;
+            self.story.add(
+                Who::Note,
+                &format!("Using what I know about {}.", skill.name),
+                None,
+            );
+        }
         match pointing {
             Some(Pointing::Show) => {
                 asked += "\n\n";
@@ -1099,17 +1118,25 @@ impl Worker {
                 Ending::default()
             });
         hands.let_go();
-        // It worked: keep the steps for the next time, and say so.
+        // It worked: offer to keep the steps for the next time. They are
+        // kept only after a real click on Keep. Nothing is learned in
+        // private mode.
         if ending.finished
             && acts
             && unfinished.is_none()
+            && !settings::private(&*self.system)
             && let Some((app, steps)) = hands.recorded()
             && steps.len() >= SAVED_FROM
-            && self.routines.keep(&app, request, steps)
+            && self.routines.offer(&app, request, steps)
         {
             // For the app window only: the answer stays short.
-            self.story
-                .add(Who::Note, "Saved the steps for next time.", None);
+            self.story.add(
+                Who::Keep,
+                &format!(
+                    "I learned the steps for this in {app}. Keep them, so next time needs no brain?"
+                ),
+                None,
+            );
         }
         if ending.finished {
             let took = self.system.now().saturating_sub(start);

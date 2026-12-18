@@ -267,6 +267,7 @@ fn worker_undoing(
         answer_only: Arc::new(AtomicBool::new(answer_only)),
         showing,
         routines: Arc::new(crate::routines::Routines::new(&*rig.desk)),
+        skills: Arc::new(crate::skills::Skills::none()),
         memory: Arc::new(crate::memory::Memory::new(&*rig.desk)),
         controls: None,
         jobs: None,

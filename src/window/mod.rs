@@ -34,6 +34,7 @@ use crate::{
     memory::Memory,
     routines::Routines,
     settings,
+    skills::Skills,
     system::System,
     ui::Panel,
     voice::{self, Controls, settings::TalkKey},
@@ -248,6 +249,8 @@ pub struct Parts {
     /// The last tasks, kept on this PC.
     pub history: Arc<History>,
     pub routines: Arc<Routines>,
+    /// What Mikuda knows about apps.
+    pub skills: Arc<Skills>,
     /// What the user asked Mikuda to remember.
     pub memory: Arc<Memory>,
     /// Answer in words only, never act.
@@ -464,6 +467,7 @@ impl Window {
             ("GET", "state") => self.state(query),
             ("GET", "history") => self.history(),
             ("GET", "routines") => self.routines(),
+            ("GET", "skills") => self.skills(),
             ("GET", "memory") => self.memory(),
             ("GET", "setup") => self.setup(),
             ("GET", "screen") => self.screen(),
@@ -540,6 +544,7 @@ impl Window {
                         Who::You => "you",
                         Who::Mikuda => "mikuda",
                         Who::Note => "note",
+                        Who::Keep => "keep",
                     },
                     "text": line.text,
                     "took": line.took.map(|took| took.as_millis() as u64),
@@ -712,6 +717,54 @@ impl Window {
             })
             .collect();
         Answer::json(&json!({"routines": all}))
+    }
+
+    /// The skills, each with the saved steps of its apps; the saved steps of
+    /// other apps; the shared taste; and the steps waiting for Keep.
+    fn skills(&self) -> Answer {
+        let shown = |routine: &crate::routines::Routine| {
+            json!({
+                "app": routine.app,
+                "request": routine.request,
+                "steps": routine.steps.len(),
+            })
+        };
+        let mut routines = self.parts.routines.all();
+        routines.reverse();
+        let skills = self.parts.skills.all();
+        let list: Vec<Value> = skills
+            .iter()
+            .map(|skill| {
+                let recipes: Vec<Value> = routines
+                    .iter()
+                    .filter(|routine| skill.has_app(&routine.app))
+                    .map(shown)
+                    .collect();
+                json!({
+                    "id": skill.id,
+                    "name": skill.name,
+                    "on": skill.on,
+                    "design": skill.design,
+                    "apps": skill.apps,
+                    "titles": skill.titles,
+                    "guide": skill.guide,
+                    "taste": skill.taste,
+                    "recipes": recipes,
+                })
+            })
+            .collect();
+        let others: Vec<Value> = routines
+            .iter()
+            .filter(|routine| !skills.iter().any(|skill| skill.has_app(&routine.app)))
+            .map(shown)
+            .collect();
+        Answer::json(&json!({
+            "here": self.parts.skills.folder().is_some(),
+            "taste": self.parts.skills.taste(),
+            "skills": list,
+            "others": others,
+            "waiting": self.parts.routines.waiting().as_ref().map(shown),
+        }))
     }
 
     /// The kept facts, oldest first, and where the file is.
@@ -959,6 +1012,46 @@ impl Window {
                 let text = |name: &str| asked.get(name).and_then(Value::as_str).unwrap_or("");
                 self.parts.routines.drop_one(text("app"), text("request"));
                 Answer::text(200, "")
+            }
+            // Only a click on Keep keeps the steps that worked (12f).
+            ("routine-keep", _) => match self.parts.routines.keep_waiting() {
+                Some(_) => Answer::text(200, ""),
+                None => Answer::text(404, "Those steps are gone. Only the last ones can be kept."),
+            },
+            ("routine-drop", _) => {
+                self.parts.routines.drop_waiting();
+                Answer::text(200, "")
+            }
+            ("skill-on" | "skill-save" | "skill-new", line) => {
+                let Ok(asked) = serde_json::from_str::<Value>(line) else {
+                    return Answer::text(400, "Broken request.");
+                };
+                let text = |name: &str| asked.get(name).and_then(Value::as_str);
+                let skills = &self.parts.skills;
+                let id = text("id").unwrap_or("");
+                match what {
+                    "skill-on" => answered(skills.turn(
+                        id,
+                        asked.get("on").and_then(Value::as_bool).unwrap_or(false),
+                    )),
+                    "skill-save" => answered(skills.write(id, text("guide"), text("taste"))),
+                    _ => match skills.add(text("name").unwrap_or(""), text("apps").unwrap_or("")) {
+                        Ok(id) => Answer::text(200, &id),
+                        Err(why) => Answer::text(409, &why),
+                    },
+                }
+            }
+            ("taste-save", text) => answered(self.parts.skills.write_taste(text)),
+            ("skill-delete", id) => answered(self.parts.skills.delete(id)),
+            ("skill-show", id) => {
+                let Some(file) = self.parts.skills.guide_file(id) else {
+                    return Answer::text(404, "That skill is not there any more.");
+                };
+                match system.files() {
+                    // Shown in its folder: nothing is opened or run.
+                    Some(files) => answered(files.show(&file)),
+                    None => Answer::text(409, "Showing files is not built on this system yet."),
+                }
             }
             ("quit", _) => {
                 guard.stop();

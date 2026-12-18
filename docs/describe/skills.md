@@ -1,6 +1,6 @@
 # Skills: Mikuda knows an app the way an expert does
 
-**[new, phase 12]** **Status: plan, not approved and not built.** The rules are in [safety.md](safety.md), section 12f, which waits for the user's OK.
+**[new, phase 12]** **Status:** S1 to S3 built (skill files, Settings > Skills, ready-made guides and taste). Learning, direct lines and measuring are not built. The rules are in [safety.md](safety.md), section 12f.
 
 ## 1. In one minute
 
@@ -17,9 +17,10 @@ Each skill is a folder in Mikuda's folder: `skills/<app>/`.
 | Part | File | What is in it |
 |---|---|---|
 | Guide | `guide.md` | Where the menus and panels are, the shortcuts, the usual way to do common jobs. Plain words, short sections with headings, so only the part a job needs is sent |
-| Recipes | `recipes.json` | Steps that worked, with blanks: "export at {size}", "sale banner in {colour}". The saved steps of phase F8 become recipes |
+| About | `skill.json` | Its name, its programs, words in a browser tab's title, whether it is design work, and on or off |
+| Recipes | `saved-steps.json` for now | Steps that worked, shown under their app. Later with blanks: "export at {size}", "sale banner in {colour}" |
 | Taste | `taste.md` | The user's fonts, colours, spacing and style. One shared taste for all design apps, and each app may add its own |
-| Direct line | `line.toml` | Only for apps on the trusted list: which of Mikuda's fixed commands the app takes, and whether it is on. Off at first |
+| Direct line | `line.json` (not built) | Only for apps on the trusted list: which of Mikuda's fixed commands the app takes, and whether it is on. Off at first |
 
 The guide and taste are written by us or by the user, never copied from another product's help.
 
