@@ -11,6 +11,9 @@ Phase N4. Lets Claude Code, Codex and others see and use the screen through Miku
 | `draw` | Shows circles, boxes, arrows or words, or clears them | Done |
 | `status` | Reads the state | The state, and whether a question is waiting |
 | `stop` | Stops everything | Done |
+| `job` | Offers a longer job on files. Only for the chosen brain (phase 11c) | Offered. The user confirms it with a click |
+
+A job itself comes in by its own secret and gets other tools, only for files: `list`, `read`, `make_folder`, `move`, `write`, `change`, `recycle` (only notes it) and `now`.
 
 - **No tool can confirm or resume.** Both need the user. The old version let a tool resume; that is closed now.
 - `act` names the picture it was decided on. An old one is refused. Keys, waiting, opening and switching need none (phase F): Mikuda looks itself, without sending the picture, and every check still runs.

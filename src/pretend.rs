@@ -587,6 +587,21 @@ impl Drawer {
     fn bin(&self) -> PathBuf {
         self.root.join("$bin")
     }
+
+    /// Where the bin keeps the `n`th thing of this path, as the real one
+    /// keeps several of the same name.
+    fn in_bin(&self, file: &Path, n: usize) -> Result<PathBuf, String> {
+        let kept = self
+            .bin()
+            .join(file.strip_prefix(&self.root).map_err(|_| "outside")?);
+        Ok(if n == 0 {
+            kept
+        } else {
+            let mut name = kept.file_name().unwrap_or_default().to_os_string();
+            name.push(format!("~{n}"));
+            kept.with_file_name(name)
+        })
+    }
 }
 
 impl Files for Drawer {
@@ -609,9 +624,11 @@ impl Files for Drawer {
 
     fn recycle(&self, files: &[PathBuf]) -> Result<(), String> {
         for file in files {
-            let kept = self
-                .bin()
-                .join(file.strip_prefix(&self.root).map_err(|_| "outside")?);
+            let mut n = 0;
+            while fs::symlink_metadata(self.in_bin(file, n)?).is_ok() {
+                n += 1;
+            }
+            let kept = self.in_bin(file, n)?;
             fs::create_dir_all(kept.parent().unwrap()).map_err(|e| e.to_string())?;
             self.move_one(file, &kept).map_err(|e| e.to_string())?;
         }
@@ -619,9 +636,12 @@ impl Files for Drawer {
     }
 
     fn restore(&self, file: &Path) -> Result<(), String> {
-        let kept = self
-            .bin()
-            .join(file.strip_prefix(&self.root).map_err(|_| "outside")?);
+        // The last one of this path.
+        let mut n = 0;
+        while fs::symlink_metadata(self.in_bin(file, n + 1)?).is_ok() {
+            n += 1;
+        }
+        let kept = self.in_bin(file, n)?;
         self.move_one(&kept, file).map_err(|e| e.to_string())
     }
 

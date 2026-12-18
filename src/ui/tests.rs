@@ -447,3 +447,15 @@ fn live_steps_are_shown_and_finished_ones_go_to_the_app_window() {
         ["✓ 1/2 Clicked \"Export\"", "✗ 2/2 Did not see \"Saved\""]
     );
 }
+
+#[test]
+fn a_job_beside_the_chat_keeps_stop_in_reach() {
+    let mut rig = rig();
+    assert!(rig.ui.drawn_bar.is_none());
+    rig.guard.set_beside(true);
+    rig.pass(ms(1));
+    let before = rig.guard.stops();
+    let stop = rig.button(Button::Stop);
+    rig.click_at(stop, Whose::User);
+    assert_eq!(rig.guard.stops(), before + 1);
+}

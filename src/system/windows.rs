@@ -196,6 +196,23 @@ impl System for Windows {
         Some(PathBuf::from(env::var_os("APPDATA")?).join("Mikuda"))
     }
 
+    fn guarded_folders(&self) -> Vec<PathBuf> {
+        [
+            "SystemRoot",
+            "windir",
+            "ProgramFiles",
+            "ProgramFiles(x86)",
+            "ProgramW6432",
+            "ProgramData",
+            "APPDATA",
+            "LOCALAPPDATA",
+        ]
+        .iter()
+        .filter_map(env::var_os)
+        .map(PathBuf::from)
+        .collect()
+    }
+
     fn apps(&self) -> Vec<(String, Launch)> {
         files::apps()
     }

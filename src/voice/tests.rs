@@ -267,6 +267,15 @@ fn stop_alone_stops_only_running_work() {
 }
 
 #[test]
+fn stop_alone_also_stops_a_job_beside_the_chat() {
+    let mut rig = rig(true);
+    rig.guard.set_beside(true);
+    let before = rig.guard.stops();
+    assert_eq!(rig.says("Stop."), None);
+    assert_eq!(rig.guard.stops(), before + 1);
+}
+
+#[test]
 fn a_voice_never_says_yes() {
     for (wake, words) in [
         (true, "Hey Mikuda, yes, confirm."),

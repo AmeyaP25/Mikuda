@@ -236,6 +236,14 @@ impl History {
         self.lock().iter().find(|entry| entry.id == id).cloned()
     }
 
+    /// Whether undoing a task needs the copies in the folder of this name.
+    pub fn undo_needs(&self, name: &str) -> bool {
+        self.lock().iter().any(|entry| {
+            let undo = entry.undo.as_ref().filter(|_| !entry.undone);
+            undo.is_some_and(|undo| undo.to_json().to_string().contains(name))
+        })
+    }
+
     /// Mark a task as undone, so its Undo button goes.
     pub fn mark_undone(&self, id: &str) {
         let mut list = self.lock();

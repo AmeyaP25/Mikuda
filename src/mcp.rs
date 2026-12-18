@@ -243,7 +243,13 @@ fn message<W: Write>(
         }
         "tools/call" => {
             let name = parts["name"].as_str().unwrap_or_default();
-            if !ALL_TOOLS.contains(&name) {
+            // Only the chosen brain may offer a job; another assistant may stop.
+            let allowed: &[&str] = if inside {
+                &claude_code::TOOLS
+            } else {
+                &ALL_TOOLS
+            };
+            if name != "status" && name != "stop" && !allowed.contains(&name) {
                 talk.error(&id, -32602, "There is no such tool.");
                 return None;
             }

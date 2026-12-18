@@ -292,6 +292,7 @@ fn the_worker_changes_settings_with_no_brain() {
         routines: Arc::new(Routines::new(&*desk)),
         memory: Arc::new(crate::memory::Memory::new(&*desk)),
         controls: None,
+        jobs: None,
     };
     for request in ["Private mode on.", "private mode off"] {
         let (ask, asked) = channel();

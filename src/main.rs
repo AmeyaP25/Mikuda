@@ -9,6 +9,7 @@ mod hands;
 mod history;
 mod input;
 mod instant;
+mod job;
 mod jpeg;
 mod keys;
 mod live;

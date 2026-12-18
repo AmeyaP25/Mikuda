@@ -1,4 +1,7 @@
-use std::time::{Duration, Instant};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use super::{Abilities, Front, Launch, OpenWindow, System, WindowAction};
 use crate::{
@@ -12,6 +15,26 @@ const NOT_BUILT: &str = "That is not built on Mac yet.";
 pub struct Mac;
 
 impl System for Mac {
+    fn guarded_folders(&self) -> Vec<PathBuf> {
+        let mut all: Vec<PathBuf> = [
+            "/System",
+            "/Library",
+            "/Applications",
+            "/usr",
+            "/bin",
+            "/sbin",
+            "/etc",
+            "/private",
+            "/var",
+            "/opt",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        all.extend(std::env::home_dir().map(|home| home.join("Library")));
+        all
+    }
+
     fn name(&self) -> &'static str {
         "Mac"
     }

@@ -280,6 +280,18 @@ body.quick #chat { display: none; }
 #steps .step { font-size: 13px; }
 #steps:empty::before { content: "Steps appear here as I do them."; color: var(--quiet); font-size: 13px; }
 #steps .step.bad { color: var(--red); }
+/* A longer job, beside the chat. */
+#jobbar { margin: 10px 14px 0; padding: 8px 10px 8px 12px; border: 1px solid var(--line); border-left: 4px solid var(--blue); border-radius: 10px; display: flex; gap: 10px; align-items: center; font-size: 13px; }
+#jobbar[hidden] { display: none; }
+#jobbar.done { border-left-color: var(--green); }
+#jobbar.cut { border-left-color: var(--amber); }
+#jobbar.bad { border-left-color: var(--red); }
+#jobbar .grow { min-width: 0; display: flex; flex-direction: column; }
+#jobbar .grow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#jobtimer { font-variant-numeric: tabular-nums; }
+#jobitem[hidden] { display: none; }
+#jobitem .jobicon { width: 44px; height: 44px; grid-row: 1 / 3; border-radius: 50%; background: var(--soft); color: var(--blue); display: grid; place-items: center; }
+#jobitem .jobicon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 1000px) { #app { grid-template-columns: 60px 250px minmax(0, 1fr); } #doing { display: none; } }
 @media (max-width: 760px) { #app { grid-template-columns: 60px minmax(0, 1fr); } #list { display: none; } }
 </style>
@@ -332,9 +344,15 @@ body.quick #chat { display: none; }
             <span class="at" id="lasttime"></span>
             <span class="last" id="lastline">Ask me anything.</span>
           </button>
+          <button type="button" class="chat-item" id="jobitem" hidden title="The job">
+            <span class="jobicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8h16v10.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M9 8V6.5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2V8"/></svg></span>
+            <span class="who"><b>Job</b><span class="tag" id="jobtag"></span></span>
+            <span class="at" id="jobtime"></span>
+            <span class="last" id="jobnow"></span>
+          </button>
         </div>
       </div>
-      <p class="blurb">More agents will sit here, each with its own chat.</p>
+      <p class="blurb">A longer job shows here while it runs. Say "as a job:" and the request, and confirm.</p>
     </div>
 
     <div class="pane" id="pane-past">
@@ -369,6 +387,13 @@ body.quick #chat { display: none; }
       <button id="stop" class="stop" type="button">Stop</button>
     </div>
     <div id="banner" role="status"></div>
+    <div id="jobbar" hidden aria-label="The job">
+      <span class="grow"><b id="jobtitle"></b><span class="quiet" id="jobline" aria-live="polite"></span></span>
+      <span id="jobtimer" class="quiet small"></span>
+      <button type="button" id="jobrecycle" class="small" hidden>Recycle what it suggests</button>
+      <button type="button" id="jobstop" class="stop small">Stop job</button>
+      <button type="button" id="jobhide" class="plain small" hidden>Hide</button>
+    </div>
     <div id="now" class="quickonly"><span class="grow" id="nowwords">Nothing running.</span><span id="timer"></span></div>
 
     <div class="view shown" id="chatview">
@@ -551,6 +576,7 @@ let after = 0, mood = "", seeing = false, shots = 0, closed = false;
 let tasks = [], saved = [], pastCount = -1, savedCount = -1, place = "chats", shownTask = -1;
 let running = null, state = "", lastWho = "", lastAt = 0;
 let lastTheme = null, opened = null;
+let jobSeen = "", jobHidden = "";
 const STATES = {
   ready: "Ready", listening: "Listening", running: "Working", asking: "Waiting for your yes",
   paused: "Paused", typing: "You are typing", stopped: "Stopped",
@@ -957,6 +983,7 @@ function show(now) {
   }
   $("talk").disabled = !voice.ready;
   $("voicewhy").textContent = voice.ready ? "" : voice.why;
+  showJob(now.job);
   if (now.history !== pastCount) { pastCount = now.history; $("pastcount").textContent = pastCount || ""; loadTasks(); }
   if (now.routines !== savedCount) {
     savedCount = now.routines;
@@ -967,6 +994,32 @@ function show(now) {
     closed = true;
     note("Mikuda closed. You can close this window.");
   }
+}
+
+function showJob(job) {
+  const bar = $("jobbar"), item = $("jobitem");
+  if (!job) { bar.hidden = true; item.hidden = true; return; }
+  const running = job.phase === "running" || job.phase === "stopping";
+  const words = { running: "Working", stopping: "Stopping", done: "Done", stopped: "Stopped", failed: "Failed" };
+  item.hidden = false;
+  $("jobtag").textContent = words[job.phase] || job.phase;
+  $("jobtime").textContent = seconds(job.tookMs);
+  $("jobnow").textContent = running ? (job.now || "Working…") : job.answer;
+  item.title = job.doer + " in " + job.path;
+  bar.hidden = jobHidden === job.id;
+  bar.className = running ? "" : job.phase === "done" ? "done" : job.phase === "failed" ? "bad" : "cut";
+  $("jobtitle").textContent = "Job in " + job.folder + ": " + job.task;
+  $("jobtitle").title = job.doer + " in " + job.path;
+  let line = running ? (job.now || "Working…") : job.answer;
+  if (job.changes) { line += " · " + job.changes + (job.changes === 1 ? " change" : " changes"); }
+  $("jobline").textContent = line;
+  $("jobtimer").textContent = seconds(job.tookMs);
+  $("jobstop").hidden = !running;
+  $("jobstop").disabled = job.phase === "stopping";
+  $("jobrecycle").hidden = running || !job.wishes;
+  $("jobrecycle").textContent = "Recycle " + job.wishes + (job.wishes === 1 ? " thing" : " things") + " it suggests";
+  $("jobhide").hidden = running;
+  jobSeen = job.id;
 }
 
 async function poll() {
@@ -1016,6 +1069,10 @@ $("text").addEventListener("keydown", (event) => {
 });
 $("newtask").addEventListener("click", () => { closeTask(); go("chats"); $("text").focus(); });
 $("stop").addEventListener("click", () => post("stop"));
+$("jobstop").addEventListener("click", () => post("job-stop"));
+$("jobrecycle").addEventListener("click", () => post("job-recycle"));
+$("jobhide").addEventListener("click", () => { jobHidden = jobSeen; $("jobbar").hidden = true; });
+$("jobitem").addEventListener("click", () => { jobHidden = ""; go("chats"); view("chatview"); });
 $("resume").addEventListener("click", () => post("resume"));
 $("brain").addEventListener("change", (event) => { if (event.target.value) { post("brain", event.target.value); } event.target.blur(); });
 $("doit").addEventListener("click", () => post("way", "do"));

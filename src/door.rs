@@ -20,6 +20,7 @@ use std::{
 use crate::{
     guard::{Display, Guard, Ticket},
     hands::Hands,
+    job::{self, Job},
     mcp::{self, Visitor},
     system::System,
 };
@@ -43,6 +44,9 @@ pub struct Service {
     guard: Arc<Guard>,
     display: Arc<dyn Display>,
     inside: Mutex<Option<Inside>>,
+    /// The job that runs now, with its own secret. It gets only its file
+    /// tools.
+    job: Mutex<Option<(String, Arc<Job>)>>,
     /// How many actions run now.
     busy: AtomicUsize,
     port: Mutex<u16>,
@@ -60,6 +64,24 @@ impl Drop for Visit {
     }
 }
 
+/// A job may come in while this lives.
+pub struct JobSeat {
+    pub address: String,
+    service: Arc<Service>,
+}
+
+impl Drop for JobSeat {
+    fn drop(&mut self) {
+        *self.service.job.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+/// Who came in.
+enum Guest {
+    Tools(Visitor),
+    Job(Arc<Job>),
+}
+
 fn secret() -> Result<String, String> {
     let mut bytes = [0_u8; 16];
     getrandom::fill(&mut bytes).map_err(|_| "The system gave me no random numbers.")?;
@@ -72,6 +94,7 @@ impl Service {
             guard,
             display,
             inside: Mutex::new(None),
+            job: Mutex::new(None),
             busy: AtomicUsize::new(0),
             port: Mutex::new(0),
         })
@@ -145,15 +168,36 @@ impl Service {
         self.inside().as_ref()?.now.clone()
     }
 
-    fn welcome(self: &Arc<Self>, said: &str, outside: &str) -> Option<Visitor> {
+    /// A way in for a job's assistant while the seat lives. It can use only
+    /// the job's file tools, in the job's folder.
+    pub fn job_seat(self: &Arc<Self>, job: Arc<Job>) -> Result<JobSeat, String> {
+        let secret = secret()?;
+        let port = *self.port.lock().unwrap_or_else(|e| e.into_inner());
+        if port == 0 {
+            return Err("My tool server is not running.".into());
+        }
+        let address = format!("{port} {secret}");
+        *self.job.lock().unwrap_or_else(|e| e.into_inner()) = Some((secret, job));
+        Ok(JobSeat {
+            address,
+            service: self.clone(),
+        })
+    }
+
+    fn welcome(self: &Arc<Self>, said: &str, outside: &str) -> Option<Guest> {
+        if let Some((secret, job)) = &*self.job.lock().unwrap_or_else(|e| e.into_inner())
+            && secret == said
+        {
+            return Some(Guest::Job(job.clone()));
+        }
         if self
             .inside()
             .as_ref()
             .is_some_and(|inside| inside.secret == said)
         {
-            return Some(Visitor::Inside);
+            return Some(Guest::Tools(Visitor::Inside));
         }
-        (said == outside).then_some(Visitor::Outside)
+        (said == outside).then_some(Guest::Tools(Visitor::Outside))
     }
 }
 
@@ -225,7 +269,17 @@ fn visit(service: &Arc<Service>, mut stream: TcpStream, outside: &str) -> io::Re
     };
     stream.write_all(WELCOME)?;
     let output = stream.try_clone()?;
-    mcp::serve(service, BufReader::new(&stream), output, visitor);
+    match visitor {
+        Guest::Tools(visitor) => mcp::serve(service, BufReader::new(&stream), output, visitor),
+        Guest::Job(job) => {
+            job::tools::serve(
+                &job,
+                service.guard().system(),
+                BufReader::new(&stream),
+                output,
+            );
+        }
+    }
     stream.shutdown(Shutdown::Both)
 }
 

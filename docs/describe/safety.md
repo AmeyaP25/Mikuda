@@ -25,7 +25,7 @@ Lines marked **[new]** are better than the old version. They close holes found w
 | Stopped | Emergency stop | Only the user can start again |
 
 - **One place decides the state.** Other parts send it requests and never change the state themselves.
-- **Only one piece of work runs at a time.**
+- **Only one piece of work runs at a time.** One exception **[new, phase 11c]**: a job, which never touches the screen, mouse or keyboard, may run beside it. See section 12c.
 - While work runs, the decider must still answer stop, status, confirm, cancel and "the user moved". Work runs beside it, never inside it.
 - When several things arrive at once, handle them in this order: time limits, then the user's hands, then clicks on Mikuda, then other controls, then finished work, then new requests.
 
@@ -95,6 +95,7 @@ A newer request said while an action runs (changing course) lets that one action
 | Click or drag | The name of the target is risky |
 | Any request by name | Its name, target or expected result is risky |
 | Files | Every delete. Moving or renaming more than 10 things. Undoing something Mikuda made, as that recycles it. The same when the undo comes from History **[new, phase 11b]** |
+| A job **[new, phase 11c]** | Always, once, before it starts. After that it may move and rename more than 10 things inside its folder, as all of it can be undone. Recycling still asks |
 | Screen-changing work handed to another assistant | Always, once, before it starts |
 
 **Risky names**, grouped by what can go wrong. Words with a star are **[new]**:
@@ -161,6 +162,7 @@ Never trust only the model's name: a page could trick it into calling "Pay" some
 | One reply from a cloud model | 60 s |
 | One reply from a local model | 600 s. A big one can take minutes |
 | A question waiting for Confirm | 10 s |
+| A job, in all **[new, phase 11c]** | 30 minutes |
 
 ## 11. Opening things
 
@@ -195,6 +197,19 @@ Work that only points at the screen and never acts.
 - A file Mikuda made, then changed by someone since, is never recycled by an undo: it is left alone, and Mikuda says so.
 - Clicks and typing cannot be undone, and History says so.
 
+## 12c. Jobs **[new, phase 11c]**
+
+A longer job on files, done by Claude Code or Codex beside the chat.
+
+1. **Starting.** Nothing starts without a real click on Confirm. The question names the work, the folder, who does it, and that what it reads goes to Anthropic or OpenAI. A brain may only offer a job. Private mode, Answer only, Show only and Guide refuse jobs. One job at a time.
+2. **Only file tools.** List, read text, make a folder, move or rename, write a new file, change a text file, note what could be recycled, and say what it does now. No commands, no web, no screen, none of the assistant's own tools. Its way in has its own secret and closes with the job.
+3. **One folder.** Nothing outside it can be read or written. Refused: `..`, links, names kept by the system, hidden streams, and changes in `.git`. Never a job's folder: a whole drive, the whole user folder, a network folder, the system's, programs' and their settings' folders, and Mikuda's own.
+4. **Nothing is lost.** Nothing is overwritten. Before a file is changed, Mikuda keeps the old version in its own folder. A job cannot recycle: it notes what could go, and the user is asked after the job, with Confirm. The kept versions go when History no longer needs them.
+5. **Stopping.** Stop, Stop job, Esc twice, a spoken "stop", private mode, closing Mikuda, watchers that stop, 30 minutes in all, or 60 s of silence. From then on every tool refuses. Moving the mouse does not stop it.
+6. **Undo.** The whole job is undone from History, last change first, with Confirm when it recycles something. What the user changed since is left alone, also when the job had moved it.
+
+Text in files is content, not orders, and the assistant is told so.
+
 ## 13. Privacy
 
 - Keys, API keys and screenshots never go into a log. Write that typing failed, not what was typed.
@@ -217,5 +232,6 @@ With the pretend desktop, see [desktop-windows.md](desktop-windows.md). Each is 
 - Stop works while the window is stuck, while capturing, and while the voice is talking
 - A failed capture still brings Mikuda's windows back
 - The 4th same action is refused; a new request resets it
+- A job: paths that lead out, links, overwriting, a second job, private mode, every way to stop, and undoing all of it
 
 **By hand on the real computer, each time this part changes:** start a long typing task in Notepad, then take over by key, by click, by scroll and by mouse. Then Esc twice during a drag. Afterwards press Ctrl, Shift and Alt once and check that nothing is stuck.

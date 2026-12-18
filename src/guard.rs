@@ -7,7 +7,10 @@
 
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -346,6 +349,8 @@ struct Inner {
     /// What the user's hands did while this work points, for Guide. Kinds
     /// only: never which key.
     seen: VecDeque<(Duration, Hand)>,
+    /// How many times everything was stopped. A job beside the work hears it.
+    stops: u64,
 }
 
 /// Things to tell the display, after the lock is let go.
@@ -364,6 +369,8 @@ pub struct Guard {
     inner: Mutex<Inner>,
     /// One of the `try` commands, which test what `Abilities` still says "no" to.
     trial: bool,
+    /// A job runs beside the work.
+    beside: AtomicBool,
 }
 
 impl Guard {
@@ -400,7 +407,9 @@ impl Guard {
                 changed: None,
                 pointing: false,
                 seen: VecDeque::new(),
+                stops: 0,
             }),
+            beside: AtomicBool::new(false),
         }
     }
 
@@ -449,6 +458,22 @@ impl Guard {
 
     pub fn state(&self) -> State {
         self.with(|inner, _| inner.state)
+    }
+
+    /// How many times everything was stopped: by Stop, Esc twice, or a
+    /// watcher that failed.
+    pub fn stops(&self) -> u64 {
+        self.with(|inner, _| inner.stops)
+    }
+
+    /// Whether a job runs beside the work. It never touches the screen, but
+    /// Stop and a spoken "stop" must reach it.
+    pub fn beside(&self) -> bool {
+        self.beside.load(Ordering::Relaxed)
+    }
+
+    pub fn set_beside(&self, runs: bool) {
+        self.beside.store(runs, Ordering::Relaxed);
     }
 
     fn read(&self, inner: &mut Inner, tell: &mut Tell) {
@@ -604,6 +629,9 @@ impl Guard {
         inner.pointing = false;
         inner.seen.clear();
         inner.state = next;
+        if next == State::Stopped {
+            inner.stops += 1;
+        }
         self.release(inner);
         if inner.stuck {
             if next != State::Stopped {

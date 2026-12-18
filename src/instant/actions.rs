@@ -93,6 +93,15 @@ pub enum Op {
         images: Vec<PathBuf>,
         to: PathBuf,
     },
+    /// Recycle these folders, outer ones first in the list, each only if it
+    /// is empty by then.
+    TrashEmpty(Vec<PathBuf>),
+    /// Put changed files back as they were, from (the file, its old copy):
+    /// the file goes to the Recycle Bin and the old copy is copied back.
+    PutBack(Vec<(PathBuf, PathBuf)>),
+    /// Several, one after the other. What is not there any more is skipped:
+    /// an earlier step may have taken care of it.
+    Steps(Vec<Op>),
 }
 
 #[derive(Debug)]
@@ -123,12 +132,7 @@ impl Plan {
 
     /// Whether this needs a real click on Confirm first.
     pub fn asks(&self) -> bool {
-        match &self.op {
-            Op::Trash(files) => risk::risky_files(true, files.len()),
-            Op::Move(pairs) => risk::risky_files(false, pairs.len()),
-            Op::Open(files) => files.iter().any(|file| runs_something(file)),
-            _ => false,
-        }
+        asks(&self.op)
     }
 
     /// What the Confirm question says. Exactly this is what runs.
@@ -145,21 +149,102 @@ impl Plan {
                 names(pairs.iter().map(|(from, _)| from))
             ),
             Op::Open(files) => format!("Open {}. It can start a program.", names(files.iter())),
+            Op::PutBack(pairs) => format!(
+                "Put back how {} was before. What is there now goes to the Recycle Bin",
+                names(pairs.iter().map(|(file, _)| file))
+            ),
+            Op::Steps(_) => {
+                let mut tally = Tally::default();
+                tally.add(&self.op);
+                let mut parts = Vec::new();
+                if tally.moved > 0 {
+                    parts.push(format!("put back {}", count(tally.moved)));
+                }
+                if tally.recycled > 0 {
+                    parts.push(format!(
+                        "move {} it made or changed to the Recycle Bin",
+                        count(tally.recycled)
+                    ));
+                }
+                if tally.restored > 0 {
+                    parts.push(format!("bring back {}", count(tally.restored)));
+                }
+                format!("Undo the job: {}", parts.join(", "))
+            }
             _ => self.done.clone(),
         }
     }
 
     /// Every file it reads or changes, to see that none changed meanwhile.
     pub fn touches(&self) -> Vec<PathBuf> {
-        match &self.op {
-            Op::Zip { files, .. } | Op::Trash(files) | Op::Restore(files) | Op::Open(files) => {
-                files.clone()
+        let mut all = Vec::new();
+        touches(&self.op, &mut all);
+        all
+    }
+}
+
+fn asks(op: &Op) -> bool {
+    match op {
+        Op::Trash(files) => risk::risky_files(true, files.len()),
+        Op::Move(pairs) => risk::risky_files(false, pairs.len()),
+        Op::Open(files) => files.iter().any(|file| runs_something(file)),
+        Op::PutBack(_) => true,
+        Op::Steps(steps) => {
+            let mut tally = Tally::default();
+            tally.add(op);
+            steps.iter().any(asks) || risk::risky_files(tally.recycled > 0, tally.moved)
+        }
+        _ => false,
+    }
+}
+
+fn touches(op: &Op, all: &mut Vec<PathBuf>) {
+    match op {
+        Op::Zip { files, .. }
+        | Op::Trash(files)
+        | Op::Restore(files)
+        | Op::Open(files)
+        | Op::TrashEmpty(files) => all.extend(files.iter().cloned()),
+        Op::Pdf { images, .. } => all.extend(images.iter().cloned()),
+        Op::Unzip { file, .. } | Op::Reveal(file) => all.push(file.clone()),
+        Op::Move(pairs) | Op::Copy(pairs) | Op::Compress(pairs) | Op::Convert(pairs) => {
+            all.extend(pairs.iter().map(|(from, _)| from.clone()));
+        }
+        Op::PutBack(pairs) => {
+            for (file, before) in pairs {
+                all.push(file.clone());
+                all.push(before.clone());
             }
-            Op::Pdf { images, .. } => images.clone(),
-            Op::Unzip { file, .. } | Op::Reveal(file) => vec![file.clone()],
-            Op::Move(pairs) | Op::Copy(pairs) | Op::Compress(pairs) | Op::Convert(pairs) => {
-                pairs.iter().map(|(from, _)| from.clone()).collect()
+        }
+        Op::Steps(steps) => {
+            for step in steps {
+                touches(step, all);
             }
+        }
+    }
+}
+
+/// How many things a plan moves, recycles and brings back.
+#[derive(Default)]
+struct Tally {
+    moved: usize,
+    recycled: usize,
+    restored: usize,
+}
+
+impl Tally {
+    fn add(&mut self, op: &Op) {
+        match op {
+            Op::Move(pairs) => self.moved += pairs.len(),
+            Op::Trash(files) => self.recycled += files.len(),
+            Op::PutBack(pairs) => self.recycled += pairs.len(),
+            Op::Restore(files) => self.restored += files.len(),
+            Op::Steps(steps) => {
+                for step in steps {
+                    self.add(step);
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -267,7 +352,8 @@ fn stamps(files: &[PathBuf]) -> Vec<Stamp> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Undone {
     pub undo: Undo,
-    /// How each made file looked just after. One changed since is left alone.
+    /// How each made or changed file looked just after, in the order
+    /// `made_of` gives. One changed since is left alone.
     made: Vec<Stamp>,
 }
 
@@ -279,86 +365,204 @@ fn paths(value: &Value) -> Option<Vec<PathBuf>> {
         .collect()
 }
 
+fn pairs(value: &Value) -> Option<Vec<(PathBuf, PathBuf)>> {
+    value
+        .as_array()?
+        .iter()
+        .map(|pair| {
+            let both = paths(pair)?;
+            match both.as_slice() {
+                [one, two] => Some((one.clone(), two.clone())),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
 fn path_text(path: &Path) -> Value {
     Value::from(path.to_string_lossy().into_owned())
 }
 
+fn pairs_text(pairs: &[(PathBuf, PathBuf)]) -> Vec<Value> {
+    pairs
+        .iter()
+        .map(|(one, two)| json!([path_text(one), path_text(two)]))
+        .collect()
+}
+
+/// The steps one after the other, with none inside another.
+fn leaves<'a>(undo: &'a Undo, out: &mut Vec<&'a Undo>) {
+    match undo {
+        Undo::Steps(steps) => {
+            for step in steps {
+                leaves(step, out);
+            }
+        }
+        one => out.push(one),
+    }
+}
+
+/// Where a file is after these later steps, which may have moved it, or a
+/// folder it is in.
+fn moved_on(file: &Path, later: &[&Undo]) -> PathBuf {
+    let mut at = file.to_path_buf();
+    for step in later {
+        let Undo::Back(pairs) = step else { continue };
+        if let Some(there) = pairs.iter().find_map(|(now, was)| {
+            let rest = at.strip_prefix(was).ok()?;
+            Some(if rest.as_os_str().is_empty() {
+                now.clone()
+            } else {
+                now.join(rest)
+            })
+        }) {
+            at = there;
+        }
+    }
+    at
+}
+
+/// The files whose look is kept, what was made and what was changed, each
+/// where it was when everything was done.
+fn made_of(undo: &Undo, out: &mut Vec<PathBuf>) {
+    let mut all = Vec::new();
+    leaves(undo, &mut all);
+    for (at, step) in all.iter().enumerate() {
+        let later = &all[at + 1..];
+        match step {
+            Undo::Made(files) => out.extend(files.iter().map(|file| moved_on(file, later))),
+            Undo::Changed(pairs) => {
+                out.extend(pairs.iter().map(|(file, _)| moved_on(file, later)));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn undo_json(undo: &Undo) -> Value {
+    let list = |files: &[PathBuf]| files.iter().map(|f| path_text(f)).collect::<Vec<_>>();
+    match undo {
+        Undo::Back(pairs) => json!({"kind": "back", "pairs": pairs_text(pairs)}),
+        Undo::Made(files) => json!({"kind": "made", "files": list(files)}),
+        Undo::Trashed(files) => json!({"kind": "trashed", "files": list(files)}),
+        Undo::Folders(files) => json!({"kind": "folders", "files": list(files)}),
+        Undo::Changed(pairs) => json!({"kind": "changed", "pairs": pairs_text(pairs)}),
+        Undo::Steps(steps) => {
+            json!({"kind": "steps", "steps": steps.iter().map(undo_json).collect::<Vec<_>>()})
+        }
+    }
+}
+
+/// Steps inside steps are not needed, so a deep one is refused.
+fn undo_from(value: &Value, deep: u8) -> Option<Undo> {
+    Some(match value.get("kind")?.as_str()? {
+        "back" => Undo::Back(pairs(value.get("pairs")?)?),
+        "made" => Undo::Made(paths(value.get("files")?)?),
+        "trashed" => Undo::Trashed(paths(value.get("files")?)?),
+        "folders" => Undo::Folders(paths(value.get("files")?)?),
+        "changed" => Undo::Changed(pairs(value.get("pairs")?)?),
+        "steps" if deep < 2 => Undo::Steps(
+            value
+                .get("steps")?
+                .as_array()?
+                .iter()
+                .map(|step| undo_from(step, deep + 1))
+                .collect::<Option<_>>()?,
+        ),
+        _ => return None,
+    })
+}
+
+/// Only what still looks as it did just after: the rest is left alone and
+/// counted. `was` and `now` follow the order `made_of` gives.
+fn keep_same(
+    undo: &Undo,
+    was: &[Stamp],
+    now: &[Stamp],
+    at: &mut usize,
+    changed: &mut usize,
+) -> Undo {
+    // True if it looks the same, None if it is gone.
+    let mut same = || {
+        let (was, now) = (was.get(*at), now.get(*at).copied().flatten());
+        *at += 1;
+        now.map(|now| was == Some(&Some(now)))
+    };
+    match undo {
+        Undo::Made(files) => {
+            let mut left = files.clone();
+            left.retain(|_| {
+                let same = same();
+                *changed += usize::from(same == Some(false));
+                same == Some(true)
+            });
+            Undo::Made(left)
+        }
+        Undo::Changed(pairs) => {
+            let mut left = pairs.clone();
+            left.retain(|(file, _)| {
+                // Gone since: the old one simply comes back, but never in
+                // the place of something new.
+                let keep = same().unwrap_or_else(|| fs::symlink_metadata(file).is_err());
+                *changed += usize::from(!keep);
+                keep
+            });
+            Undo::Changed(left)
+        }
+        Undo::Steps(steps) => Undo::Steps(
+            steps
+                .iter()
+                .map(|step| keep_same(step, was, now, at, changed))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
 impl Undone {
     pub fn new(undo: Undo) -> Self {
-        let made = match &undo {
-            Undo::Made(files) => stamps(files),
-            _ => Vec::new(),
-        };
+        let mut files = Vec::new();
+        made_of(&undo, &mut files);
+        let made = stamps(&files);
         Self { undo, made }
     }
 
     pub fn to_json(&self) -> Value {
-        match &self.undo {
-            Undo::Back(pairs) => json!({
-                "kind": "back",
-                "pairs": pairs
-                    .iter()
-                    .map(|(now, was)| json!([path_text(now), path_text(was)]))
-                    .collect::<Vec<_>>(),
-            }),
-            Undo::Made(files) => json!({
-                "kind": "made",
-                "files": files.iter().map(|file| path_text(file)).collect::<Vec<_>>(),
-                "looks": self.made,
-            }),
-            Undo::Trashed(files) => json!({
-                "kind": "trashed",
-                "files": files.iter().map(|file| path_text(file)).collect::<Vec<_>>(),
-            }),
+        let mut value = undo_json(&self.undo);
+        let mut files = Vec::new();
+        made_of(&self.undo, &mut files);
+        if !files.is_empty() || matches!(self.undo, Undo::Made(_)) {
+            value["looks"] = json!(self.made);
         }
+        value
     }
 
     pub fn from_json(value: &Value) -> Option<Self> {
-        let undo = match value.get("kind")?.as_str()? {
-            "back" => Undo::Back(
-                value
-                    .get("pairs")?
-                    .as_array()?
-                    .iter()
-                    .map(|pair| {
-                        let both = paths(pair)?;
-                        match both.as_slice() {
-                            [now, was] => Some((now.clone(), was.clone())),
-                            _ => None,
-                        }
-                    })
-                    .collect::<Option<_>>()?,
-            ),
-            "made" => Undo::Made(paths(value.get("files")?)?),
-            "trashed" => Undo::Trashed(paths(value.get("files")?)?),
-            _ => return None,
+        let undo = undo_from(value, 0)?;
+        let mut files = Vec::new();
+        made_of(&undo, &mut files);
+        let made: Vec<Stamp> = if files.is_empty() && !matches!(undo, Undo::Made(_)) {
+            Vec::new()
+        } else {
+            serde_json::from_value(value.get("looks")?.clone()).ok()?
         };
-        let made = match &undo {
-            Undo::Made(_) => serde_json::from_value(value.get("looks")?.clone()).ok()?,
-            _ => Vec::new(),
-        };
-        Some(Self { undo, made })
+        (made.len() == files.len()).then_some(Self { undo, made })
     }
 
-    /// A plan that takes it back, judged by what is there now. A made file
-    /// that was changed since is left alone.
+    /// A plan that takes it back, judged by what is there now. A made or
+    /// changed file that was changed since is left alone.
     pub fn plan(&self) -> Result<Plan, String> {
         let mut changed = 0;
-        let undo = match &self.undo {
-            Undo::Made(files) => {
-                let now = stamps(files);
-                let mut same = Vec::new();
-                for (at, file) in files.iter().enumerate() {
-                    match (self.made.get(at), &now[at]) {
-                        (_, None) => {}
-                        (Some(was), is) if was == is => same.push(file.clone()),
-                        _ => changed += 1,
-                    }
-                }
-                Undo::Made(same).prune()
-            }
-            other => other.clone().prune(),
-        };
+        let mut files = Vec::new();
+        made_of(&self.undo, &mut files);
+        let undo = keep_same(
+            &self.undo,
+            &self.made,
+            &stamps(&files),
+            &mut 0,
+            &mut changed,
+        )
+        .prune();
         let Some(undo) = undo else {
             return Err(if changed > 0 {
                 "What I made was changed since, so I left it alone.".into()
@@ -383,6 +587,14 @@ pub enum Undo {
     Made(Vec<PathBuf>),
     /// Take back what was recycled.
     Trashed(Vec<PathBuf>),
+    /// Folders that were made: recycled only if they are empty by then.
+    Folders(Vec<PathBuf>),
+    /// Files that were changed, as (the file, a copy of how it was before).
+    /// Taken back by recycling the file and copying the old one back.
+    Changed(Vec<(PathBuf, PathBuf)>),
+    /// Several, in the order they were done. Taken back last first, each
+    /// judged when its turn comes, as an earlier one may make it possible.
+    Steps(Vec<Undo>),
 }
 
 impl Undo {
@@ -402,24 +614,46 @@ impl Undo {
                 files.retain(|file| !there(file));
                 (!files.is_empty()).then_some(Self::Trashed(files))
             }
+            Self::Folders(mut files) => {
+                files.retain(there);
+                (!files.is_empty()).then_some(Self::Folders(files))
+            }
+            Self::Changed(mut pairs) => {
+                pairs.retain(|(_, before)| there(before));
+                (!pairs.is_empty()).then_some(Self::Changed(pairs))
+            }
+            // A later step may put a file where an earlier one needs it, so
+            // the steps are kept whole while any of them has work left.
+            Self::Steps(steps) => {
+                let left = steps.iter().any(|step| step.clone().prune().is_some());
+                left.then_some(Self::Steps(steps))
+            }
+        }
+    }
+
+    fn op(&self) -> Op {
+        match self {
+            Self::Back(pairs) => Op::Move(pairs.clone()),
+            Self::Trashed(files) => Op::Restore(files.clone()),
+            Self::Made(files) => Op::Trash(files.clone()),
+            Self::Folders(files) => Op::TrashEmpty(files.clone()),
+            Self::Changed(pairs) => Op::PutBack(pairs.clone()),
+            Self::Steps(steps) => Op::Steps(steps.iter().rev().map(Self::op).collect()),
         }
     }
 
     fn plan(&self) -> Plan {
-        match self {
-            Self::Back(pairs) => Plan::new(
-                Op::Move(pairs.clone()),
-                format!("Put back {}.", names(pairs.iter().map(|(_, was)| was))),
+        let done = match self {
+            Self::Back(pairs) => format!("Put back {}.", names(pairs.iter().map(|(_, was)| was))),
+            Self::Trashed(_) => "Put it back from the Recycle Bin.".into(),
+            Self::Made(_) | Self::Folders(_) => "Moved what I made to the Recycle Bin.".into(),
+            Self::Changed(pairs) => format!(
+                "Put back how {} was before.",
+                names(pairs.iter().map(|(file, _)| file))
             ),
-            Self::Trashed(files) => Plan::new(
-                Op::Restore(files.clone()),
-                "Put it back from the Recycle Bin.".into(),
-            ),
-            Self::Made(files) => Plan::new(
-                Op::Trash(files.clone()),
-                "Moved what I made to the Recycle Bin.".into(),
-            ),
-        }
+            Self::Steps(_) => "Took back what the job did.".into(),
+        };
+        Plan::new(self.op(), done)
     }
 }
 
@@ -681,8 +915,115 @@ fn run(
             write_new(&to, &pdf(&pages))?;
             *undo = Some(Undo::Made(vec![to]));
         }
+        Op::TrashEmpty(list) => {
+            let empty = |folder: &PathBuf| {
+                fs::symlink_metadata(folder).is_ok_and(|meta| meta.is_dir())
+                    && fs::read_dir(folder).is_ok_and(|mut inside| inside.next().is_none())
+            };
+            // The inner ones first: that may empty the outer ones.
+            let mut gone = Vec::new();
+            let mut result = Ok(());
+            for folder in list.into_iter().rev().filter(empty) {
+                if stop() {
+                    result = Err(STOPPED.to_owned());
+                    break;
+                }
+                result = files.recycle(std::slice::from_ref(&folder));
+                if result.is_err() {
+                    break;
+                }
+                gone.push(folder);
+            }
+            // Taken back from the outer one in.
+            gone.reverse();
+            if !gone.is_empty() {
+                *undo = Some(Undo::Trashed(gone));
+            }
+            result?;
+        }
+        Op::PutBack(pairs) => {
+            let mut back = Vec::new();
+            let mut result = Ok(());
+            for (file, before) in pairs {
+                if stop() {
+                    result = Err(STOPPED.to_owned());
+                    break;
+                }
+                let mut made = Vec::new();
+                if fs::symlink_metadata(&file).is_ok() {
+                    // Kept beside the old copy too, to undo this: the bin
+                    // gives back only the newest of one path.
+                    let after = free(before.clone(), &[]);
+                    result = copy_one(&file, &after, stop, &mut Vec::new())
+                        .and_then(|()| files.recycle(std::slice::from_ref(&file)));
+                    if result.is_err() {
+                        break;
+                    }
+                    back.push(Undo::Changed(vec![(file.clone(), after)]));
+                    result = copy_one(&before, &file, stop, &mut made);
+                } else {
+                    result = copy_one(&before, &file, stop, &mut made);
+                    back.push(Undo::Made(made));
+                }
+                if result.is_err() {
+                    break;
+                }
+            }
+            *undo = Some(Undo::Steps(back));
+            result?;
+        }
+        Op::Steps(steps) => {
+            let mut done = Vec::new();
+            let mut result = Ok(());
+            for step in steps {
+                let Some(step) = still_there(step) else {
+                    continue;
+                };
+                let mut one = None;
+                let ran = run(step, files, stop, &mut one);
+                done.extend(one);
+                if let Err(why) = ran {
+                    result = Err(why);
+                    break;
+                }
+            }
+            *undo = Some(Undo::Steps(done));
+            result?;
+        }
     }
     Ok(note)
+}
+
+/// The part of a step that can still be done. An earlier step may have
+/// moved, recycled or brought back what a later one names.
+fn still_there(op: Op) -> Option<Op> {
+    let there = |file: &PathBuf| fs::symlink_metadata(file).is_ok();
+    let op = match op {
+        Op::Move(mut pairs) => {
+            pairs.retain(|(from, _)| there(from));
+            Op::Move(pairs)
+        }
+        Op::Trash(mut list) => {
+            list.retain(there);
+            Op::Trash(list)
+        }
+        Op::Restore(mut list) => {
+            list.retain(|file| !there(file));
+            Op::Restore(list)
+        }
+        Op::PutBack(mut pairs) => {
+            pairs.retain(|(_, before)| there(before));
+            Op::PutBack(pairs)
+        }
+        other => other,
+    };
+    let empty = match &op {
+        Op::Move(pairs) | Op::PutBack(pairs) => pairs.is_empty(),
+        Op::Trash(list) | Op::Restore(list) | Op::TrashEmpty(list) => list.is_empty(),
+        Op::Steps(steps) => steps.is_empty(),
+        _ => false,
+    };
+    (!empty).then_some(op)
 }
 
 fn new_path(to: &Path) -> Result<(), String> {

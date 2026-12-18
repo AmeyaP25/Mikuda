@@ -341,6 +341,11 @@ pub trait System: Send + Sync {
     fn data_folder(&self) -> Option<PathBuf> {
         None
     }
+    /// Folders a job may never work in, nor in anything inside them: the
+    /// system's own, and where programs and their settings live.
+    fn guarded_folders(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
     /// Apps in the Start menu, by their name in small letters. Slow.
     fn apps(&self) -> Vec<(String, Launch)> {
         Vec::new()
@@ -477,6 +482,18 @@ pub fn shared() -> Arc<dyn System> {
 /// The system this program was built for.
 pub fn current() -> &'static dyn System {
     &Current
+}
+
+/// A link to a folder, for tests. False where the system does not let one be
+/// made.
+#[cfg(all(test, windows))]
+pub fn link_for_test(to: &Path, at: &Path) -> bool {
+    std::os::windows::fs::symlink_dir(to, at).is_ok()
+}
+
+#[cfg(all(test, unix))]
+pub fn link_for_test(to: &Path, at: &Path) -> bool {
+    std::os::unix::fs::symlink(to, at).is_ok()
 }
 
 #[cfg(test)]

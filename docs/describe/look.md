@@ -117,6 +117,7 @@ These are a starting point, not taken from Homeport's files. Compare with Homepo
 | Settings | A sheet over the window, soft glass like the system's own: sections on the left (General, Voice, Brain, Privacy, How it works), the section on the right. Ctrl+, opens it, Esc closes it |
 | Memory and Undo **[phase 11b]** | Settings > Privacy lists the memory, one fact per line with Forget on each, then "Show the file" and "Clear all" (a second click to be sure). A History task that changed files has Undo beside "Ask again"; an undone one says so; one with clicks or typing says they can't be undone |
 
+- **A job [phase 11c]** shows as "Job" in the Agents folder, and as a line above the chat: the folder, the work, what it does now, how many changes, its time and "Stop job". When it ends: its answer, "Recycle … it suggests" if it noted any, and Hide. While nothing else runs, the bar under the character says "1 job running", with Stop.
 - **The window's own buttons follow the system:** on Windows the usual minimise, maximise and close on the right; on Mac the three coloured dots on the left. The rest looks the same on both.
 - Later, each agent gets its own face, colour and chat in the list. Folders the user makes come with them.
 

@@ -17,6 +17,7 @@ use crate::{
     guard::{Guard, State},
     history::History,
     instant::{Instant, timers::Timers},
+    job::Jobs,
     mcp,
     memory::Memory,
     routines::Routines,
@@ -192,6 +193,16 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     showing.choose(&answer_only, way.as_deref().unwrap_or("do"));
     let routines = Arc::new(Routines::new(&*system));
     let memory = Arc::new(Memory::new(&*system));
+    // A job's end is told in the chat, and out loud when nothing else runs.
+    let jobs = Arc::new(Jobs::new(system.clone(), guard.clone(), history.clone(), {
+        let (panel, guard) = (panel.clone(), guard.clone());
+        Arc::new(move |text: &str| {
+            panel.story().add(Who::Mikuda, text, None);
+            if matches!(guard.state(), State::Ready | State::Paused | State::Stopped) {
+                panel.announce(text);
+            }
+        })
+    }));
     let mut brain = None;
     let mut _door = None;
     let mut ringer = None;
@@ -220,6 +231,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             routines: routines.clone(),
             memory: memory.clone(),
             controls: voice.as_ref().map(|voice| voice.controls().clone()),
+            jobs: Some(jobs.clone()),
         };
         let requests = requests.take();
         brain = Some(thread::spawn(move || {
@@ -268,6 +280,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             ask: Mutex::new(Some(sender.clone())),
             controls: voice.as_ref().map(|voice| voice.controls().clone()),
             brains: true,
+            jobs: mode.works().then(|| jobs.clone()),
             history: history.clone(),
             routines: routines.clone(),
             memory: memory.clone(),
@@ -348,8 +361,9 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     if native {
         system.show_window(Shown::Gone);
     }
-    // Nothing may go on without the window.
+    // Nothing may go on without the window, a job neither.
     guard.stop();
+    jobs.close();
     drop(voice);
     drop(ask);
     drop(window);

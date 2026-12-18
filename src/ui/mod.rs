@@ -845,6 +845,11 @@ impl Ui {
             true
         } else {
             match mood {
+                // A job runs beside the chat: Stop stays in reach.
+                Mood::Idle if self.guard.beside() => {
+                    words.main = wording::JOB.into();
+                    true
+                }
                 Mood::Idle => false,
                 Mood::Error => {
                     words.kind = Kind::Message;

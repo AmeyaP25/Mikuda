@@ -233,6 +233,11 @@ impl Voice {
         matches!(self.guard.state(), State::Running | State::Asking)
     }
 
+    /// Whether "stop" has something to stop: the work, or a job beside it.
+    fn stoppable(&self) -> bool {
+        self.busy() || self.guard.beside()
+    }
+
     /// The user stopped, took over or types: nothing half heard may go on.
     fn watch_state(&mut self) {
         let state = self.guard.state();
@@ -453,7 +458,7 @@ impl Voice {
             self.panel.tell(wording::NO_EARS);
             return;
         };
-        let busy = self.busy();
+        let busy = self.stoppable();
         let own = self.mouth.as_ref().map(|mouth| mouth.own());
         let own = own.unwrap_or_default();
         match self.ears.hear(&text, how, busy, &own, now) {
@@ -532,7 +537,7 @@ impl Voice {
             return;
         }
         match cut_in(text, &mouth.own()) {
-            Some(Cut::Stop) => self.stop(self.busy()),
+            Some(Cut::Stop) => self.stop(self.stoppable()),
             Some(Cut::Quiet) => self.quiet(),
             Some(Cut::Name) => {
                 self.quiet();

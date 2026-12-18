@@ -25,13 +25,14 @@ use std::{
 };
 
 use crate::{
-    act::Action,
+    act::{self, Action},
     door::Service,
     guard::{Guard, Ticket, Trouble},
     hands::{self, Call, Hands, Pointing},
     history::{self, Entry, History},
     input::Button,
     instant::{self, Instant, Order, direct},
+    job::{self, Job, Jobs},
     keys::{self, Key},
     memory::{self, Memory},
     notes::Notes,
@@ -328,6 +329,43 @@ fn list(system: &dyn System) -> String {
     text
 }
 
+/// What a conversation with Claude Code or Codex checks while it waits.
+pub trait Watch {
+    /// Stopped, taken over or otherwise over: end it at once.
+    fn over(&self) -> bool;
+    /// Something runs for it now, so waiting is not silence.
+    fn busy(&self) -> bool;
+    /// Its words so far.
+    fn say(&self, words: &str);
+    /// A short note, such as "trying again". Empty clears it.
+    fn note(&self, words: &str);
+}
+
+/// One of the user's requests, on the bar.
+pub struct ForRequest<'a> {
+    pub service: &'a Service,
+    pub guard: &'a Guard,
+    pub ticket: Ticket,
+}
+
+impl Watch for ForRequest<'_> {
+    fn over(&self) -> bool {
+        self.guard.is_over(self.ticket)
+    }
+
+    fn busy(&self) -> bool {
+        self.service.busy()
+    }
+
+    fn say(&self, words: &str) {
+        self.service.display().say(words);
+    }
+
+    fn note(&self, words: &str) {
+        self.service.display().note(words);
+    }
+}
+
 /// One request and what came of it, as words.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Past {
@@ -385,6 +423,9 @@ fn about(acts: bool) -> String {
          clicks by name where you can.\n\
          - Name what you click by its real label. If the open windows make clear what is meant, \
          use that.\n\
+         - A longer job on files in one folder, such as sorting a folder, a report from the \
+         files in it, or changes to a project's text files, is not done on the screen: offer it \
+         with the job tool, and the person confirms it.\n\
          - Do only what was asked, and nothing more.\n\
          - If something is refused, read why and try another way. Never work around a refusal by \
          hiding what an action does.\n\
@@ -418,6 +459,8 @@ pub struct Worker {
     pub memory: Arc<Memory>,
     /// The voice switches, when the voice runs.
     pub controls: Option<Arc<Controls>>,
+    /// Longer jobs, beside the chat. None where jobs are not built.
+    pub jobs: Option<Arc<Jobs>>,
 }
 
 /// "Show only" and "Guide": the brain's actions are pointed at on the screen
@@ -603,6 +646,123 @@ impl Worker {
         }
     }
 
+    /// Ask the user to start a job, with a real click on Confirm. Only one
+    /// runs at a time, and it runs beside the chat.
+    fn start_job(&self, request: &str, task: &str, hint: Option<&str>) {
+        let display = self.service.display();
+        let start = self.system.now();
+        let record = |how: &str, said: &str| {
+            let took = self.system.now().saturating_sub(start);
+            self.record(
+                &times::Task::plain("job", request, took, how),
+                said,
+                Vec::new(),
+            );
+        };
+        let refuse = |why: &str| {
+            display.problem(why);
+            record("refused", why);
+        };
+        let Some(jobs) = &self.jobs else {
+            return refuse("Jobs are not built here.");
+        };
+        if !self.brains {
+            return refuse("This test asks no brain, so no job can start.");
+        }
+        if jobs.running() {
+            return refuse("A job is already running. Stop it first, or wait.");
+        }
+        if settings::private(&*self.system) {
+            return refuse(settings::PRIVATE);
+        }
+        if !self.may_act() {
+            return refuse(if self.answer_only.load(Ordering::Relaxed) {
+                ANSWER_ONLY
+            } else if self.showing.now() {
+                SHOW_ONLY
+            } else if self.showing.pointing() == Some(Pointing::Guide) {
+                GUIDE_ONLY
+            } else {
+                "I can start a job only while I may act on this computer."
+            });
+        }
+        let doer = match job::doer(&*self.system) {
+            Ok(doer) => doer,
+            Err(why) => return refuse(&why),
+        };
+        let folder = hint
+            .and_then(|hint| job::folder_in(&*self.system, hint))
+            .or_else(|| job::folder_in(&*self.system, task));
+        let Some(folder) = folder else {
+            return refuse(
+                "Which folder? Name it in the request, like \"sort my Downloads by type\", or \
+                 give its full path.",
+            );
+        };
+        let folder = match job::may_use(&*self.system, &folder) {
+            Ok(folder) => folder,
+            Err(why) => return refuse(&why),
+        };
+        let job = Job::new(&*self.system, task, folder, doer);
+        let ticket = match self.guard.begin_talking() {
+            Ok(ticket) => ticket,
+            Err(why) => return refuse(&why),
+        };
+        match act::confirm(&self.guard, ticket, &job::question(&job)) {
+            Ok(()) => {}
+            Err(Trouble::Refused(why)) => {
+                self.guard.give_up(ticket, &why);
+                return record("refused", &why);
+            }
+            Err(Trouble::Ended) => {
+                let said = "The job was not started.";
+                self.story.add(Who::Note, said, None);
+                return record("cancelled", said);
+            }
+        }
+        match jobs.start(job, &self.service) {
+            Ok(job) => {
+                let said = format!(
+                    "The job started in {}. I'll tell you when it's done; you can go on meanwhile.",
+                    job.folder_name()
+                );
+                display.say(&said);
+                self.guard.finish(ticket);
+                let took = self.system.now().saturating_sub(start);
+                self.story.add(Who::Mikuda, &said, Some(took));
+            }
+            Err(why) => {
+                self.guard.give_up(ticket, &why);
+                record("refused", &why);
+            }
+        }
+    }
+
+    /// The user clicked to recycle what the last job suggested. Confirm is
+    /// asked as for any recycling.
+    fn recycle_for_job(&self) {
+        let display = self.service.display();
+        let (Some(jobs), Some(instant)) = (&self.jobs, &self.instant) else {
+            display.problem("Jobs are not built here.");
+            return;
+        };
+        let Some(files) = jobs.take_wishes() else {
+            display.problem("Nothing the job suggested is left to recycle.");
+            return;
+        };
+        let request = format!(
+            "Recycle what the job no longer needs: {}",
+            instant::actions::names(files.iter())
+        );
+        self.story.add(Who::You, &request, None);
+        self.instantly_with(
+            true,
+            &request,
+            |ticket| instant.recycle(ticket, files),
+            Some(instant),
+        );
+    }
+
     /// Ends when the window is gone. A local model ends with it.
     pub fn run(&self, requests: &Receiver<String>) {
         let mut kept = Kept {
@@ -642,6 +802,10 @@ impl Worker {
             self.undo_task();
             return;
         }
+        if request == job::RECYCLE_MARK {
+            self.recycle_for_job();
+            return;
+        }
         let display = self.service.display();
         let once = self.showing.once.swap(false, Ordering::Relaxed);
         let show = once || self.showing.always.load(Ordering::Relaxed);
@@ -655,6 +819,10 @@ impl Worker {
             .unfinished
             .take()
             .filter(|cut| now.saturating_sub(cut.at) < UNFINISHED_FOR);
+        if let Some(task) = job::asked(request) {
+            self.start_job(request, &task, None);
+            return;
+        }
         if forget(request) {
             self.forget(kept, history::forget_everything(request));
             return;
@@ -914,6 +1082,12 @@ impl Worker {
             &answer,
             hands.done(),
         );
+        // The brain offered a job: now the user is asked.
+        if let Some((task, folder)) = hands.offered_job()
+            && how == "finished"
+        {
+            self.start_job(&task, &task, folder.as_deref());
+        }
     }
 
     /// Forget every saved step, and say how many there were.
@@ -1140,6 +1314,9 @@ impl Worker {
         if everything {
             self.history.clear();
             self.memory.clear();
+            if let Some(jobs) = &self.jobs {
+                jobs.forget_kept();
+            }
         }
         kept.notes.clear();
         kept.past.clear();

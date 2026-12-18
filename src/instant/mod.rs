@@ -271,6 +271,23 @@ impl Instant {
         self.carry_out(ticket, plan)
     }
 
+    /// Recycle what a job suggested, after the job, with Confirm as always.
+    pub fn recycle(
+        &self,
+        ticket: Ticket,
+        files: Vec<std::path::PathBuf>,
+    ) -> Result<String, Trouble> {
+        self.fresh().take();
+        if self.system.files().is_none() {
+            return refused("File actions are not built on this system yet.");
+        }
+        if self.busy.load(Ordering::Relaxed) {
+            return refused("I am still finishing the last file action.");
+        }
+        let done = format!("Moved {} to the Recycle Bin.", actions::names(files.iter()));
+        self.carry_out(ticket, actions::Plan::new(actions::Op::Trash(files), done))
+    }
+
     fn fresh(&self) -> MutexGuard<'_, Option<Undone>> {
         self.fresh.lock().unwrap_or_else(|e| e.into_inner())
     }

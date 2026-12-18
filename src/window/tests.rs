@@ -21,6 +21,7 @@ fn window() -> (Arc<Pretend>, Arc<Guard>, Window, Receiver<String>) {
         guard: guard.clone(),
         ask: Mutex::new(Some(ask)),
         controls: None,
+        jobs: None,
         brains: false,
         history: Arc::new(History::none()),
         routines: Arc::new(Routines::none()),
@@ -242,6 +243,7 @@ fn a_real_server_answers_only_on_this_pc() {
         guard,
         ask: Mutex::new(Some(ask)),
         controls: None,
+        jobs: None,
         brains: false,
         history: Arc::new(History::none()),
         routines: Arc::new(Routines::none()),
@@ -285,6 +287,10 @@ fn pictures_of_the_page() {
     };
     for dark in [false, true] {
         let (desk, _, guard) = rig();
+        // The first setup would cover the window.
+        let own = tempfile::tempdir().unwrap();
+        desk.world().folder = Some(own.path().to_owned());
+        settings::set(&*desk, &[("setup", Some("done".into()))]).unwrap();
         let (ask, _asked) = channel();
         let system: Arc<dyn System> = desk.clone();
         let panel = Panel::new(system.clone());
@@ -299,14 +305,39 @@ fn pictures_of_the_page() {
             "Look at Mikuda to confirm: Move 2 things to the Recycle Bin: a.txt, b.txt",
             None,
         );
+        // A job beside the chat, as it looks while it runs.
+        let service = crate::door::Service::new(guard.clone(), Arc::new(panel.clone()));
+        let _door = crate::door::open(&service, None).unwrap();
+        let history = Arc::new(History::none());
+        let jobs = Arc::new(crate::job::Jobs::new(
+            system.clone(),
+            guard.clone(),
+            history.clone(),
+            Arc::new(|_: &str| {}),
+        ));
+        let job = crate::job::Job::new(
+            &*system,
+            "sort my downloads into folders by type",
+            "C:/Users/me/Downloads".into(),
+            crate::job::Doer::ClaudeCode,
+        );
+        jobs.start_with(job, &service, |_, _, watch| {
+            watch.note("Sorting the pictures");
+            while !watch.over() {
+                std::thread::sleep(ms(20));
+            }
+            Ok(String::new())
+        })
+        .unwrap();
         let parts = Parts {
             panel,
             system,
             guard,
             ask: Mutex::new(Some(ask)),
             controls: None,
+            jobs: Some(jobs.clone()),
             brains: true,
-            history: Arc::new(History::none()),
+            history,
             routines: Arc::new(Routines::none()),
             memory: Arc::new(crate::memory::Memory::none()),
             answer_only: Arc::default(),
@@ -343,6 +374,7 @@ fn pictures_of_the_page() {
             assert!(done.success());
             assert!(picture.exists());
         }
+        jobs.close();
     }
 }
 

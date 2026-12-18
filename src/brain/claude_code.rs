@@ -17,7 +17,7 @@ use std::{
 use serde_json::{Value, json};
 
 use super::{
-    Ending, Past, on_path, program,
+    Ending, ForRequest, Past, Watch, on_path, program,
     quick::{CLEVER_CODE, QUICK_CODE},
     work::{self, TURN},
 };
@@ -42,8 +42,9 @@ const CARRY: usize = 3;
 const TRIES: u32 = 3;
 /// How long a change of model may take. It needs no message to Claude.
 const MODEL_WAIT: Duration = Duration::from_secs(5);
-/// What it may use. Not `stop`, and nothing can resume.
-pub const TOOLS: [&str; 4] = ["look", "act", "draw", "status"];
+/// What it may use. Not `stop`, and nothing can resume. `job` only offers a
+/// job: the user confirms it.
+pub const TOOLS: [&str; 5] = ["look", "act", "draw", "status", "job"];
 
 pub fn find() -> Option<PathBuf> {
     on_path("claude").or_else(|| {
@@ -171,14 +172,21 @@ impl Drop for Note {
     }
 }
 
-fn command(file: &Path, about: &str, session: Option<&str>, tools: Option<&Path>) -> Command {
+fn command(
+    file: &Path,
+    about: &str,
+    session: Option<&str>,
+    tools: Option<&Path>,
+    names: &[&str],
+    effort: &str,
+) -> Command {
     let mut command = Command::new(file);
     command
         .args(["--print", "--output-format", "stream-json", "--verbose"])
         // Messages arrive one by one, while it stays open.
         .args(["--input-format", "stream-json"])
         .arg("--include-partial-messages")
-        .args(["--model", CLEVER_CODE, "--effort", "low"])
+        .args(["--model", CLEVER_CODE, "--effort", effort])
         // None of its own tools, no plugins, no personal or project settings.
         .args(["--tools", "", "--setting-sources", ""])
         .args(["--strict-mcp-config", "--disable-slash-commands"])
@@ -189,7 +197,11 @@ fn command(file: &Path, about: &str, session: Option<&str>, tools: Option<&Path>
         .env_remove("ANTHROPIC_AUTH_TOKEN")
         .env("ENABLE_TOOL_SEARCH", "false");
     if let Some(tools) = tools {
-        let names = TOOLS.map(|tool| format!("mcp__mikuda__{tool}")).join(",");
+        let names = names
+            .iter()
+            .map(|tool| format!("mcp__mikuda__{tool}"))
+            .collect::<Vec<_>>()
+            .join(",");
         command.arg("--mcp-config").arg(tools);
         command.args(["--allowedTools", &names]);
     }
@@ -269,7 +281,7 @@ impl ClaudeCode {
         }
         let tools = inside.as_ref().map(|(_, note)| note.0.as_path());
         let file = find().ok_or("Claude Code is not installed.")?;
-        let mut running = command(&file, about, self.session.as_deref(), tools)
+        let mut running = command(&file, about, self.session.as_deref(), tools, &TOOLS, "low")
             // Away from any project.
             .current_dir(&folder)
             .stdin(Stdio::piped())
@@ -403,9 +415,11 @@ impl ClaudeCode {
         let message = json!({"type": "user", "message": {"role": "user", "content": message}});
         match writeln!(warm.input, "{message}").and_then(|()| warm.input.flush()) {
             Ok(()) => listen(
-                &self.service,
-                guard,
-                ticket,
+                &ForRequest {
+                    service: &self.service,
+                    guard,
+                    ticket,
+                },
                 &warm.lines,
                 ending,
                 &mut self.session,
@@ -455,9 +469,7 @@ impl ClaudeCode {
 
 /// Read its lines until this request is answered.
 fn listen(
-    service: &Service,
-    guard: &Guard,
-    ticket: Ticket,
+    watch: &dyn Watch,
     lines: &Receiver<Line>,
     ending: &mut Ending,
     session: &mut Option<String>,
@@ -468,12 +480,12 @@ fn listen(
     let mut tries = 0;
     loop {
         // Stopped or taken over: leaving here ends the program.
-        if guard.is_over(ticket) {
+        if watch.over() {
             return Ok(());
         }
         let start = Instant::now();
         let line = lines.recv_timeout(TURN);
-        silent = if line.is_ok() || service.busy() {
+        silent = if line.is_ok() || watch.busy() {
             Duration::ZERO
         } else {
             silent + start.elapsed()
@@ -484,7 +496,7 @@ fn listen(
                 if tries > 0 {
                     // It got through after all.
                     tries = 0;
-                    service.display().note("");
+                    watch.note("");
                 }
                 *size = tokens;
                 ending.replies += 1;
@@ -495,11 +507,11 @@ fn listen(
                 if tries >= TRIES {
                     return Err(why);
                 }
-                service.display().note(&format!("{why} Trying again."));
+                watch.note(&format!("{why} Trying again."));
             }
             Ok(Line::Words(words)) => {
                 said += &words;
-                service.display().say(said.trim());
+                watch.say(said.trim());
             }
             Ok(Line::End(Ok(answer))) => {
                 ending.answer = answer.trim().into();
@@ -522,6 +534,70 @@ fn listen(
             }
         }
     }
+}
+
+/// A job: its own Claude Code, with only the job's file tools, until it has
+/// answered or the job is over. Nothing is kept between jobs.
+pub fn job(
+    system: &dyn System,
+    about: &str,
+    request: &str,
+    address: &str,
+    watch: &dyn Watch,
+) -> Result<String, String> {
+    const NO_FOLDER: &str = "I could not write in my own folder.";
+    let folder = system
+        .data_folder()
+        .ok_or(NO_FOLDER)?
+        .join("claude-code-job");
+    fs::create_dir_all(&folder).map_err(|_| NO_FOLDER)?;
+    let us = std::env::current_exe().map_err(|_| NO_FOLDER)?;
+    let note = Note(folder.join("mikuda-job-tools.json"));
+    let tools = json!({"mcpServers": {"mikuda": {
+        "type": "stdio",
+        "command": us,
+        "args": ["mcp"],
+        "env": {door::ADDRESS: address},
+    }}});
+    fs::write(&note.0, tools.to_string()).map_err(|_| NO_FOLDER)?;
+    let file = find().ok_or("Claude Code is not installed.")?;
+    let mut running = command(
+        &file,
+        about,
+        None,
+        Some(&note.0),
+        &crate::job::tools::TOOLS,
+        "medium",
+    )
+    // Away from any project, and from the job's folder too: it reaches the
+    // files only through Mikuda.
+    .current_dir(&folder)
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .spawn()
+    .map(Running)
+    .map_err(|_| "Claude Code could not be started.")?;
+    system.keep_with_us(&running.0);
+    let mut input = running
+        .0
+        .stdin
+        .take()
+        .ok_or("Claude Code could not be started.")?;
+    let output = running.0.stdout.take().ok_or("Claude Code said nothing.")?;
+    let (give, lines) = channel();
+    thread::spawn(move || pass_on(output, &give));
+    let message = json!({"type": "user", "message": {"role": "user", "content": request}});
+    writeln!(input, "{message}")
+        .and_then(|()| input.flush())
+        .map_err(|_| "Claude Code ended before it had answered.")?;
+    let mut ending = Ending::default();
+    let (mut session, mut size) = (None, 0);
+    listen(watch, &lines, &mut ending, &mut session, &mut size)?;
+    // Ended here, whatever happened, before the way in closes.
+    drop(running);
+    drop(note);
+    Ok(ending.answer)
 }
 
 /// Whether the next message should start a fresh session.
@@ -570,6 +646,8 @@ mod tests {
             "You are Mikuda.",
             Some("12"),
             Some(Path::new("tools.json")),
+            &TOOLS,
+            "low",
         );
         let words: Vec<String> = command
             .get_args()

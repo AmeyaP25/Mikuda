@@ -1,4 +1,7 @@
-use std::time::{Duration, Instant};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use super::{Abilities, Front, Launch, OpenWindow, System, WindowAction};
 use crate::{
@@ -12,6 +15,20 @@ const NOT_BUILT: &str = "That is not built on Linux yet.";
 pub struct Linux;
 
 impl System for Linux {
+    fn guarded_folders(&self) -> Vec<PathBuf> {
+        let mut all: Vec<PathBuf> = [
+            "/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/boot", "/proc", "/sys", "/dev",
+            "/var", "/opt", "/root", "/snap",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        if let Some(home) = std::env::home_dir() {
+            all.extend([".config", ".local", ".ssh", ".gnupg"].map(|name| home.join(name)));
+        }
+        all
+    }
+
     fn name(&self) -> &'static str {
         "Linux"
     }

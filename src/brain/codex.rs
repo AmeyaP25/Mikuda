@@ -21,7 +21,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::{Ending, Past, claude_code, on_path, work::TURN};
+use super::{Ending, ForRequest, Past, Watch, claude_code, on_path, work::TURN};
 use crate::{
     door::{self, Service, Visit},
     guard::{Guard, Ticket},
@@ -93,7 +93,13 @@ fn toml(value: &Value) -> String {
     value.to_string()
 }
 
-fn command(file: &Path, home: &Path, about: &str, tools: Option<(&Path, &str)>) -> Command {
+fn command(
+    file: &Path,
+    home: &Path,
+    about: &str,
+    tools: Option<(&Path, &str)>,
+    names: &[&str],
+) -> Command {
     let mut command = Command::new(file);
     command.args([
         "-c".into(),
@@ -111,11 +117,7 @@ fn command(file: &Path, home: &Path, about: &str, tools: Option<(&Path, &str)>) 
             format!("{{{}={}}}", door::ADDRESS, toml(&json!(address))),
         );
         set(&mut command, "required", "true".into());
-        set(
-            &mut command,
-            "enabled_tools",
-            toml(&json!(claude_code::TOOLS)),
-        );
+        set(&mut command, "enabled_tools", toml(&json!(names)));
         // A Confirm may wait for the user.
         set(&mut command, "tool_timeout_sec", "600".into());
     }
@@ -358,7 +360,7 @@ impl Codex {
         let tools = tools
             .as_ref()
             .map(|(us, address)| (us.as_path(), address.as_str()));
-        let mut running = command(&file, &home, about, tools)
+        let mut running = command(&file, &home, about, tools, &claude_code::TOOLS)
             // Away from any project.
             .current_dir(&folder)
             .stdin(Stdio::piped())
@@ -433,7 +435,16 @@ impl Codex {
             self.service.sit(ticket, hands.clone());
         }
         let result = match self.warm.as_mut() {
-            Some(warm) => turn(&self.service, guard, ticket, warm, &request, &mut ending),
+            Some(warm) => turn(
+                &ForRequest {
+                    service: &self.service,
+                    guard,
+                    ticket,
+                },
+                warm,
+                &request,
+                &mut ending,
+            ),
             None => Err("Codex could not be started.".into()),
         };
         self.service.stand();
@@ -451,9 +462,7 @@ impl Codex {
 
 /// One request: a turn, read until it is over.
 fn turn(
-    service: &Service,
-    guard: &Guard,
-    ticket: Ticket,
+    watch: &dyn Watch,
     warm: &mut Warm,
     request: &str,
     ending: &mut Ending,
@@ -477,12 +486,12 @@ fn turn(
     let mut silent = Duration::ZERO;
     loop {
         // Stopped or taken over: leaving here ends the program.
-        if guard.is_over(ticket) {
+        if watch.over() {
             return Ok(());
         }
         let start = Instant::now();
         let line = warm.link.lines.recv_timeout(TURN);
-        silent = if line.is_ok() || service.busy() {
+        silent = if line.is_ok() || watch.busy() {
             Duration::ZERO
         } else {
             silent + start.elapsed()
@@ -512,7 +521,7 @@ fn turn(
                 }
                 "item/agentMessage/delta" => {
                     said += params["delta"].as_str().unwrap_or_default();
-                    service.display().say(said.trim());
+                    watch.say(said.trim());
                 }
                 "item/completed" if params["item"]["type"] == "agentMessage" => {
                     let text = params["item"]["text"].as_str().unwrap_or_default().trim();
@@ -538,7 +547,7 @@ fn turn(
                     };
                 }
                 "error" if params["willRetry"] == true => {
-                    service.display().note("Codex had trouble. Trying again.");
+                    watch.note("Codex had trouble. Trying again.");
                 }
                 "error" => {
                     return Err(in_words(
@@ -557,6 +566,67 @@ fn turn(
             }
         }
     }
+}
+
+/// A job: its own Codex, with only the job's file tools, until the turn is
+/// over or the job is. Nothing is kept between jobs.
+pub fn job(
+    system: &dyn System,
+    about: &str,
+    request: &str,
+    address: &str,
+    watch: &dyn Watch,
+) -> Result<String, String> {
+    let home = home(system)?;
+    if !signed_in(&home) {
+        return Err(sign_in_words(&home));
+    }
+    let folder = home.parent().map(Path::to_path_buf).unwrap_or(home.clone());
+    let us = std::env::current_exe().map_err(|_| "I could not find myself.")?;
+    let file = find().ok_or("Codex is not installed.")?;
+    let mut running = command(
+        &file,
+        &home,
+        about,
+        Some((&us, address)),
+        &crate::job::tools::TOOLS,
+    )
+    // Away from any project, and from the job's folder too: it reaches the
+    // files only through Mikuda.
+    .current_dir(&folder)
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .spawn()
+    .map(Running)
+    .map_err(|_| "Codex could not be started.")?;
+    system.keep_with_us(&running.0);
+    let input: ChildStdin = running
+        .0
+        .stdin
+        .take()
+        .ok_or("Codex could not be started.")?;
+    let output = running.0.stdout.take().ok_or("Codex said nothing.")?;
+    let (give, lines) = channel();
+    thread::spawn(move || pass_on(output, &give));
+    let mut link = Link {
+        input: Box::new(input),
+        lines,
+        next_id: 0,
+    };
+    let thread = link.begin(&folder)?;
+    let mut warm = Warm {
+        _running: Some(running),
+        link,
+        thread,
+        about: about.into(),
+        acts: true,
+        turns: 0,
+        _inside: None,
+    };
+    let mut ending = Ending::default();
+    turn(watch, &mut warm, request, &mut ending)?;
+    Ok(ending.answer)
 }
 
 /// The last requests and answers, as plain words, for a fresh thread.
@@ -602,6 +672,7 @@ mod tests {
             Path::new("C:\\Mikuda\\codex\\home"),
             "You are \"Mikuda\".",
             Some((Path::new("C:\\Mikuda\\mikuda.exe"), "123 secret")),
+            &claude_code::TOOLS,
         );
         let args: Vec<String> = command
             .get_args()
@@ -615,7 +686,11 @@ mod tests {
         );
         assert!(all.contains(r#"mcp_servers.mikuda.command="C:\\Mikuda\\mikuda.exe""#));
         assert!(all.contains(r#"mcp_servers.mikuda.env={MIKUDA_DOOR="123 secret"}"#));
-        assert!(all.contains(r#"mcp_servers.mikuda.enabled_tools=["look","act","draw","status"]"#));
+        assert!(
+            all.contains(
+                r#"mcp_servers.mikuda.enabled_tools=["look","act","draw","status","job"]"#
+            )
+        );
         let envs: Vec<_> = command.get_envs().collect();
         assert!(
             envs.iter()
@@ -796,9 +871,11 @@ mod tests {
         });
         let mut ending = Ending::default();
         turn(
-            &service,
-            &guard,
-            ticket,
+            &ForRequest {
+                service: &service,
+                guard: &guard,
+                ticket,
+            },
             &mut warm,
             "type hello",
             &mut ending,
@@ -839,9 +916,11 @@ mod tests {
         });
         let mut ending = Ending::default();
         let result = turn(
-            &service,
-            &guard,
-            ticket,
+            &ForRequest {
+                service: &service,
+                guard: &guard,
+                ticket,
+            },
             &mut warm,
             "list files",
             &mut ending,
@@ -875,7 +954,17 @@ mod tests {
         });
         let start = Instant::now();
         let mut ending = Ending::default();
-        turn(&service, &guard, ticket, &mut warm, "wait", &mut ending).unwrap();
+        turn(
+            &ForRequest {
+                service: &service,
+                guard: &guard,
+                ticket,
+            },
+            &mut warm,
+            "wait",
+            &mut ending,
+        )
+        .unwrap();
         assert!(!ending.finished);
         assert!(start.elapsed() < Duration::from_secs(2));
         drop(warm);
@@ -900,7 +989,17 @@ mod tests {
             .unwrap();
         });
         let mut ending = Ending::default();
-        let why = turn(&service, &guard, ticket, &mut warm, "hi", &mut ending).unwrap_err();
+        let why = turn(
+            &ForRequest {
+                service: &service,
+                guard: &guard,
+                ticket,
+            },
+            &mut warm,
+            "hi",
+            &mut ending,
+        )
+        .unwrap_err();
         done.join().unwrap();
         assert!(why.contains("limit"), "{why}");
     }

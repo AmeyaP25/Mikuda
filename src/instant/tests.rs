@@ -269,6 +269,7 @@ fn worker_undoing(
         routines: Arc::new(crate::routines::Routines::new(&*rig.desk)),
         memory: Arc::new(crate::memory::Memory::new(&*rig.desk)),
         controls: None,
+        jobs: None,
     };
     // One at a time, as the user would: queued ones count only the newest.
     for request in requests {

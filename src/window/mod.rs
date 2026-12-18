@@ -237,6 +237,8 @@ pub struct Parts {
     pub controls: Option<Arc<Controls>>,
     /// Whether requests can go to a brain, or only instant commands work.
     pub brains: bool,
+    /// Longer jobs, shown with a Stop button.
+    pub jobs: Option<Arc<crate::job::Jobs>>,
     /// The last tasks, kept on this PC.
     pub history: Arc<History>,
     pub routines: Arc<Routines>,
@@ -595,6 +597,7 @@ impl Window {
             "private": settings::private(&**system),
             "setupDone": settings::get(&**system, "setup").as_deref() == Some("done"),
             "history": self.parts.history.count(),
+            "job": self.parts.jobs.as_ref().map_or(Value::Null, |jobs| jobs.view()),
             "routines": self.parts.routines.count(),
             "theme": settings::get(&**system, "theme")
                 .filter(|theme| THEMES.contains(&theme.as_str()))
@@ -752,6 +755,15 @@ impl Window {
                 guard.stop();
                 return Answer::text(200, "Stopped.");
             }
+            // Stopping a job always works too.
+            ("job-stop", _) => {
+                let stopped = self.parts.jobs.as_ref().is_some_and(|jobs| jobs.stop());
+                return if stopped {
+                    Answer::text(200, "Stopping the job.")
+                } else {
+                    Answer::text(404, "No job is running.")
+                };
+            }
             ("talk", "up") => {
                 if let Some(controls) = controls {
                     controls.talk(false);
@@ -842,8 +854,31 @@ impl Window {
                 let _ = ask.send(crate::history::UNDO_MARK.into());
                 Answer::text(200, "")
             }
+            ("job-recycle", _) => {
+                if !matches!(guard.state(), State::Ready | State::Stopped) {
+                    return Answer::text(409, "I am busy. Stop me first, or wait.");
+                }
+                if !self
+                    .parts
+                    .jobs
+                    .as_ref()
+                    .is_some_and(|jobs| jobs.has_wishes())
+                {
+                    return Answer::text(404, "Nothing the job suggested is left to recycle.");
+                }
+                let ask = self.parts.ask.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(ask) = &*ask else {
+                    return Answer::text(409, "Mikuda is closing.");
+                };
+                // Confirm is still asked on the bar, with a real click.
+                let _ = ask.send(crate::job::RECYCLE_MARK.into());
+                Answer::text(200, "")
+            }
             ("history-clear", _) => {
                 let count = self.parts.history.clear();
+                if let Some(jobs) = &self.parts.jobs {
+                    jobs.forget_kept();
+                }
                 self.story
                     .add(Who::Note, &format!("History cleared: {count} tasks."), None);
                 Answer::text(200, "")

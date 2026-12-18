@@ -78,6 +78,12 @@ pub enum Call {
     ClearDrawings,
     Status,
     Stop,
+    /// Offer a longer job on files to the user. Nothing starts until the
+    /// user confirms it with a click.
+    Job {
+        task: String,
+        folder: Option<String>,
+    },
 }
 
 /// One planned step: what to do, why, and what must be true after it.
@@ -236,6 +242,21 @@ pub fn tools(names: &[&str]) -> Vec<(&'static str, &'static str, Value)> {
             "Stop everything at once. Only the user can start again.",
             object(json!({}), json!([])),
         ),
+        (
+            "job",
+            "Offer a longer job on files in one folder, such as sorting a folder, writing a report \
+             from the files in it, or changes to a project's text files. It runs apart, in the \
+             background, with file tools only, so the chat can go on. Use it instead of doing \
+             such work on the screen. Nothing starts until the person confirms it with a click; \
+             when you finish, say in one short sentence that it will run as a job once they do.",
+            object(
+                json!({
+                    "task": part("string", "The whole request, in the person's own words."),
+                    "folder": part("string", "A full path, or Downloads, Documents, Desktop, Pictures, Music or Videos."),
+                }),
+                json!(["task"]),
+            ),
+        ),
     ];
     all.into_iter()
         .filter(|(name, ..)| names.contains(name))
@@ -354,6 +375,15 @@ pub fn read(tool: &str, input: &Value) -> Result<Call, String> {
             Ok(Call::Look { which, size })
         }
         "act" => read_act(&parts),
+        "job" => {
+            parts.only("job", &["task", "folder"])?;
+            let task = parts.text("task")?;
+            if task.trim().is_empty() || task.chars().count() > 1000 {
+                return Err("Say the task in at most 1000 letters.".into());
+            }
+            let folder = parts.maybe_text("folder")?.map(String::from);
+            Ok(Call::Job { task, folder })
+        }
         "draw" => read_draw(&parts),
         "status" | "stop" => {
             parts.only(tool, &[])?;
@@ -798,6 +828,9 @@ pub struct Hands {
     listing: Mutex<(Duration, u32)>,
     /// Show only or Guide: actions are pointed at, never done.
     pointing: Option<Pointing>,
+    /// A job the brain offered: its task and folder. The user is asked
+    /// once the brain is done.
+    offer: Mutex<Option<(String, Option<String>)>>,
 }
 
 impl Hands {
@@ -818,7 +851,13 @@ impl Hands {
             recorded_app: Mutex::new(None),
             listing: Mutex::new((Duration::ZERO, 0)),
             pointing: None,
+            offer: Mutex::new(None),
         }
+    }
+
+    /// The job the brain offered, once.
+    pub fn offered_job(&self) -> Option<(String, Option<String>)> {
+        self.offer.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     /// Point at every action instead of doing it. The guard must also be
@@ -1094,6 +1133,16 @@ impl Hands {
             }
             // Whoever may use these answers them before they come here.
             Call::Status | Call::Stop => Ok(Answer::failed("Not done. That is not yours to use.")),
+            Call::Job { .. } if self.pointing.is_some() => Ok(Answer::failed(
+                "Not done. Show only or Guide is on, so no job can start.",
+            )),
+            Call::Job { task, folder } => {
+                *self.offer.lock().unwrap_or_else(|e| e.into_inner()) = Some((task, folder));
+                Ok(Answer::said(
+                    "Offered. When you finish, Mikuda asks the person to confirm the job with a \
+                     click. Do not do the job yourself.",
+                ))
+            }
         }
     }
 

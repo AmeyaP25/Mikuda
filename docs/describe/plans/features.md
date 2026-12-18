@@ -56,7 +56,7 @@ A local model, Claude Code, Claude API, and later Codex and Gemini. You choose. 
 - **Routines:** "Start my work setup" opens your apps and sites. Replays steps that worked.
 - **Memory:** your folders, favourite apps and taste, in a file you can read and delete.
 - **History** of what it did, with undo where possible.
-- **Longer jobs** given to Claude Code or Codex after you say yes.
+- **Longer jobs** given to Claude Code or Codex after you say yes. Built in phase 11c, for files in one folder: sort it, write a report from it, change text files. Say "as a job: …", or the brain offers one. It cannot run programs, so it can edit code but not test it.
 - **Private mode:** screen and voice never leave this PC.
 - **Voice ID:** answers only to you.
 - **App skills:** see the roadmap.
