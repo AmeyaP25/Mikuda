@@ -69,3 +69,7 @@ They use what is selected in File Explorer or on the Desktop, and count **only w
 - The finished code brings its own tests.
 - With the pretend desktop: keys leave our own window first, and "press delete" asks.
 - By hand, typed **and** by voice, on test files: every row of both tables. In the old version moving, copying, quitting and a confirmed delete were never tried live, and nothing here was tried by voice.
+
+## Phase F13: open what is on the screen
+
+"Open / click / play / select / choose / tap / watch / go to / show" and a name: Mikuda reads the window in front and clicks the one link, button, menu item, tab or list item whose name clearly has all the words. Never plain text, fields or check boxes. Several or none: the brain does it. Risky names still need Confirm. About 1 second, no model.

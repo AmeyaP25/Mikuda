@@ -18,6 +18,7 @@ use crate::{
     jpeg,
     notes::Notes,
     screen::Rect,
+    system::Thing,
     system::{Launch, WindowAction},
 };
 
@@ -595,6 +596,7 @@ fn things(guard: &Guard, shot: &Shot) -> Listed {
         if !shot.monitor.area.contains(x, y) || !front.area.contains(x, y) {
             continue;
         }
+        listed.found.push(thing.clone());
         // Text that only repeats the name of what holds it.
         if kept
             .iter()
@@ -655,6 +657,16 @@ struct Listed {
     links: Vec<(String, String)>,
     /// The address of the page in front, if a browser is.
     page: Option<String>,
+    /// Every named thing that this picture shows, for the direct lane.
+    found: Vec<Thing>,
+}
+
+/// What a look without a picture found.
+pub struct Glance {
+    pub shot: Shot,
+    /// The facts and the list, in words, for a brain.
+    pub text: String,
+    pub found: Vec<Thing>,
 }
 
 /// The hands for one piece of work.
@@ -928,6 +940,42 @@ impl Hands {
         }
     }
 
+    /// Keep what a list says in the work memory: the page, and its links.
+    fn remember(&self, shot: &Shot, listed: &Listed) {
+        if let (Some(notes), Some(front)) = (&self.notes, &shot.front) {
+            if let Some(page) = &listed.page {
+                notes.page(&front.title, page);
+            }
+            if !listed.links.is_empty() {
+                notes.links(&front.title, &listed.links);
+            }
+        }
+        if !listed.links.is_empty() {
+            *self.links.lock().unwrap_or_else(|e| e.into_inner()) = listed.links.clone();
+        }
+    }
+
+    /// Look at the window in front without sending a picture: what Windows
+    /// names there, in words and as things.
+    pub fn glance(&self, ticket: Ticket) -> Result<Glance, Trouble> {
+        act::leave_own(&self.guard, ticket)?;
+        let seen = act::look(&self.guard, ticket)?;
+        let listed = things(&self.guard, &seen.shot);
+        self.remember(&seen.shot, &listed);
+        let id = seen.shot.id;
+        let mut text = facts(&self.guard, &seen.shot);
+        text += &listed.text;
+        text += &format!(
+            "\nPicture {id} itself was not sent. When what you need is in this list, act on it \
+             at once with picture {id}; look only when you need to see."
+        );
+        Ok(Glance {
+            shot: seen.shot,
+            text,
+            found: listed.found,
+        })
+    }
+
     fn show(&self, before: &str, seen: &[Seen]) -> Result<Answer, Trouble> {
         let size = self.size.load(Ordering::Relaxed);
         let mut answer = Answer::said(before);
@@ -942,14 +990,7 @@ impl Hands {
                 let file = jpeg::shrink(&seen.picture, size);
                 (listed.join().unwrap_or_default(), file)
             });
-            if let (Some(notes), Some(page), Some(front)) =
-                (&self.notes, &listed.page, &seen.shot.front)
-            {
-                notes.page(&front.title, page);
-            }
-            if !listed.links.is_empty() {
-                *self.links.lock().unwrap_or_else(|e| e.into_inner()) = listed.links;
-            }
+            self.remember(&seen.shot, &listed);
             answer.text += &listed.text;
             match file {
                 Some(file) => answer.pictures.push(file),

@@ -7,6 +7,7 @@ use std::sync::Mutex;
 /// The most pages and texts kept; the oldest go first.
 const PAGES_AT_MOST: usize = 30;
 const TEXTS_AT_MOST: usize = 10;
+const LINKS_AT_MOST: usize = 20;
 /// The most characters kept of one title, address or text.
 const LONG_AT_MOST: usize = 300;
 
@@ -22,6 +23,9 @@ struct Kept {
     pages: Vec<Page>,
     /// The app, and what was typed or pasted into it.
     texts: Vec<(String, String)>,
+    /// The links on the last page that had any: its title, then each
+    /// link's address and name.
+    links: Option<(String, Vec<(String, String)>)>,
 }
 
 #[derive(Default)]
@@ -96,6 +100,19 @@ impl Notes {
         }
     }
 
+    /// The links of the page seen last, instead of those seen before.
+    pub fn links(&self, title: &str, links: &[(String, String)]) {
+        let links: Vec<(String, String)> = links
+            .iter()
+            .filter(|(_, name)| !name.trim().is_empty())
+            .take(LINKS_AT_MOST)
+            .map(|(address, name)| (short(address), short(name)))
+            .collect();
+        if !links.is_empty() {
+            self.kept().links = Some((short(title), links));
+        }
+    }
+
     pub fn clear(&self) {
         *self.kept() = Kept::default();
     }
@@ -103,7 +120,7 @@ impl Notes {
     /// For the brain, or `None` when there is nothing.
     pub fn in_words(&self) -> Option<String> {
         let kept = self.kept();
-        if kept.pages.is_empty() && kept.texts.is_empty() {
+        if kept.pages.is_empty() && kept.texts.is_empty() && kept.links.is_none() {
             return None;
         }
         let mut text = String::from(
@@ -119,6 +136,12 @@ impl Notes {
                     quoted(&page.title)
                 };
                 text += &format!("\n{}. {title} {}", i + 1, quoted(&page.address));
+            }
+        }
+        if let Some((title, links)) = &kept.links {
+            text += &format!("\nLinks on the last page you saw, {}:", quoted(title));
+            for (i, (address, name)) in links.iter().enumerate() {
+                text += &format!("\n{}. {} {}", i + 1, quoted(name), quoted(address));
             }
         }
         if !kept.texts.is_empty() {
@@ -169,5 +192,22 @@ mod tests {
         let words = notes.in_words().unwrap();
         assert!(!words.contains("site9.com") && words.contains("site10.com"));
         assert!(!words.contains("text 29") && words.contains("text 30"));
+    }
+
+    #[test]
+    fn the_links_of_the_last_page_replace_those_before() {
+        let notes = Notes::default();
+        let link = |n: u32| (format!("v={n}"), format!("Video {n}"));
+        notes.links("Cats", &[link(1), link(2)]);
+        notes.links("Dogs", &[link(3), (String::from("v=4"), String::from(" "))]);
+        let words = notes.in_words().unwrap();
+        assert!(
+            words.contains("Links on the last page you saw, \"Dogs\":\n1. \"Video 3\" \"v=3\""),
+            "{words}"
+        );
+        assert!(
+            !words.contains("Video 1") && !words.contains("v=4"),
+            "{words}"
+        );
     }
 }

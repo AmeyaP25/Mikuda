@@ -17,10 +17,13 @@ use std::{
 };
 
 use crate::{
+    act::Action,
     door::Service,
     guard::{Guard, Ticket, Trouble},
+    hands::Call,
     hands::Hands,
-    instant::{self, Instant, Order},
+    input::Button,
+    instant::{self, Instant, Order, direct},
     notes::Notes,
     settings,
     system::System,
@@ -214,7 +217,9 @@ fn about(acts: bool) -> String {
     text += if acts {
         "- If nothing must be done on the computer, just answer, without looking at the screen.\n\
          - If something must be done, look first (shortcuts need not, see below), then use the \
-         tools, and check the result in the new picture. Give the number of the newest picture with each action.\n\
+         tools, and check the result in the new picture. A request may come with the list of \
+         things on screen from a picture that was not sent: when what you need is listed, act on \
+         it at once with that picture's number, and look only when you need to see. Give the number of the newest picture with each action.\n\
          - Be quick. Shortcuts in the window in front, such as copy, paste, a new tab, the \
          address bar or undo, need no look first: send them as keys at once. Put the actions you \
          can already plan into one act with steps, as each answer costs time.\n\
@@ -303,6 +308,12 @@ impl Worker {
             self.instantly(instant, order, request);
             return;
         }
+        if self.guard.may_act()
+            && let Some(query) = direct::wanted(&instant::words::words(request))
+            && self.directly(kept, request, &query)
+        {
+            return;
+        }
         if !self.brains {
             display.problem("That is not a command I know, and this test asks no brain.");
             return;
@@ -344,10 +355,16 @@ impl Worker {
         );
         // The brain gets what this conversation did; the past keeps only the
         // request.
-        let asked = match kept.notes.in_words() {
+        let mut asked = match kept.notes.in_words() {
             Some(notes) => format!("{request}\n\n{notes}"),
             None => request.to_string(),
         };
+        // What is on the screen comes with the request, so the brain need
+        // not look first. The picture itself is sent only when it asks.
+        if acts && let Ok(glance) = hands.glance(ticket) {
+            asked += "\n\n";
+            asked += &glance.text;
+        }
         let ending = self
             .ask(kept, &choice, ticket, acts.then_some(&hands), &asked)
             .unwrap_or_else(|why| {
@@ -417,6 +434,81 @@ impl Worker {
         self.service.display().say(said);
         self.guard.finish(ticket);
         self.story.add(Who::Mikuda, said, None);
+    }
+
+    /// "Open the funny cats video": the one thing in the window in front that
+    /// matches, clicked with no brain and every usual check. False when it is
+    /// not clear: then the brain does it.
+    fn directly(&self, kept: &mut Kept, request: &str, query: &[String]) -> bool {
+        let display = self.service.display();
+        let Ok(ticket) = self.guard.begin_talking() else {
+            return false;
+        };
+        let start = self.system.now();
+        let hands = Hands::new(self.guard.clone(), display.clone(), Some(PICTURE))
+            .keeping(kept.notes.clone());
+        let Ok(glance) = hands.glance(ticket) else {
+            self.guard.leave(ticket);
+            return false;
+        };
+        let Some(thing) = direct::pick(query, &glance.found).map(|i| glance.found[i].clone())
+        else {
+            self.guard.leave(ticket);
+            return false;
+        };
+        let name = thing.name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let shown: String = name.chars().take(80).collect();
+        display.say(&format!("Opening \"{shown}\""));
+        let (x, y) = thing.area.middle();
+        let call = Call::Act {
+            action: Action::Click {
+                at: glance.shot.monitor.part(x, y),
+                button: Button::Left,
+                times: 1,
+                name: name.clone(),
+            },
+            picture: Some(glance.shot.id),
+            reason: format!("The user asked for \"{shown}\"."),
+        };
+        let how = match hands.run(ticket, Ok(call)) {
+            Ok(answer) if !answer.failed => {
+                let said = format!("Opened \"{shown}\".");
+                display.say(&said);
+                self.guard.finish(ticket);
+                let took = self.system.now().saturating_sub(start);
+                self.story.add(Who::Mikuda, &said, Some(took));
+                kept.past.push(Past {
+                    request: request.into(),
+                    answer: said,
+                });
+                if kept.past.len() > PAST_AT_MOST {
+                    kept.past.remove(0);
+                }
+                "finished"
+            }
+            // Refused, such as Windows naming it otherwise: the brain looks.
+            Ok(_) => {
+                self.guard.leave(ticket);
+                return false;
+            }
+            Err(_) => match self.guard.state() {
+                crate::guard::State::Paused | crate::guard::State::Typing => "taken over",
+                crate::guard::State::Stopped => "stopped",
+                _ => "error",
+            },
+        };
+        times::add(
+            &*self.system,
+            &times::Task {
+                brain: "direct",
+                request,
+                first: hands.first_action().map(|at| at.saturating_sub(start)),
+                all: self.system.now().saturating_sub(start),
+                replies: 0,
+                how,
+            },
+        );
+        true
     }
 
     /// A clear command, done at once with no brain.

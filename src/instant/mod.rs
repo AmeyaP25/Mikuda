@@ -3,6 +3,7 @@
 //! `docs/describe/instant-and-direct.md`.
 
 pub mod actions;
+pub mod direct;
 pub mod files;
 pub mod timers;
 pub mod words;

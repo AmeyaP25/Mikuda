@@ -272,3 +272,101 @@ fn what_is_not_a_command_goes_nowhere_without_a_brain() {
     assert_eq!(rig.screen.problems.lock().unwrap().len(), 1);
     assert_eq!(story.since(0).len(), 1, "only the request");
 }
+
+fn video(name: &str, address: &str, y: i32) -> crate::system::Thing {
+    crate::system::Thing {
+        kind: "link",
+        name: name.into(),
+        address: Some(address.into()),
+        keys: None,
+        area: crate::screen::Rect {
+            x: 200,
+            y,
+            width: 300,
+            height: 40,
+        },
+    }
+}
+
+fn plain_instant(rig: &Rig) -> Instant {
+    let system: Arc<dyn System> = rig.desk.clone();
+    Instant::new(
+        rig.guard.clone(),
+        system.clone(),
+        Arc::new(Timers::new(system)),
+    )
+}
+
+#[test]
+fn one_clear_name_on_the_screen_is_clicked_with_no_brain() {
+    let rig = setup();
+    rig.desk.world().things = vec![
+        video(
+            "Funny Cats Compilation 2024",
+            "https://youtube.com/watch?v=1",
+            200,
+        ),
+        video("Dogs being dogs", "https://youtube.com/watch?v=2", 300),
+    ];
+    let story = worker(
+        &rig,
+        plain_instant(&rig),
+        "Open the funny cat compilation video.",
+    );
+    let clicks = rig
+        .inputs()
+        .iter()
+        .filter(|input| matches!(input, Input::ButtonDown(_)))
+        .count();
+    assert_eq!(clicks, 1);
+    // It clicked the middle of the first video: x 350, y 220.
+    assert!(
+        rig.inputs().contains(&Input::MoveTo(350, 220)),
+        "{:?}",
+        rig.inputs()
+    );
+    let said = rig.screen.said.lock().unwrap().clone();
+    assert!(
+        said.iter().any(|s| s.starts_with("Opened \"Funny Cats")),
+        "{said:?}"
+    );
+    assert_eq!(story.since(0).len(), 2);
+    assert!(rig.screen.problems.lock().unwrap().is_empty());
+}
+
+#[test]
+fn an_unclear_name_is_left_to_the_brain() {
+    let rig = setup();
+    rig.desk.world().things = vec![
+        video(
+            "Funny Cats Compilation",
+            "https://youtube.com/watch?v=1",
+            200,
+        ),
+        video("Funny Cats Fails", "https://youtube.com/watch?v=3", 300),
+    ];
+    worker(&rig, plain_instant(&rig), "open funny cats");
+    assert!(rig.inputs().is_empty());
+    // With no brain in this test, it says it does not know the command.
+    assert_eq!(rig.screen.problems.lock().unwrap().len(), 1);
+    assert_eq!(rig.guard.state(), State::Ready);
+}
+
+#[test]
+fn a_risky_name_still_asks_first_with_no_brain() {
+    let rig = setup();
+    let mut button = video("Delete account", "", 200);
+    button.kind = "button";
+    button.address = None;
+    rig.desk.world().things = vec![button];
+    worker(&rig, plain_instant(&rig), "click delete account");
+    let asked = rig.screen.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].1.contains("Delete account"), "{asked:?}");
+    // Without a yes, nothing is clicked.
+    assert!(
+        !rig.inputs()
+            .iter()
+            .any(|input| matches!(input, Input::ButtonDown(_)))
+    );
+}
