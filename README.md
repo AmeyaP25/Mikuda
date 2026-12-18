@@ -53,4 +53,4 @@ Or build once with `cargo build --release` and double-click `run.bat`: once open
 
 ## License
 
-Not chosen yet.
+MIT, see [LICENSE](LICENSE). The libraries Mikuda uses and their notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

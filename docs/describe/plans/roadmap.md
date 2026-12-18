@@ -85,7 +85,7 @@
 - [ ] The user uses it for some days. Never both versions at once
 - [ ] Claude Code and Codex use the new tool server
 - [ ] A separate chat, which writes no code, compares it with the old version
-- [ ] License chosen, list of libraries and their notices made
+- [x] License chosen (MIT), list of libraries and their notices made (`THIRD-PARTY-NOTICES.md`, 2026-12-18)
 
 **Done when:** the user uses only this Mikuda.
 
@@ -167,3 +167,4 @@ Rules: commands come only from the microphone. The PC's sound is content, like w
 | 2026-12-18 | N3 | **Passed on the user's computer:** live tests 10 to 14: every state in `demo`, dragging, X, the remembered place, typing বাংলা and an emoji, the cursor. **Changed after the user's check:** the bar hung out to the left of the character, because its right end was pinned to keep Stop still. Now it sits in the middle under the character, and every bar with Stop is 370 wide, so Stop still never moves; near a screen edge it slides inside. Tested first. The new place was drawn to a picture and looked at, **not yet seen on the real screen** |
 | 2026-12-18 | N7 | The user said every other live test passed: 2 (icon), 15, 16 (Claude Code types in Notepad), 21 to 23 (voice), 24 to 35 (instant commands typed and by voice, files, timers, app window, `run.bat`, `doctor`, `do`, memory). These are ticked on the user's word; the memory number was not written down. **Not done:** 17 (no `ANTHROPIC_API_KEY` on this PC), 18 (no local model chosen), 19 and 20 (Claude Code's settings do not name this Mikuda; Codex still names the old version's program). The name check on a real "Send" button was not tried on its own, so that N2 line stays open |
 | 2026-12-18 | N7 | **Asked for by the user, put in section 4 for later:** tap to talk, the name needed while the PC plays sound, choosing the microphone, "what is this reel saying?" from the PC's own sound, and finding files by words. **Refused:** confirming by voice ("ok, delete"), as it would weaken safety; a real click stays the only yes |
+| 2026-12-18 | N7 | **License:** the user chose MIT (`LICENSE`, `Cargo.toml`). `THIRD-PARTY-NOTICES.md` lists the 131 libraries for Windows, Mac and Linux with their own license texts, taken from their packages, and the parts downloaded separately (llama.cpp, whisper.cpp, `base.en`, sherpa-onnx, ONNX Runtime, Kokoro). All are MIT, Apache, BSD, Zlib, Unicode or IJG; `self_cell` and `r-efi` also offer GPL or LGPL, and are used under Apache or MIT. `harfrust` and `r-efi` ship no license file; their license is named. **Not checked:** the downloaded parts' notices are kept in the data folder, not yet shipped with the program (needed for an installer, N8 and N9) |
