@@ -31,11 +31,11 @@ const FILE: &str = "door.txt";
 const HELLO: Duration = Duration::from_secs(2);
 const WELCOME: &[u8] = b"ok\n";
 
-/// The brain the user chose, doing the user's own request.
+/// The brain the user chose. It may act only while one of the user's own
+/// requests runs, with that request's hands.
 struct Inside {
     secret: String,
-    ticket: Ticket,
-    hands: Arc<Hands>,
+    now: Option<(Ticket, Arc<Hands>)>,
 }
 
 /// What every visitor shares.
@@ -103,32 +103,55 @@ impl Service {
     }
 
     /// Let the chosen brain use these hands for this piece of work only.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn let_in(self: &Arc<Self>, ticket: Ticket, hands: Arc<Hands>) -> Result<Visit, String> {
+        let visit = self.seat()?;
+        self.sit(ticket, hands);
+        Ok(visit)
+    }
+
+    /// A way in for the chosen brain while the Visit lives, such as a Claude
+    /// Code that stays open. It can do nothing until a request sits down.
+    pub fn seat(self: &Arc<Self>) -> Result<Visit, String> {
         let secret = secret()?;
         let port = *self.port.lock().unwrap_or_else(|e| e.into_inner());
         if port == 0 {
             return Err("My tool server is not running.".into());
         }
         let address = format!("{port} {secret}");
-        *self.inside() = Some(Inside {
-            secret,
-            ticket,
-            hands,
-        });
+        *self.inside() = Some(Inside { secret, now: None });
         Ok(Visit {
             address,
             service: self.clone(),
         })
     }
 
+    /// The chosen brain may use these hands for this request.
+    pub fn sit(&self, ticket: Ticket, hands: Arc<Hands>) {
+        if let Some(inside) = self.inside().as_mut() {
+            inside.now = Some((ticket, hands));
+        }
+    }
+
+    /// The request is over: the chosen brain can do nothing until the next.
+    pub fn stand(&self) {
+        if let Some(inside) = self.inside().as_mut() {
+            inside.now = None;
+        }
+    }
+
+    /// The request the chosen brain works for now, if any.
+    pub fn now(&self) -> Option<(Ticket, Arc<Hands>)> {
+        self.inside().as_ref()?.now.clone()
+    }
+
     fn welcome(self: &Arc<Self>, said: &str, outside: &str) -> Option<Visitor> {
-        if let Some(inside) = self.inside().as_ref()
-            && inside.secret == said
+        if self
+            .inside()
+            .as_ref()
+            .is_some_and(|inside| inside.secret == said)
         {
-            return Some(Visitor::Inside {
-                ticket: inside.ticket,
-                hands: inside.hands.clone(),
-            });
+            return Some(Visitor::Inside);
         }
         (said == outside).then_some(Visitor::Outside)
     }
@@ -276,5 +299,23 @@ mod tests {
         assert!(knock(&address).is_some());
         drop(visit);
         assert!(knock(&address).is_none(), "only during its own work");
+    }
+
+    #[test]
+    fn a_seat_stays_open_between_requests_until_it_is_dropped() {
+        let (_, screen, guard) = pretend::rig();
+        let service = Service::new(guard.clone(), screen.clone());
+        let _door = open(&service, None).unwrap();
+        let seat = service.seat().unwrap();
+        let address = seat.address.clone();
+        assert!(knock(&address).is_some() && service.now().is_none());
+        let ticket = guard.begin_talking().unwrap();
+        service.sit(ticket, Arc::new(Hands::new(guard, screen, None)));
+        assert!(service.now().is_some());
+        service.stand();
+        assert!(service.now().is_none());
+        assert!(knock(&address).is_some());
+        drop(seat);
+        assert!(knock(&address).is_none());
     }
 }

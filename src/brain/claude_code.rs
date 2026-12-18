@@ -5,7 +5,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdin, Command, Stdio},
     sync::{
         Arc,
         mpsc::{Receiver, RecvTimeoutError, Sender, channel},
@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use super::{Ending, on_path, program, work::TURN};
 use crate::{
-    door::{self, Service},
+    door::{self, Service, Visit},
     guard::{Guard, Ticket},
     hands::{self, Hands},
     system::System,
@@ -122,6 +122,8 @@ fn command(file: &Path, about: &str, session: Option<&str>, tools: Option<&Path>
     let mut command = Command::new(file);
     command
         .args(["--print", "--output-format", "stream-json", "--verbose"])
+        // Messages arrive one by one, while it stays open.
+        .args(["--input-format", "stream-json"])
         .arg("--include-partial-messages")
         .args(["--model", "sonnet", "--effort", "low"])
         // None of its own tools, no plugins, no personal or project settings.
@@ -144,10 +146,23 @@ fn command(file: &Path, about: &str, session: Option<&str>, tools: Option<&Path>
     command
 }
 
+/// Claude Code, open between messages. Dropping it ends the program first,
+/// then closes its way in.
+struct Warm {
+    running: Running,
+    input: ChildStdin,
+    lines: Receiver<Line>,
+    /// What it was started with. Anything else needs a new start.
+    about: String,
+    acts: bool,
+    _inside: Option<(Visit, Note)>,
+}
+
 pub struct ClaudeCode {
     system: Arc<dyn System>,
     service: Arc<Service>,
     session: Option<String>,
+    warm: Option<Warm>,
 }
 
 impl ClaudeCode {
@@ -156,7 +171,70 @@ impl ClaudeCode {
             system,
             service,
             session: None,
+            warm: None,
         }
+    }
+
+    /// Start it now if it is not open, so the next message need not wait.
+    pub fn warm_up(&mut self, about: &str, acts: bool) -> Result<(), String> {
+        if let Some(warm) = &mut self.warm
+            && warm.about == about
+            && warm.acts == acts
+            && matches!(warm.running.0.try_wait(), Ok(None))
+        {
+            return Ok(());
+        }
+        self.warm = None;
+        const NO_FOLDER: &str = "I could not write in my own folder.";
+        let folder = self
+            .system
+            .data_folder()
+            .ok_or(NO_FOLDER)?
+            .join("claude-code");
+        fs::create_dir_all(&folder).map_err(|_| NO_FOLDER)?;
+        let mut inside = None;
+        if acts {
+            let visit = self.service.seat()?;
+            let note = Note(folder.join("mikuda-tools.json"));
+            let us = std::env::current_exe().map_err(|_| NO_FOLDER)?;
+            let tools = json!({"mcpServers": {"mikuda": {
+                "type": "stdio",
+                "command": us,
+                "args": ["mcp"],
+                "env": {door::ADDRESS: visit.address.clone()},
+            }}});
+            fs::write(&note.0, tools.to_string()).map_err(|_| NO_FOLDER)?;
+            inside = Some((visit, note));
+        }
+        let tools = inside.as_ref().map(|(_, note)| note.0.as_path());
+        let file = find().ok_or("Claude Code is not installed.")?;
+        let mut running = command(&file, about, self.session.as_deref(), tools)
+            // Away from any project.
+            .current_dir(&folder)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(Running)
+            .map_err(|_| "Claude Code could not be started.")?;
+        self.system.keep_with_us(&running.0);
+        let input = running
+            .0
+            .stdin
+            .take()
+            .ok_or("Claude Code could not be started.")?;
+        let output = running.0.stdout.take().ok_or("Claude Code said nothing.")?;
+        let (give, lines) = channel();
+        thread::spawn(move || pass_on(output, &give));
+        self.warm = Some(Warm {
+            running,
+            input,
+            lines,
+            about: about.into(),
+            acts,
+            _inside: inside,
+        });
+        Ok(())
     }
 
     pub fn run(
@@ -183,103 +261,100 @@ impl ClaudeCode {
         request: &str,
         ending: &mut Ending,
     ) -> Result<(), String> {
-        const NO_FOLDER: &str = "I could not write in my own folder.";
-        let folder = self
-            .system
-            .data_folder()
-            .ok_or(NO_FOLDER)?
-            .join("claude-code");
-        fs::create_dir_all(&folder).map_err(|_| NO_FOLDER)?;
+        self.warm_up(about, hands.is_some())?;
         let mut request = request.to_string();
-        // Both must live until the program has ended.
-        let mut inside = None;
-        if let Some(hands) = hands {
-            let visit = self.service.let_in(ticket, hands)?;
-            let note = Note(folder.join("mikuda-tools.json"));
-            let us = std::env::current_exe().map_err(|_| NO_FOLDER)?;
-            let tools = json!({"mcpServers": {"mikuda": {
-                "type": "stdio",
-                "command": us,
-                "args": ["mcp"],
-                "env": {door::ADDRESS: visit.address.clone()},
-            }}});
-            fs::write(&note.0, tools.to_string()).map_err(|_| NO_FOLDER)?;
+        if hands.is_some() {
             request += "\n\n";
             request += &hands::open_windows(guard);
-            inside = Some((visit, note));
         }
-        let tools = inside.as_ref().map(|(_, note)| note.0.as_path());
-        let file = find().ok_or("Claude Code is not installed.")?;
-        let mut running = command(&file, about, self.session.as_deref(), tools)
-            // Away from any project.
-            .current_dir(&folder)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map(Running)
-            .map_err(|_| "Claude Code could not be started.")?;
-        self.system.keep_with_us(&running.0);
-        // The request goes in here, so it is in no list of running programs.
-        if let Some(mut input) = running.0.stdin.take() {
-            let _ = input.write_all(request.as_bytes());
+        let Some(warm) = self.warm.as_mut() else {
+            return Err("Claude Code could not be started.".into());
+        };
+        // Lines from before this request: only the conversation's id counts.
+        while let Ok(line) = warm.lines.try_recv() {
+            if let Line::Session(id) = line
+                && !id.is_empty()
+            {
+                self.session = Some(id);
+            }
         }
-        let output = running.0.stdout.take().ok_or("Claude Code said nothing.")?;
-        let (give, lines) = channel();
-        thread::spawn(move || pass_on(output, &give));
-        self.listen(guard, ticket, &lines, ending)
+        if let Some(hands) = hands {
+            self.service.sit(ticket, hands);
+        }
+        let message = json!({"type": "user", "message": {"role": "user", "content": request}});
+        let sent = writeln!(warm.input, "{message}").and_then(|()| warm.input.flush());
+        let result = match sent {
+            Ok(()) => listen(
+                &self.service,
+                guard,
+                ticket,
+                &warm.lines,
+                ending,
+                &mut self.session,
+            ),
+            Err(_) => Err("Claude Code ended before it had answered.".into()),
+        };
+        self.service.stand();
+        // Stopped, taken over or broken: end it at once, so it does nothing
+        // more. The next message starts it again, in the same conversation.
+        if result.is_err() || !ending.finished {
+            self.warm = None;
+        }
+        result
     }
+}
 
-    fn listen(
-        &mut self,
-        guard: &Guard,
-        ticket: Ticket,
-        lines: &Receiver<Line>,
-        ending: &mut Ending,
-    ) -> Result<(), String> {
-        let mut said = String::new();
-        let mut silent = Duration::ZERO;
-        loop {
-            // Stopped or taken over: leaving here ends the program.
-            if guard.is_over(ticket) {
+/// Read its lines until this request is answered.
+fn listen(
+    service: &Service,
+    guard: &Guard,
+    ticket: Ticket,
+    lines: &Receiver<Line>,
+    ending: &mut Ending,
+    session: &mut Option<String>,
+) -> Result<(), String> {
+    let mut said = String::new();
+    let mut silent = Duration::ZERO;
+    loop {
+        // Stopped or taken over: leaving here ends the program.
+        if guard.is_over(ticket) {
+            return Ok(());
+        }
+        let start = Instant::now();
+        let line = lines.recv_timeout(TURN);
+        silent = if line.is_ok() || service.busy() {
+            Duration::ZERO
+        } else {
+            silent + start.elapsed()
+        };
+        match line {
+            Ok(Line::Session(id)) if !id.is_empty() => *session = Some(id),
+            Ok(Line::NewMessage) => {
+                ending.replies += 1;
+                said.clear();
+            }
+            Ok(Line::Words(words)) => {
+                said += &words;
+                service.display().say(said.trim());
+            }
+            Ok(Line::End(Ok(answer))) => {
+                ending.answer = answer.trim().into();
+                ending.finished = true;
                 return Ok(());
             }
-            let start = Instant::now();
-            let line = lines.recv_timeout(TURN);
-            silent = if line.is_ok() || self.service.busy() {
-                Duration::ZERO
-            } else {
-                silent + start.elapsed()
-            };
-            match line {
-                Ok(Line::Session(id)) if !id.is_empty() => self.session = Some(id),
-                Ok(Line::NewMessage) => {
-                    ending.replies += 1;
-                    said.clear();
-                }
-                Ok(Line::Words(words)) => {
-                    said += &words;
-                    self.service.display().say(said.trim());
-                }
-                Ok(Line::End(Ok(answer))) => {
-                    ending.answer = answer.trim().into();
-                    ending.finished = true;
-                    return Ok(());
-                }
-                Ok(Line::End(Err(why))) => {
-                    // A conversation that failed may fail again.
-                    self.session = None;
-                    return Err(why);
-                }
-                Ok(_) => {}
-                Err(RecvTimeoutError::Disconnected) => {
-                    self.session = None;
-                    return Err("Claude Code ended before it had answered.".into());
-                }
-                Err(RecvTimeoutError::Timeout) if silent < SILENCE => {}
-                Err(RecvTimeoutError::Timeout) => {
-                    return Err("Claude Code took too long to answer.".into());
-                }
+            Ok(Line::End(Err(why))) => {
+                // A conversation that failed may fail again.
+                *session = None;
+                return Err(why);
+            }
+            Ok(_) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                *session = None;
+                return Err("Claude Code ended before it had answered.".into());
+            }
+            Err(RecvTimeoutError::Timeout) if silent < SILENCE => {}
+            Err(RecvTimeoutError::Timeout) => {
+                return Err("Claude Code took too long to answer.".into());
             }
         }
     }

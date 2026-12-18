@@ -38,7 +38,8 @@ const ABOUT: &str = "Mikuda sees and uses this person's own computer. Look first
 /// Who is on the other side.
 pub enum Visitor {
     /// The brain the user chose, doing the user's request.
-    Inside { ticket: Ticket, hands: Arc<Hands> },
+    /// It acts for whichever request sits in the door now.
+    Inside,
     /// Some other assistant on this PC.
     Outside,
 }
@@ -107,7 +108,7 @@ pub fn serve(
     output: impl Write + Send + 'static,
     visitor: Visitor,
 ) {
-    let inside = matches!(visitor, Visitor::Inside { .. });
+    let inside = matches!(visitor, Visitor::Inside);
     let talk = Arc::new(Talk {
         service: service.clone(),
         output: Mutex::new(output),
@@ -321,7 +322,10 @@ fn work<W: Write>(talk: &Talk<W>, waiting: &Receiver<Waiting>, visitor: &Visitor
             Answer::failed("Not done. Everything was stopped.")
         } else {
             let result = talk.service.while_busy(|| match visitor {
-                Visitor::Inside { ticket, hands } => hands.run(*ticket, next.call),
+                Visitor::Inside => match talk.service.now() {
+                    Some((ticket, hands)) => hands.run(ticket, next.call),
+                    None => Err(Trouble::Ended),
+                },
                 Visitor::Outside => {
                     let result = visit(talk, &mut outside, next.call);
                     // It hears this now, so the next message does not need to.

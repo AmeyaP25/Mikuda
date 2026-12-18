@@ -1180,3 +1180,39 @@ fn only_a_whole_forget_request_forgets() {
         assert!(!super::forget(no), "{no}");
     }
 }
+
+#[test]
+fn the_chosen_brain_acts_only_while_a_request_sits_in_its_seat() {
+    let (desk, screen, guard) = pretend::rig();
+    let service = Service::new(guard.clone(), screen.clone());
+    let _door = crate::door::open(&service, None).unwrap();
+    let _seat = service.seat().unwrap();
+    let (to, from) = channel();
+    let (give, lines) = channel();
+    let inside = service.clone();
+    let serving = thread::spawn(move || {
+        let input = BufReader::new(Pipe(from, Vec::new()));
+        mcp::serve(&inside, input, Lines(give, Vec::new()), Visitor::Inside);
+    });
+    let mut client = Client {
+        desk,
+        screen: screen.clone(),
+        guard: guard.clone(),
+        to: Some(to),
+        lines,
+        serving: Some(serving),
+    };
+    // Open between requests, it can do nothing.
+    client.tool(1, "look", json!({}));
+    assert!(client.text().contains("over"));
+    let ticket = guard.begin_talking().unwrap();
+    service.sit(ticket, Arc::new(Hands::new(guard.clone(), screen, None)));
+    client.tool(2, "look", json!({}));
+    assert!(client.text().contains("Picture 1"));
+    service.stand();
+    guard.finish(ticket);
+    client.tool(3, "look", json!({}));
+    assert!(client.text().contains("over"));
+    assert!(client.desk.world().sent.is_empty());
+    client.close();
+}

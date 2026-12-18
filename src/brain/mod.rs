@@ -270,6 +270,12 @@ impl Worker {
             llama: None,
             notes: Arc::default(),
         };
+        // Open Claude Code now, so the first message need not wait for it.
+        if self.brains && Choice::saved(&*self.system) == Some(Choice::ClaudeCode) {
+            kept.choice = Some(Choice::ClaudeCode);
+            let acts = self.guard.may_act();
+            let _ = kept.code.warm_up(&about(acts), acts);
+        }
         while let Ok(mut request) = requests.recv() {
             // Only the newest counts.
             while let Ok(newer) = requests.try_recv() {
@@ -402,7 +408,7 @@ impl Worker {
         let Ok(ticket) = self.guard.begin_words() else {
             return;
         };
-        let said = "I forgot what we did.";
+        let said = "I forgot what we did. This is a new session.";
         self.service.display().say(said);
         self.guard.finish(ticket);
         self.story.add(Who::Mikuda, said, None);
@@ -565,6 +571,15 @@ fn forget(request: &str) -> bool {
             | "forget all that"
             | "forget what we did"
             | "forget what you did"
+            | "forget the session"
+            | "clear the session"
+            | "clear session"
+            | "clear the chat"
+            | "new session"
+            | "new chat"
+            | "start a new session"
+            | "start a new chat"
+            | "start over"
     )
 }
 
