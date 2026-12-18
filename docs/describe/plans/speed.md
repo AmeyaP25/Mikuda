@@ -40,6 +40,8 @@ Aim: faster than by hand, where that is possible.
 | The best picture size for each brain | 10 |
 | Saved routines | 10 |
 
+**Phase F** (roadmap section 6) does the cloud parts of this first: the screen as text, a plan in one answer, short ways, warm brains.
+
 The safety check in N2 already asks Windows for the name of one button. Build it so that phase 10 can grow it into the full list.
 
 ## 4. Measure, do not guess

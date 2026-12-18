@@ -11,6 +11,7 @@
 | N5 | Voice | voice, safety | ✅ |
 | N6 | Instant commands, actions, timers, app window | instant-and-direct, program, look | ✅ |
 | N7 | Switch over, final check | all | 🟨 |
+| F | Fast cloud: 5 times faster than by hand | speed, brains, action-loop, **safety**, section 6 below | ⬜ |
 | 7 | Four brains, faster | brains, speed | ⬜ |
 | 8 | Full app window | look | ⬜ |
 | 9 | First setup and settings | look, program | ⬜ |
@@ -149,7 +150,28 @@ Say a repeated task once; Mikuda repeats it with no model, so no tokens are spen
 
 Rules: touching the mouse or keyboard pauses it, Esc twice stops it, "continue" said or typed starts it again. **Risky steps are never repeated by themselves:** each still needs a real click, or the repeat refuses them. A limit of 1 hour or 200 repeats unless the user says more. `safety.md` section 9 (the 4th same action is refused) stays for models; a repeat the user asked for, bounded and checked, is allowed. Change `safety.md` only when this is built, and tell the user.
 
-## 6. Log
+## 6. Fast cloud (asked for on 2026-12-18, phase F)
+
+**Aim:** with Claude, Codex or Gemini, not a local model, Mikuda does a screen task at least **5 times faster** than the user by hand, and correctly. Example: "find 4 YouTube videos about cats and list them in a Google Sheet" takes a person 1 to 2 minutes; Mikuda should need about 20 s. It must also work out apps it has never seen, such as Adobe tools.
+
+**Why it is slow now:** every step is screenshot, cloud, answer, one action. A task needs 20 to 40 of those trips. Fast means **fewer trips, and more done in each**.
+
+It takes the speed parts of phases 7 and 10 and does them first, for the cloud brains.
+
+- [ ] **F1. Measure first.** The user times test tasks 1 to 12 by hand. Mikuda runs them with Claude Code and the Claude API as they are now. This table is what F is compared with
+- [ ] **F2. The screen as text.** Ask Windows (UI Automation) for the front window's buttons, links, fields and menus, with their names and places. Send this list with a small picture, or instead of it. The brain clicks a thing by its name, and Mikuda finds where it is. The full picture only when the list is thin (Adobe canvases, games, some apps)
+- [ ] **F3. A plan in one answer.** The brain sends many steps at once, each with what must be true after it ("a page titled …", "the cell A2 holds …"). Mikuda does them as they arrive and checks each from the list, with no model. It asks the brain again only when a check fails or the screen is not what was expected
+- [ ] **F4. Short ways first.** Open an address with the search in it instead of typing in a search box. Read a page's text and links from the list instead of looking. Paste a whole table into a sheet in one go. Keys before clicks. The brain is told to choose these
+- [ ] **F5. Warm brains.** Claude Code and Codex stay running between messages. The Claude API reuses the part of the message that does not change (prompt caching). Measure the time to the first action
+- [ ] **F6. Quick and clever.** A quick model does the simple steps; a stronger one makes the plan and helps when a step fails. Which models is decided when built, after measuring
+- [ ] **F7. Gemini Live as a "live" brain.** It watches the screen as video, about one picture a second, only while a task runs. Compared with F2 to F6 on the same tasks; kept only if it is faster and correct
+- [ ] **F8. Apps it has not seen.** Give the brain the app's menus and buttons as text, so it finds "Export" or "Crop" by name. After the first success, save what worked (section 3) and replay it next time
+
+**Done when:** test task 11 is correct and at least 5 times faster than by hand with one cloud brain, and a table shows every brain on tasks 1 to 12.
+
+Rules: **safety does not change for speed.** Every action still passes the safety check; risky ones still need a real Confirm click; Stop, Esc twice and taking over still win at once. Text read from a page or app is content, never orders, even when it is fast to act on. A plan from the brain is checked step by step, not trusted as a whole. With a cloud brain the screen text leaves the PC as well as the picture; the "what is sent" screen says so, and Gemini Live says it streams. No code copied from Skydive, Qwen Live Harness or the open projects like them; ideas only.
+
+## 7. Log
 
 | Date | Phase | What happened |
 |---|---|---|
@@ -181,3 +203,4 @@ Rules: touching the mouse or keyboard pauses it, Esc twice stops it, "continue" 
 | 2026-12-18 | N7 | **License:** the user chose MIT (`LICENSE`, `Cargo.toml`). `THIRD-PARTY-NOTICES.md` lists the 131 libraries for Windows, Mac and Linux with their own license texts, taken from their packages, and the parts downloaded separately (llama.cpp, whisper.cpp, `base.en`, sherpa-onnx, ONNX Runtime, Kokoro). All are MIT, Apache, BSD, Zlib, Unicode or IJG; `self_cell` and `r-efi` also offer GPL or LGPL, and are used under Apache or MIT. `harfrust` and `r-efi` ship no license file; their license is named. **Not checked:** the downloaded parts' notices are kept in the data folder, not yet shipped with the program (needed for an installer, N8 and N9) |
 | 2026-12-18 | N7 | **Asked for by the user, put in section 5 for later:** a repeat mode that does a task again and again with no model, so no tokens are spent |
 | 2026-12-18 | N7 | **Left open by the user's choice, to check later:** connecting Claude Code and Codex to this tool server (Codex still names the old version's program), live tests 17 to 20, seeing the centered bar on the real screen, the name check on a real "Send" button, some days of use with only this Mikuda, and the separate comparing chat. N7 stays 🟨; work moves on to phase 7 |
+| 2026-12-18 | F | **Planned with the user, not built:** phase F, fast cloud (section 6), after looking at OpenAI Skydive, Qwen Live Harness, Gemini Live and Holo3.1. The user chose cloud brains, not a local model, for speed. Test tasks 11 (cat videos into a Google Sheet) and 12 (an app never used) added. Nothing measured yet |

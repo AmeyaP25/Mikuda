@@ -14,6 +14,8 @@
 | 8 | Open the Display page in Windows Settings | The page shows | Settings closed |
 | 9 | Copy the address of this browser tab and paste it into Notepad | The address is there | A page open, Notepad empty |
 | 10 | Open a new browser tab and go to wikipedia.org | Wikipedia is in a new tab | Browser with one tab |
+| 11 | Find 4 YouTube videos about cats and list their titles and links in a new Google Sheet | A sheet with 4 rows, each a real cat video with its link | Browser open, signed in to Google |
+| 12 | In an app the user has never used with Mikuda, a small job the user picks (for example: crop this picture to a square) | The user says it is right | The app open with a file |
 
 **By hand:** start a stopwatch, do it, stop when "Done when" is true.
 
