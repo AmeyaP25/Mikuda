@@ -13,14 +13,14 @@ use windows::Win32::{
     System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
     UI::Accessibility::{
         AutomationElementMode_None, CUIAutomation, IUIAutomation, IUIAutomationElement,
-        IUIAutomationValuePattern, TreeScope_Descendants, UIA_BoundingRectanglePropertyId,
-        UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId,
-        UIA_ControlTypePropertyId, UIA_DataItemControlTypeId, UIA_EditControlTypeId,
-        UIA_HyperlinkControlTypeId, UIA_IsOffscreenPropertyId, UIA_ListItemControlTypeId,
-        UIA_MenuItemControlTypeId, UIA_NamePropertyId, UIA_RadioButtonControlTypeId,
-        UIA_SliderControlTypeId, UIA_SplitButtonControlTypeId, UIA_TabItemControlTypeId,
-        UIA_TextControlTypeId, UIA_TreeItemControlTypeId, UIA_ValuePatternId,
-        UIA_ValueValuePropertyId,
+        IUIAutomationValuePattern, TreeScope_Descendants, UIA_AcceleratorKeyPropertyId,
+        UIA_BoundingRectanglePropertyId, UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId,
+        UIA_ComboBoxControlTypeId, UIA_ControlTypePropertyId, UIA_DataItemControlTypeId,
+        UIA_EditControlTypeId, UIA_HyperlinkControlTypeId, UIA_IsOffscreenPropertyId,
+        UIA_ListItemControlTypeId, UIA_MenuItemControlTypeId, UIA_NamePropertyId,
+        UIA_RadioButtonControlTypeId, UIA_SliderControlTypeId, UIA_SplitButtonControlTypeId,
+        UIA_TabItemControlTypeId, UIA_TextControlTypeId, UIA_TreeItemControlTypeId,
+        UIA_ValuePatternId, UIA_ValueValuePropertyId,
     },
 };
 
@@ -91,6 +91,7 @@ fn list(automation: &IUIAutomation, window: usize) -> Option<Vec<Thing>> {
             UIA_BoundingRectanglePropertyId,
             UIA_IsOffscreenPropertyId,
             UIA_ValueValuePropertyId,
+            UIA_AcceleratorKeyPropertyId,
         ] {
             cache.AddProperty(property).ok()?;
         }
@@ -128,10 +129,16 @@ fn list(automation: &IUIAutomation, window: usize) -> Option<Vec<Thing>> {
                 continue;
             };
             let address = address(&element, kind, &name);
+            let keys = element
+                .CachedAcceleratorKey()
+                .map(|keys| String::from_utf16_lossy(&keys).trim().to_string())
+                .ok()
+                .filter(|keys| !keys.is_empty());
             things.push(Thing {
                 kind,
                 name,
                 address,
+                keys,
                 area: Rect {
                     x: area.left,
                     y: area.top,

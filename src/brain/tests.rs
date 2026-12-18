@@ -1100,6 +1100,7 @@ fn the_work_memory_keeps_pages_seen_opened_and_text_typed() {
         kind,
         name: name.into(),
         address: Some(address.into()),
+        keys: None,
         area: Rect {
             x,
             y: 200,
@@ -1215,4 +1216,32 @@ fn the_chosen_brain_acts_only_while_a_request_sits_in_its_seat() {
     assert!(client.text().contains("over"));
     assert!(client.desk.world().sent.is_empty());
     client.close();
+}
+
+#[test]
+fn a_things_own_shortcut_is_listed() {
+    use crate::{screen::Rect, system::Thing};
+    let rig = rig();
+    rig.desk.world().things = vec![Thing {
+        kind: "menu item",
+        name: "Export".into(),
+        address: None,
+        keys: Some("Ctrl+Shift+E".into()),
+        area: Rect {
+            x: 200,
+            y: 200,
+            width: 100,
+            height: 30,
+        },
+    }];
+    let look = rig
+        .hands
+        .run(rig.ticket, hands::read("look", &json!({})))
+        .unwrap();
+    assert!(
+        look.text
+            .contains("- menu item \"Export\" keys \"Ctrl+Shift+E\" 0.195,"),
+        "{}",
+        look.text
+    );
 }

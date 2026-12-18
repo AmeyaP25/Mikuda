@@ -221,6 +221,11 @@ fn about(acts: bool) -> String {
          - Each picture comes with a list of the things in the front window from Windows, with \
          their exact places. Click at those places when the thing is listed; use the picture for \
          the rest. When the job is about how something looks, look with size 1568.\n\
+         - Use the shortcuts of the app in front before clicking: Chrome's in Chrome, Figma's in \
+         Figma, Excel's in Excel, and so on; things in the list may show their own keys. In a \
+         browser the tabs are in the list: Ctrl+1 to Ctrl+8 goes to a tab, Ctrl+9 to the last, \
+         Ctrl+W closes the one in front. To close several tabs, send the keys in one act with \
+         steps. The same action is done at most 3 times in a row; the 4th is refused.\n\
          - Short ways: open an address directly, such as https://sheets.new for a new Google Sheet, or \
          a search address such as https://www.youtube.com/results?search_query=cats. Links in \
          the list say where they go: to open several, open each address as a website in one \

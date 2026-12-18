@@ -134,6 +134,8 @@ pub struct Thing {
     /// Where a link goes, or the page in a browser's address bar. Nothing
     /// else: other fields may hold private text.
     pub address: Option<String>,
+    /// Its own shortcut, such as Ctrl+S, if the app gives one.
+    pub keys: Option<String>,
     pub area: Rect,
 }
 

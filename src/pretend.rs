@@ -373,6 +373,7 @@ impl System for Pretend {
                     kind: "button",
                     name: name.clone(),
                     address: None,
+                    keys: None,
                     area: *area,
                 })
                 .chain(world.things.iter().cloned())
