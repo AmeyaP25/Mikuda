@@ -55,6 +55,41 @@ pub fn windows() -> Result<(), String> {
     Ok(())
 }
 
+/// What Windows can name in the front window, after 3 seconds to switch to it.
+/// Only reads: nothing is clicked, typed or sent anywhere.
+pub fn screen_text() -> Result<(), String> {
+    let system = system::current();
+    for left in (1..=3).rev() {
+        println!("Click the window to read. Reading in {left}...");
+        system.sleep(Duration::from_secs(1));
+    }
+    let front = system.front().ok_or("No window is in front.")?;
+    let start = system.now();
+    let things = system.things(&front);
+    let took = system.now().saturating_sub(start).as_millis();
+    println!("{}, title {:?}", front.app, front.title);
+    let Some(things) = things else {
+        println!("Windows did not answer within the time limit ({took} ms).");
+        return Ok(());
+    };
+    let mut named = 0;
+    for thing in &things {
+        let name: String = thing.name.split_whitespace().collect::<Vec<_>>().join(" ");
+        if name.is_empty() && thing.kind != "field" {
+            continue;
+        }
+        named += 1;
+        let (x, y) = thing.area.middle();
+        let name: String = name.chars().take(80).collect();
+        println!("{:<10} {x:>5},{y:<5} {name}", thing.kind);
+    }
+    println!(
+        "{named} named of {} things, read in {took} ms.",
+        things.len()
+    );
+    Ok(())
+}
+
 fn in_words(trouble: Trouble, guard: &Guard) -> String {
     match trouble {
         Trouble::Refused(why) => why,

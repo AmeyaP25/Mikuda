@@ -11,7 +11,7 @@
 | N5 | Voice | voice, safety | ✅ |
 | N6 | Instant commands, actions, timers, app window | instant-and-direct, program, look | ✅ |
 | N7 | Switch over, final check | all | 🟨 |
-| F | Fast cloud: 5 times faster than by hand | speed, brains, action-loop, **safety**, section 6 below | ⬜ |
+| F | Fast cloud: 5 times faster than by hand | speed, brains, action-loop, **safety**, section 6 below | 🟨 |
 | 7 | Four brains, faster | brains, speed | ⬜ |
 | 8 | Full app window | look | ⬜ |
 | 9 | First setup and settings | look, program | ⬜ |
@@ -165,6 +165,8 @@ It takes the speed parts of phases 7 and 10 and does them first, for the cloud b
 - [ ] **F5. Warm brains.** Claude Code and Codex stay running between messages. The Claude API reuses the part of the message that does not change (prompt caching). Measure the time to the first action
 - [ ] **F6. Quick and clever.** A quick model does the simple steps; a stronger one makes the plan and helps when a step fails. Which models is decided when built, after measuring
 - [ ] **F7. Gemini Live as a "live" brain.** It watches the screen as video, about one picture a second, only while a task runs. Compared with F2 to F6 on the same tasks; kept only if it is faster and correct
+- [ ] **F9. Live steps.** While it works, the bar and the app window show short steps as they happen: "Searching YouTube… Found 4 videos… Filling the sheet ✓". They come from the plan in F3, so they cost no extra model trip. A failed step shows in plain words
+- [ ] **F10. Change course by voice.** During a task the user says "no, dogs instead" or "make it 6". Mikuda finishes or stops the action in progress (never half a click or half a word), tells the brain what was already done, and goes on with the change, without starting over. Only the user's microphone counts, the same as every command. "Stop" still stops everything at once
 - [ ] **F8. Apps it has not seen.** Give the brain the app's menus and buttons as text, so it finds "Export" or "Crop" by name. After the first success, save what worked (section 3) and replay it next time
 
 **Done when:** test task 11 is correct and at least 5 times faster than by hand with one cloud brain, and a table shows every brain on tasks 1 to 12.
@@ -204,3 +206,5 @@ Rules: **safety does not change for speed.** Every action still passes the safet
 | 2026-12-18 | N7 | **Asked for by the user, put in section 5 for later:** a repeat mode that does a task again and again with no model, so no tokens are spent |
 | 2026-12-18 | N7 | **Left open by the user's choice, to check later:** connecting Claude Code and Codex to this tool server (Codex still names the old version's program), live tests 17 to 20, seeing the centered bar on the real screen, the name check on a real "Send" button, some days of use with only this Mikuda, and the separate comparing chat. N7 stays 🟨; work moves on to phase 7 |
 | 2026-12-18 | F | **Planned with the user, not built:** phase F, fast cloud (section 6), after looking at OpenAI Skydive, Qwen Live Harness, Gemini Live and Holo3.1. The user chose cloud brains, not a local model, for speed. Test tasks 11 (cat videos into a Google Sheet) and 12 (an app never used) added. Nothing measured yet |
+| 2026-12-18 | F | **Asked for by the user, added to F:** live steps (F9) and changing course by voice (F10) |
+| 2026-12-18 | F2 | Built: `System::things` asks Windows (UI Automation, one call with a cache, on its own thread, at most 0.7 s and 400 things) for the front window's buttons, links, fields, menus, tabs, list items, cells and text, with their places. Every picture to a brain now comes with this list: kind, name in quotes, and the middle as x, y of that picture; nameless and off-screen things and text that repeats what holds it are left out, at most 9,000 characters. The brain is told to click at those places and to look with size 1568 when the job is about how something looks. The brain picker now says that text of the screen goes to the cloud as well. New command `try screen-text` (only reads). Mac and Linux say "none" for now. On Windows: format, lint, 183 tests and release build pass; lint also passes for the Mac target. No new library; the program stays 5.5 MB. **Not tested:** anything on the real screen (live tests 36 and 37): whether Chrome, Sheets and Adobe apps give their things, how long the call takes, and whether it makes the brain faster or more exact; the Linux lint and the GitHub builds of this commit. **To watch:** the list adds up to 0.7 s to each picture; a window that never answers keeps the list thread busy, and later lists are then skipped |

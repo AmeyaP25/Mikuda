@@ -13,8 +13,8 @@ use crate::{
     input::Input,
     screen::{Monitor, Picture, Rect},
     system::{
-        Abilities, Caught, Files, Front, Launch, OpenWindow, PIECE, Place, Speaker, System, Touch,
-        WindowAction,
+        Abilities, Caught, Files, Front, Launch, OpenWindow, PIECE, Place, Speaker, System, Thing,
+        Touch, WindowAction,
     },
 };
 
@@ -356,6 +356,23 @@ impl System for Pretend {
             .iter()
             .find(|(area, _)| area.contains(x, y))
             .map(|(_, name)| name.clone())
+    }
+
+    /// The named places, as buttons, while a window is in front.
+    fn things(&self, _window: &Front) -> Option<Vec<Thing>> {
+        let world = self.world();
+        world.front.as_ref()?;
+        Some(
+            world
+                .names
+                .iter()
+                .map(|(area, name)| Thing {
+                    kind: "button",
+                    name: name.clone(),
+                    area: *area,
+                })
+                .collect(),
+        )
     }
 
     fn windows(&self) -> Vec<OpenWindow> {

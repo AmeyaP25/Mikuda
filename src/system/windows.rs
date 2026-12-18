@@ -13,6 +13,7 @@ mod single;
 mod sound;
 mod stage;
 mod talk_key;
+mod things;
 mod voice_process;
 mod watch;
 
@@ -33,8 +34,8 @@ use windows_sys::Win32::UI::{
 };
 
 use super::{
-    Abilities, Caught, CloseAsked, Files, Front, Launch, OpenWindow, Speaker, Stage, System, Touch,
-    WindowAction,
+    Abilities, Caught, CloseAsked, Files, Front, Launch, OpenWindow, Speaker, Stage, System, Thing,
+    Touch, WindowAction,
 };
 use crate::{
     guard::Inbox,
@@ -144,6 +145,10 @@ impl System for Windows {
 
     fn area_at(&self, x: i32, y: i32) -> Option<Rect> {
         names::area(x, y)
+    }
+
+    fn things(&self, window: &Front) -> Option<Vec<Thing>> {
+        things::in_window(&window.id)
     }
 
     fn font(&self) -> Option<&'static str> {

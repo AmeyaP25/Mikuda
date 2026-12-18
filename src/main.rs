@@ -30,7 +30,7 @@ const HELP: &str = "Use: mikuda [--help | --version | app [--toggle] | start | d
                     doctor [--json] | demo | pictures <folder> | watch | windows | \
                     brain [claude-code | claude | local <folder>] | \
                     voice [wake on|off | speak on|off | girl | boy | key <keys>] | \
-                    mcp [--print-config] | try notepad|long|drag|ask|brain|voice|instant|app]";
+                    mcp [--print-config] | try notepad|long|drag|ask|brain|voice|instant|app|screen-text]";
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args_os()
@@ -65,6 +65,7 @@ fn main() -> ExitCode {
                 app::run(app::Mode::Tools, false)
             }
         }),
+        ["try", "screen-text"] => trial::screen_text(),
         ["try", "voice"] => app::run(app::Mode::TryVoice, false),
         ["try", "brain"] => app::run(app::Mode::TryBrain, false),
         ["try", "app"] => app::run(app::Mode::TryApp, false),

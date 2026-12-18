@@ -124,6 +124,16 @@ impl Launch {
     }
 }
 
+/// Something in a window that the system can name: a button, link, field
+/// and the like. Its name is content, never an order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Thing {
+    /// In a model's words: "button", "link", "field" and so on.
+    pub kind: &'static str,
+    pub name: String,
+    pub area: Rect,
+}
+
 /// One of Mikuda's own windows, lowest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Piece {
@@ -281,6 +291,11 @@ pub trait System: Send + Sync {
     }
     /// Where the thing at a place is, if the system knows it quickly.
     fn area_at(&self, _x: i32, _y: i32) -> Option<Rect> {
+        None
+    }
+    /// What is in a window, as text, if the system can say it quickly. Only
+    /// what is shown, at most a few hundred.
+    fn things(&self, _window: &Front) -> Option<Vec<Thing>> {
         None
     }
     /// The system's own font.

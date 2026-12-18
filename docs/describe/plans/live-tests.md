@@ -78,3 +78,10 @@ Each one switches on only after its steps pass. All three were switched on on 20
 | 33 | `target\release\mikuda.exe doctor` | A readable health check, no errors | ✅ |
 | 34 | After the abilities are on: `target\release\mikuda.exe do "open calculator"` | Calculator opens, the answer prints | ✅ |
 | 35 | Leave `start` open 10 minutes; look at its memory in Task Manager | Note the number | ✅ |
+
+## F: fast cloud
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 36 | `target\release\mikuda.exe try screen-text`, then click a window within 3 s. Try Notepad, File Explorer, YouTube search results in the browser, a Google Sheet, and one Adobe or design app | The buttons, links and fields with names that make sense, and the time in ms. Note which apps give few or none | ⬜ |
+| 37 | `try app` with Claude Code: "open youtube and click the first cat video" | It clicks the right video. Note the time and the number of model replies, against live test 16 | ⬜ |

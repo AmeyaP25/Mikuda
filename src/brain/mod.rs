@@ -83,11 +83,11 @@ impl Choice {
     /// Its name, what it costs and where the data goes.
     pub fn about(&self) -> String {
         match self {
-            Self::ClaudeCode => "Claude Code. Uses your Claude plan. Your request and pictures \
-                                 of your screen go to Anthropic."
+            Self::ClaudeCode => "Claude Code. Uses your Claude plan. Your request, and pictures \
+                                 and text of your screen, go to Anthropic."
                 .into(),
-            Self::Claude => "Claude API. Billed to your own key. Your request and pictures of \
-                             your screen go to Anthropic."
+            Self::Claude => "Claude API. Billed to your own key. Your request, and pictures and \
+                             text of your screen, go to Anthropic."
                 .into(),
             Self::Local(path) => format!(
                 "Local model, {}. Free. Nothing leaves this PC.",
@@ -211,6 +211,9 @@ fn about(acts: bool) -> String {
         "- If nothing must be done on the computer, just answer, without looking at the screen.\n\
          - If something must be done, look first, then use the tools, and check the result in the \
          new picture. Give the number of the newest picture with each action.\n\
+         - Each picture comes with a list of the things in the front window from Windows, with \
+         their exact places. Click at those places when the thing is listed; use the picture for \
+         the rest. When the job is about how something looks, look with size 1568.\n\
          - Name what you click by its real label. If the open windows make clear what is meant, \
          use that.\n\
          - Do only what was asked, and nothing more.\n\
