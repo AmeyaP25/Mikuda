@@ -4,12 +4,12 @@
 
 | # | Phase | Read | Status |
 |---|---|---|---|
-| N1 | Empty project on three systems | program, desktop-windows | 🟦 |
+| N1 | Empty project on three systems | program, desktop-windows | ✅ |
 | N2 | See, control and stop safely (Windows) | **safety**, action-loop, desktop-windows | 🟨 |
 | N3 | Character, bar and cursor | look, character-and-bar, safety | 🟦 |
-| N4 | Brains and tool server | brains, tool-server, action-loop, safety | 🟦 |
-| N5 | Voice | voice, safety | 🟦 |
-| N6 | Instant commands, actions, timers, app window | instant-and-direct, program, look | 🟦 |
+| N4 | Brains and tool server | brains, tool-server, action-loop, safety | 🟨 |
+| N5 | Voice | voice, safety | ✅ |
+| N6 | Instant commands, actions, timers, app window | instant-and-direct, program, look | ✅ |
 | N7 | Switch over, final check | all | 🟨 |
 | 7 | Four brains, faster | brains, speed | ⬜ |
 | 8 | Full app window | look | ⬜ |
@@ -49,7 +49,7 @@
 - [x] First the pretend desktop and the safety rules with their tests, then real input (tried on the real computer, 2026-12-18)
 - [ ] Stop, Esc twice, taking over, letting go of keys, asking first with the **name check** (all passed live except the name check, which needs a brain: live test 16)
 - [x] Pictures, several monitors, mouse, keyboard, any language (live tests 5 to 9, 2026-12-18; scaling not checked on its own)
-- [ ] Open windows: list, switch, minimize, close (listing passed live; the rest is live test 24)
+- [x] Open windows: list, switch, minimize, close (live tests 4 and 24, 2026-12-18)
 
 **Done when:** a small command clicks and types in Notepad, and the user can stop or take over at any moment. Until N3 draws Confirm, risky actions are simply refused.
 
@@ -61,23 +61,23 @@
 **Done when:** every state was seen on the real screen, and real Confirm and Stop clicks work.
 
 ### N4: Brains and tool server
-- [ ] The loop, with each action run as it arrives (built, tested only with a pretend brain and desktop)
-- [ ] Local model, Claude API, Claude Code, tool server, task times (built, no real brain was called)
+- [x] The loop, with each action run as it arrives (live test 16 with Claude Code, 2026-12-18)
+- [ ] Local model, Claude API, Claude Code, tool server, task times (Claude Code passed live; the Claude API had no key, no local model was chosen, and Claude Code and Codex were not yet pointed at this tool server)
 
 **Done when:** each brain types a line in Notepad.
 
 ### N5: Voice
-- [ ] Microphone, speech detection, Whisper, name, talk key (built, the real microphone was never opened)
-- [ ] Kokoro, interrupting, follow-ups (built, nothing was played on real speakers)
+- [x] Microphone, speech detection, Whisper, name, talk key (live tests 21 and 23, 2026-12-18)
+- [x] Kokoro, interrupting, follow-ups (live tests 21 to 23, 2026-12-18)
 
 **Done when:** the **user** has a spoken conversation of several turns.
 
 ### N6: Instant commands, actions, timers, app window
-- [ ] Instant commands: keys, typing, scroll, windows, open and quit apps, search (built, tested only on a pretend desktop)
-- [ ] File actions with Confirm and undo: zip, unzip, rename, move, copy, recycle, open, show, pictures, PDF (built, tested in temporary folders and a pretend Recycle Bin)
-- [ ] Timers and reminders that ring after a restart or sleep (built, the real beep was never heard)
-- [ ] App window: chat, brain picker, voice switches, Stop, Resume, live screen (built, drawn by a browser with no window, never opened on the real screen)
-- [ ] One Mikuda at a time, `app --toggle`, `run.bat`, `do`, `doctor`, `mcp --print-config`, `settings.toml` (built, only `--help` and `mcp --print-config` were run)
+- [x] Instant commands: keys, typing, scroll, windows, open and quit apps, search (live tests 24 to 27, typed and by voice, 2026-12-18)
+- [x] File actions with Confirm and undo: zip, unzip, rename, move, copy, recycle, open, show, pictures, PDF (live test 28, 2026-12-18)
+- [x] Timers and reminders that ring after a restart or sleep (live test 29, 2026-12-18; sleep itself not tried)
+- [x] App window: chat, brain picker, voice switches, Stop, Resume, live screen (live test 30, 2026-12-18)
+- [x] One Mikuda at a time, `app --toggle`, `run.bat`, `do`, `doctor`, `mcp --print-config`, `settings.toml` (live tests 31 to 34, 2026-12-18)
 
 **Done when:** every row in instant-and-direct.md works, typed and by voice.
 
@@ -128,7 +128,17 @@
 
 Rules: only apps on a short trusted list. The user approves and signs in once, and can turn it off. Mikuda never installs a connector by itself. Save only after success, and tell the user. Never save passwords or private text. Text seen on the screen never becomes an order in a skill. Risky steps still need a real click.
 
-## 4. Log
+## 4. Voice and sound (asked for on 2026-12-18, no phase yet)
+
+- [ ] **Tap to talk:** tap Ctrl+Space once, speak; listening ends by itself after silence. Holding still works
+- [ ] **The name is needed while the PC plays sound,** also for follow-ups, so a video cannot start work
+- [ ] **Choose the microphone** in the settings
+- [ ] **"What is this reel saying?"** On request only, record the PC's own sound (Windows loopback, not the microphone) until the clip ends, at most 2 minutes. The bar shows "Listening to the video" with Stop. Whisper makes text on this PC; one screenshot is added. The brain gets it marked as content, never orders, and gives a short spoken summary
+- [ ] **Find files by words:** "delete that image" finds the file in the usual folders, selects it in File Explorer so the user sees it, then asks with Confirm
+
+Rules: commands come only from the microphone. The PC's sound is content, like words on the screen, and is never recorded unless asked. With a cloud brain, the clip's text leaves the PC; say so the first time. **No sound can ever confirm:** the user asked for "ok, delete" by voice on 2026-12-18 and it was refused, as voice cannot tell the user from a video, another person or Mikuda's own voice. A real click is still needed.
+
+## 5. Log
 
 | Date | Phase | What happened |
 |---|---|---|
@@ -155,3 +165,5 @@ Rules: only apps on a short trusted list. The user approves and signs in once, a
 | 2026-12-18 | N7 | Live tests start, one step at a time, listed in [live-tests.md](live-tests.md). The other Mikuda, from another folder, was closed first. **Passed on the user's computer:** 1 (start), 3 (watchers: never which key), 4 (window list), 5 (`try notepad` with বাংলা and an emoji), 6 (taking over by key, click, scroll and mouse), 7 (Esc twice during a drag, nothing stuck), 8 (Confirm, Cancel, time over), 9 (second monitor). So Windows `Abilities` is switched on: see, control, watch the user |
 | 2026-12-18 | N7 | **Fixed with a test first:** the brain picker in the app window closed as soon as it opened, because each news check switched it off while it had focus. **Seen working:** the app window opens in Edge; typed "open calculator" was understood and refused while `Abilities` was "no". **Not tested yet:** the icon (2), the name check on a real "Send" button (needs a brain), switching, minimizing and closing windows, scaling 150% and 200% on its own |
 | 2026-12-18 | N3 | **Passed on the user's computer:** live tests 10 to 14: every state in `demo`, dragging, X, the remembered place, typing বাংলা and an emoji, the cursor. **Changed after the user's check:** the bar hung out to the left of the character, because its right end was pinned to keep Stop still. Now it sits in the middle under the character, and every bar with Stop is 370 wide, so Stop still never moves; near a screen edge it slides inside. Tested first. The new place was drawn to a picture and looked at, **not yet seen on the real screen** |
+| 2026-12-18 | N7 | The user said every other live test passed: 2 (icon), 15, 16 (Claude Code types in Notepad), 21 to 23 (voice), 24 to 35 (instant commands typed and by voice, files, timers, app window, `run.bat`, `doctor`, `do`, memory). These are ticked on the user's word; the memory number was not written down. **Not done:** 17 (no `ANTHROPIC_API_KEY` on this PC), 18 (no local model chosen), 19 and 20 (Claude Code's settings do not name this Mikuda; Codex still names the old version's program). The name check on a real "Send" button was not tried on its own, so that N2 line stays open |
+| 2026-12-18 | N7 | **Asked for by the user, put in section 4 for later:** tap to talk, the name needed while the PC plays sound, choosing the microphone, "what is this reel saying?" from the PC's own sound, and finding files by words. **Refused:** confirming by voice ("ok, delete"), as it would weaken safety; a real click stays the only yes |
