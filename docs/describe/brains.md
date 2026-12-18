@@ -52,7 +52,7 @@ Finished code: `moved/src/local_model.rs`.
 
 ## 5. Claude API and Claude Code
 
-**Claude API:** model `claude-sonnet-5-5`, up to 4096 tokens a reply. **Phase F6:** a simple request starts on `claude-haiku-5-5`. The key comes from the environment or, from phase 9, Windows Credential Manager. Never follow a redirect with a key attached, never log the key or the request, and mark it as secret so it cannot be printed by accident.
+**Claude API:** model `claude-sonnet-5-5`, up to 4096 tokens a reply. **Phase F6:** a simple request starts on `claude-haiku-5-5`. The key comes from the environment or, from phase 9, Windows Credential Manager (the environment wins). Gemini's key works the same way. Never follow a redirect with a key attached, never log the key or the request, and mark it as secret so it cannot be printed by accident.
 
 **Claude Code:**
 - Give it **only** our tools: none of its own, no plugins, no personal settings, no project files. Run it away from any project.

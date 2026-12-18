@@ -25,6 +25,7 @@ fn window() -> (Arc<Pretend>, Arc<Guard>, Window, Receiver<String>) {
         history: Arc::new(History::none()),
         routines: Arc::new(Routines::none()),
         answer_only: Arc::default(),
+        showing: Arc::default(),
         quit: Arc::default(),
     };
     (desk, guard, Window::new(parts, PORT), asked)
@@ -238,6 +239,7 @@ fn a_real_server_answers_only_on_this_pc() {
         history: Arc::new(History::none()),
         routines: Arc::new(Routines::none()),
         answer_only: Arc::default(),
+        showing: Arc::default(),
         quit: Arc::default(),
     };
     let (window, first) = Window::open(parts).unwrap();
@@ -299,6 +301,7 @@ fn pictures_of_the_page() {
             history: Arc::new(History::none()),
             routines: Arc::new(Routines::none()),
             answer_only: Arc::default(),
+            showing: Arc::default(),
             quit: Arc::default(),
         };
         let (window, first) = Window::open(parts).unwrap();
@@ -385,6 +388,88 @@ fn history_saved_steps_and_switches_need_a_real_press() {
     assert_eq!(window.answer(&post(&at("quit"), "")).status, 200);
     assert!(window.parts.quit.load(Ordering::Relaxed));
     assert!(guard.is_over(ticket), "quitting stops the work");
+}
+
+#[test]
+fn the_first_setup_keeps_its_answers_and_never_shows_a_key() {
+    let (desk, _, window, asked) = window();
+    let dir = tempfile::tempdir().unwrap();
+    desk.world().folder = Some(dir.path().to_owned());
+    let at = |what: &str| format!("/{}/{what}", window.secret);
+    let setup = |window: &Window| -> Value {
+        serde_json::from_slice(&window.answer(&get(&at("setup"))).body).unwrap()
+    };
+    let first = setup(&window);
+    assert_eq!(first["done"], false);
+    assert_eq!(first["microphone"], true);
+    assert_eq!(first["startup"], false);
+    assert_eq!(first["way"], "do");
+    let key = r#"{"which":"gemini","key":"AIzaSyTestKey123"}"#;
+    for (what, body) in [
+        ("key", key),
+        ("private", "on"),
+        ("startup", "on"),
+        ("way", "show"),
+        ("shared", "screen"),
+        ("setup-done", ""),
+        ("first-try", ""),
+    ] {
+        assert_eq!(window.answer(&post(&at(what), body)).status, 403, "{what}");
+    }
+    desk.now_happens(user(Hand::Key));
+    assert_eq!(window.answer(&post(&at("key"), key)).status, 200);
+    let short = r#"{"which":"gemini","key":"short"}"#;
+    assert_eq!(window.answer(&post(&at("key"), short)).status, 409);
+    let nobody = r#"{"which":"nobody","key":"AIzaSyTestKey123"}"#;
+    assert_eq!(window.answer(&post(&at("key"), nobody)).status, 404);
+    for (what, body) in [
+        ("private", "on"),
+        ("startup", "on"),
+        ("way", "show"),
+        ("shared", "screen"),
+        ("talk-key", "Ctrl+Shift+M"),
+        ("voice", "boy"),
+        ("microphone-settings", ""),
+    ] {
+        assert_eq!(window.answer(&post(&at(what), body)).status, 200, "{what}");
+    }
+    assert_eq!(window.answer(&post(&at("talk-key"), "m")).status, 400);
+    assert_eq!(window.answer(&post(&at("way"), "fly")).status, 404);
+    assert_eq!(window.answer(&post(&at("voice-test"), "")).status, 409);
+    let now = setup(&window);
+    let text = now.to_string();
+    assert!(!text.contains("AIzaSyTestKey123"), "the key is never shown");
+    if std::env::var_os("GEMINI_API_KEY").is_none() {
+        assert_eq!(now["keys"]["gemini"], "kept");
+    }
+    assert_eq!(now["private"], true);
+    assert_eq!(now["startup"], true);
+    assert_eq!(now["shared"], true);
+    assert_eq!(now["way"], "show");
+    assert_eq!(now["voice"]["key"], "ctrl+shift+m");
+    assert_eq!(now["voice"]["boy"], true);
+    assert!(window.parts.showing.always.load(Ordering::Relaxed));
+    assert_eq!(desk.world().opened_microphone_settings, 1);
+    let story: Vec<String> = window
+        .story
+        .since(0)
+        .iter()
+        .map(|line| line.text.clone())
+        .collect();
+    assert!(
+        story.iter().all(|line| !line.contains("AIzaSy")),
+        "{story:?}"
+    );
+
+    assert_eq!(window.answer(&post(&at("first-try"), "")).status, 200);
+    assert_eq!(asked.try_recv().unwrap(), FIRST_TRY_INSTANT);
+    assert!(window.parts.showing.once.load(Ordering::Relaxed));
+    assert_eq!(window.answer(&post(&at("setup-done"), "")).status, 200);
+    assert_eq!(setup(&window)["done"], true);
+    let state: Value = serde_json::from_slice(&window.answer(&get(&at("state"))).body).unwrap();
+    assert_eq!(state["setupDone"], true);
+    assert_eq!(state["private"], true);
+    assert_eq!(state["way"], "show");
 }
 
 #[test]

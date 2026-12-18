@@ -46,7 +46,7 @@ Everything is in `%LOCALAPPDATA%\Mikuda` (`~/Library/Application Support/Mikuda`
 
 | File | What is in it |
 |---|---|
-| `settings.toml` **[new]** | Brain, models folder, wake word, talk key, voice, place of the character |
+| `settings.toml` **[new]** | Brain, models folder, wake word, talk key, voice, place of the character, theme; from phase 9 also private mode, the way of working, whether the user agreed to what is sent, and whether the first setup is done. **Never keys:** those go to Windows Credential Manager, as `Mikuda/claude-api-key` and `Mikuda/gemini-api-key` |
 | `timers.txt` | Timers and reminders |
 | `task-times.csv` | Times of each request. It holds the text of every request, so say that in settings |
 | `whisper`, `kokoro`, `llama.cpp` | Speech and model programs, downloaded |

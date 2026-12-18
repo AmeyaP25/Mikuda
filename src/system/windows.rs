@@ -10,6 +10,7 @@ mod native_window;
 mod open;
 mod open_windows;
 mod screen;
+mod setup;
 mod single;
 mod sound;
 mod stage;
@@ -239,5 +240,29 @@ impl System for Windows {
 
     fn sound_devices(&self) -> (bool, bool) {
         sound::devices()
+    }
+
+    fn secret(&self, name: &str) -> Option<String> {
+        setup::secret(name)
+    }
+
+    fn keep_secret(&self, name: &str, value: Option<&str>) -> Result<(), String> {
+        setup::keep_secret(name, value)
+    }
+
+    fn starts_with_system(&self) -> Option<bool> {
+        Some(setup::starts_with_windows())
+    }
+
+    fn start_with_system(&self, on: bool) -> Result<(), String> {
+        setup::start_with_windows(on)
+    }
+
+    fn microphone_allowed(&self) -> Option<bool> {
+        setup::microphone_allowed()
+    }
+
+    fn open_microphone_settings(&self) -> Result<(), String> {
+        setup::open_microphone_settings()
     }
 }

@@ -31,6 +31,7 @@ use crate::{
     history::{self, Entry, History},
     input::Button,
     instant::{self, Instant, Order, direct},
+    keys::{self, Key},
     notes::Notes,
     routines::{self, Routines},
     settings,
@@ -60,6 +61,12 @@ const UNFINISHED_FOR: Duration = Duration::from_secs(10 * 60);
 /// Work of at least this many steps is saved when it ends well.
 const SAVED_FROM: usize = 2;
 pub const NO_BRAIN: &str = "Choose a brain first: mikuda brain";
+/// Said when a request would act while "show only" is on.
+pub const SHOW_ONLY: &str = "Show only is on, so I did not do that. Choose \"Do it\" to let me.";
+/// Asked of the brain while "show only" is on.
+const SHOW_ONLY_ASK: &str = "Show only is on: you cannot act. In a few short, numbered steps in \
+                             plain words, say what you would do on the screen for this request. \
+                             Then stop.";
 /// Said when a request would act while the window asks for answers only.
 pub const ANSWER_ONLY: &str =
     "Answer only is on, so I did not do that. Choose \"Do it\" to let me.";
@@ -113,27 +120,47 @@ impl Choice {
 
     /// Its name, what it costs and where the data goes.
     pub fn about(&self) -> String {
+        format!("{}. {} {}", self.title(), self.cost(), self.data())
+    }
+
+    pub fn title(&self) -> String {
         match self {
-            Self::ClaudeCode => "Claude Code. Uses your Claude plan. Your request, and pictures \
-                                 and text of your screen, go to Anthropic."
-                .into(),
-            Self::Codex => "Codex. Uses your ChatGPT plan, with a sign-in of its own for \
-                            Mikuda. Your request, and pictures and text of your screen, go to \
-                            OpenAI."
-                .into(),
-            Self::Claude => "Claude API. Billed to your own key. Your request, and pictures and \
-                             text of your screen, go to Anthropic."
-                .into(),
-            Self::GeminiLive => "Gemini Live. Billed to your own key. While a task runs, your \
-                                 screen streams to Google as video, about one picture a second, \
-                                 with your request and the text of your screen. Nothing streams \
-                                 between tasks."
-                .into(),
-            Self::Local(path) => format!(
-                "Local model, {}. Free. Nothing leaves this PC.",
-                path.display()
-            ),
+            Self::ClaudeCode => "Claude Code".into(),
+            Self::Codex => "Codex".into(),
+            Self::Claude => "Claude API".into(),
+            Self::GeminiLive => "Gemini Live".into(),
+            Self::Local(path) => format!("Local model, {}", path.display()),
         }
+    }
+
+    pub fn cost(&self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "Uses your Claude plan.",
+            Self::Codex => "Uses your ChatGPT plan, with a sign-in of its own for Mikuda.",
+            Self::Claude | Self::GeminiLive => "Billed to your own key.",
+            Self::Local(_) => "Free.",
+        }
+    }
+
+    /// Where the data goes.
+    pub fn data(&self) -> &'static str {
+        match self {
+            Self::ClaudeCode | Self::Claude => {
+                "Your request, and pictures and text of your screen, go to Anthropic."
+            }
+            Self::Codex => "Your request, and pictures and text of your screen, go to OpenAI.",
+            Self::GeminiLive => {
+                "While a task runs, your screen streams to Google as video, about one picture a \
+                 second, with your request and the text of your screen. Nothing streams between \
+                 tasks."
+            }
+            Self::Local(_) => "Nothing leaves this PC.",
+        }
+    }
+
+    /// Whether anything goes over the internet.
+    pub fn cloud(&self) -> bool {
+        !matches!(self, Self::Local(_))
     }
 
     pub fn saved(system: &dyn System) -> Option<Self> {
@@ -153,14 +180,13 @@ impl Choice {
     }
 }
 
-/// The user's key, only from the environment until phase 9.
-fn key() -> Option<Secret> {
-    Secret::new(&std::env::var("ANTHROPIC_API_KEY").ok()?)
+/// The user's Claude key, from the environment or Credential Manager.
+fn key(system: &dyn System) -> Option<Secret> {
+    keys::get(system, Key::Claude)
 }
 
-/// The Gemini key, also only from the environment until phase 9.
-fn gemini_key() -> Option<Secret> {
-    Secret::new(&std::env::var("GEMINI_API_KEY").ok()?)
+fn gemini_key(system: &dyn System) -> Option<Secret> {
+    keys::get(system, Key::Gemini)
 }
 
 /// `mikuda brain`: show what there is, or choose one.
@@ -194,8 +220,8 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
     };
     choice.save(system)?;
     let mut text = format!("Chosen: {}", choice.about());
-    if choice == Choice::Claude && key().is_none() {
-        text += "\nIt needs a key in ANTHROPIC_API_KEY, which is not set here.";
+    if choice == Choice::Claude && key(system).is_none() {
+        text += "\nIt needs a key: add one in Mikuda's settings, or set ANTHROPIC_API_KEY.";
     }
     if choice == Choice::Codex {
         let home = codex::home(system)?;
@@ -204,8 +230,8 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
             text += &codex::sign_in_words(&home);
         }
     }
-    if choice == Choice::GeminiLive && gemini_key().is_none() {
-        text += "\nIt needs a key in GEMINI_API_KEY, which is not set here.";
+    if choice == Choice::GeminiLive && gemini_key(system).is_none() {
+        text += "\nIt needs a key: add one in Mikuda's settings, or set GEMINI_API_KEY.";
     }
     Ok(text)
 }
@@ -230,16 +256,16 @@ fn list(system: &dyn System) -> String {
     if codex::find().is_some() {
         add("codex", &Choice::Codex, "");
     }
-    let note = if key().is_some() {
+    let note = if key(system).is_some() {
         ""
     } else {
-        " No key is set in ANTHROPIC_API_KEY."
+        " No Claude API key yet."
     };
     add("claude", &Choice::Claude, note);
-    let note = if gemini_key().is_some() {
+    let note = if gemini_key(system).is_some() {
         ""
     } else {
-        " No key is set in GEMINI_API_KEY."
+        " No Gemini API key yet."
     };
     add("gemini-live", &Choice::GeminiLive, note);
     let local = match &saved {
@@ -337,8 +363,28 @@ pub struct Worker {
     pub history: Arc<History>,
     /// Set in the window: answer in words, never act.
     pub answer_only: Arc<AtomicBool>,
+    /// Set in the window: say what it would do, and do nothing.
+    pub showing: Arc<Showing>,
     /// Steps that worked before, for the same request in the same app.
     pub routines: Arc<Routines>,
+}
+
+/// "Show only": the brain says what it would do on the screen, and nothing
+/// is done.
+#[derive(Default)]
+pub struct Showing {
+    /// Chosen by the user, for every request.
+    pub always: AtomicBool,
+    /// Only for the next request: the first try in the setup.
+    pub once: AtomicBool,
+    /// For the request being done now.
+    now: AtomicBool,
+}
+
+impl Showing {
+    fn now(&self) -> bool {
+        self.now.load(Ordering::Relaxed)
+    }
 }
 
 /// What is kept between requests.
@@ -397,7 +443,7 @@ impl Worker {
     /// Whether this request may use the screen: the user is watching, and
     /// did not ask for answers only.
     fn may_act(&self) -> bool {
-        self.guard.may_act() && !self.answer_only.load(Ordering::Relaxed)
+        self.guard.may_act() && !self.answer_only.load(Ordering::Relaxed) && !self.showing.now()
     }
 
     /// Note a task in the task times and in the history.
@@ -421,7 +467,10 @@ impl Worker {
         };
         // Open Claude Code or Codex now, so the first message need not wait.
         let saved = Choice::saved(&*self.system);
-        if self.brains && matches!(saved, Some(Choice::ClaudeCode | Choice::Codex)) {
+        if self.brains
+            && matches!(saved, Some(Choice::ClaudeCode | Choice::Codex))
+            && !settings::private(&*self.system)
+        {
             let acts = self.may_act();
             if saved == Some(Choice::Codex) {
                 let _ = kept.codex.warm_up(&about(acts), acts);
@@ -441,6 +490,9 @@ impl Worker {
 
     fn one(&self, kept: &mut Kept, request: &str) {
         let display = self.service.display();
+        let once = self.showing.once.swap(false, Ordering::Relaxed);
+        let show = once || self.showing.always.load(Ordering::Relaxed);
+        self.showing.now.store(show, Ordering::Relaxed);
         self.story.add(Who::You, request, None);
         // Only for the very next request, and only if it comes soon.
         let now = self.system.now();
@@ -489,6 +541,10 @@ impl Worker {
             display.problem(NO_BRAIN);
             return;
         };
+        if choice.cloud() && settings::private(&*self.system) {
+            display.problem(settings::PRIVATE);
+            return;
+        }
         if kept.choice.as_ref() != Some(&choice) {
             // Another brain starts a new conversation.
             kept.choice = Some(choice.clone());
@@ -538,6 +594,10 @@ impl Worker {
         if let Some(notes) = kept.notes.in_words() {
             asked += "\n\n";
             asked += &notes;
+        }
+        if self.showing.now() {
+            asked += "\n\n";
+            asked += SHOW_ONLY_ASK;
         }
         // What is on the screen comes with the request, so the brain need
         // not look first. The picture itself is sent only when it asks.
@@ -897,6 +957,8 @@ impl Worker {
             instant.run(ticket, order)
         } else if self.answer_only.load(Ordering::Relaxed) {
             Ok(ANSWER_ONLY.into())
+        } else if self.showing.now() {
+            Ok(SHOW_ONLY.into())
         } else {
             Ok(instant::NOT_ALLOWED.into())
         };
@@ -969,7 +1031,8 @@ impl Worker {
                 ));
             }
             Choice::Claude => {
-                let key = key().ok_or("The Claude API needs a key in ANTHROPIC_API_KEY.")?;
+                let key = key(&*self.system)
+                    .ok_or("The Claude API needs a key. Add one in Mikuda's settings.")?;
                 let server = Server {
                     url: CLAUDE.into(),
                     key: Some(key),
@@ -979,7 +1042,8 @@ impl Worker {
                 (Arc::new(server), CLAUDE_MODEL)
             }
             Choice::GeminiLive => {
-                let key = gemini_key().ok_or("Gemini Live needs a key in GEMINI_API_KEY.")?;
+                let key = gemini_key(&*self.system)
+                    .ok_or("Gemini Live needs a key. Add one in Mikuda's settings.")?;
                 let live = live::Live {
                     guard: &self.guard,
                     display: &**self.service.display(),
@@ -1106,17 +1170,24 @@ pub fn choices(system: &dyn System) -> Vec<(Choice, Option<String>)> {
         ),
         (
             Choice::Claude,
-            key()
+            key(system)
                 .is_none()
-                .then(|| "Set ANTHROPIC_API_KEY first.".to_string()),
+                .then(|| "Add a Claude API key first.".to_string()),
         ),
         (
             Choice::GeminiLive,
-            gemini_key()
+            gemini_key(system)
                 .is_none()
-                .then(|| "Set GEMINI_API_KEY first.".to_string()),
+                .then(|| "Add a Gemini API key first.".to_string()),
         ),
     ];
+    if settings::private(system) {
+        for (choice, problem) in &mut all {
+            if problem.is_none() && choice.cloud() {
+                *problem = Some("Private mode is on.".into());
+            }
+        }
+    }
     let mut local = Vec::new();
     if let Some(Choice::Local(path)) = Choice::saved(system) {
         local.push(path);

@@ -393,6 +393,30 @@ pub trait System: Send + Sync {
     fn sound_devices(&self) -> (bool, bool) {
         (false, false)
     }
+    /// A key from the system's own safe store, by name. Never logged.
+    fn secret(&self, _name: &str) -> Option<String> {
+        None
+    }
+    /// Keep a key there, or remove it with None.
+    fn keep_secret(&self, _name: &str, _value: Option<&str>) -> Result<(), String> {
+        Err("Keys cannot be kept on this system yet.".into())
+    }
+    /// Whether Mikuda starts when the user signs in. None where that cannot
+    /// be chosen yet.
+    fn starts_with_system(&self) -> Option<bool> {
+        None
+    }
+    fn start_with_system(&self, _on: bool) -> Result<(), String> {
+        Err("Starting by itself is not built on this system yet.".into())
+    }
+    /// Whether the system lets Mikuda use the microphone. None when it
+    /// cannot tell.
+    fn microphone_allowed(&self) -> Option<bool> {
+        None
+    }
+    fn open_microphone_settings(&self) -> Result<(), String> {
+        Err("There is no microphone settings page to open here.".into())
+    }
 }
 /// What the tray icon and the window ask of Mikuda.
 /// Only Windows has the tray icon yet.

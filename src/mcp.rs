@@ -21,6 +21,7 @@ use crate::{
     door::Service,
     guard::{Guard, Source, State, Ticket, Trouble},
     hands::{self, Answer, Call, Hands},
+    settings,
 };
 
 /// Newest first.
@@ -366,6 +367,10 @@ fn visit<W>(
     call: Result<Call, String>,
 ) -> Result<Answer, Trouble> {
     let guard = talk.service.guard();
+    // Another assistant would see the screen, so private mode keeps it out.
+    if settings::private(guard.system()) {
+        return Err(Trouble::Refused(settings::PRIVATE.into()));
+    }
     if let Some(old) = outside
         && guard.is_over(old.ticket)
     {

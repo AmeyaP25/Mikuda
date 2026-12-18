@@ -17,7 +17,7 @@ use crate::system::System;
 const FILE: &str = "settings.toml";
 const BROKEN: &str = "settings.broken.toml";
 /// The names there may be, in the order they are written.
-pub const NAMES: [&str; 8] = [
+pub const NAMES: [&str; 12] = [
     "brain",
     "models_folder",
     "wake_word",
@@ -26,6 +26,10 @@ pub const NAMES: [&str; 8] = [
     "talk_key",
     "place",
     "theme",
+    "private",
+    "way",
+    "shared",
+    "setup",
 ];
 const HEAD: &str = "# Mikuda's settings. Change them with Mikuda, or here while it is closed.\n";
 
@@ -209,6 +213,14 @@ pub fn on(system: &dyn System, name: &str) -> Option<bool> {
         _ => None,
     }
 }
+
+/// Private mode: the screen and voice never leave this PC.
+pub fn private(system: &dyn System) -> bool {
+    on(system, "private") == Some(true)
+}
+
+/// Said when private mode keeps something on this PC.
+pub const PRIVATE: &str = "Private mode is on, so nothing may leave this PC. Use the local model, or turn private mode off.";
 
 /// Change some settings and keep the rest. A broken file is kept beside it.
 pub fn set(system: &dyn System, changes: &[(&str, Option<String>)]) -> Result<(), String> {

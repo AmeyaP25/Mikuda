@@ -10,6 +10,7 @@ mod history;
 mod input;
 mod instant;
 mod jpeg;
+mod keys;
 mod live;
 mod mcp;
 mod notes;

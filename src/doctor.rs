@@ -12,6 +12,7 @@ use serde_json::json;
 
 use crate::{
     brain::{self, Choice, claude_code, codex, local_model},
+    keys::{self, Found, Key},
     settings,
     system::System,
     voice,
@@ -135,12 +136,8 @@ const TESTS: [(&str, Test); 13] = [
             ))
         }
     }),
-    ("Claude API key", |_| {
-        if std::env::var_os("ANTHROPIC_API_KEY").is_some_and(|key| !key.is_empty()) {
-            Ok("ANTHROPIC_API_KEY is there. It was not read.".into())
-        } else {
-            Err("ANTHROPIC_API_KEY is not there. Only needed for the Claude API.".into())
-        }
+    ("Claude API key", |system| {
+        key_there(system, Key::Claude, "the Claude API")
     }),
     ("Codex", |system| {
         let Some(path) = codex::find() else {
@@ -156,14 +153,19 @@ const TESTS: [(&str, Test); 13] = [
             Err(codex::sign_in_words(&home))
         }
     }),
-    ("Gemini API key", |_| {
-        if std::env::var_os("GEMINI_API_KEY").is_some_and(|key| !key.is_empty()) {
-            Ok("GEMINI_API_KEY is there. It was not read.".into())
-        } else {
-            Err("GEMINI_API_KEY is not there. Only needed for Gemini Live.".into())
-        }
+    ("Gemini API key", |system| {
+        key_there(system, Key::Gemini, "Gemini Live")
     }),
 ];
+
+/// Only whether a key is there, and where. It is never shown.
+fn key_there(system: &dyn System, key: Key, for_what: &str) -> Result<String, String> {
+    match keys::found(system, key) {
+        Some(Found::Environment) => Ok(format!("{} is set. It is not shown.", key.environment())),
+        Some(Found::Kept) => Ok("Kept in the system's safe store. It is not shown.".into()),
+        None => Err(format!("Not there. Only needed for {for_what}.")),
+    }
+}
 
 /// Every check, each beside the others and each in its own time.
 pub fn checks(system: &Arc<dyn System>) -> Vec<Check> {

@@ -146,6 +146,10 @@ One window, about 900 × 720. At the top a picture band with our cloud, then sma
 - The answers can be changed later in settings.
 - Write all sentences new, short and friendly.
 
+**Built in phase 9:** a sheet over the main window, not a window of its own, in the same glass style as Settings. It opens by itself until it is finished once, and again from Settings or Ctrl+K. The band draws our character, in the mood of the step, beside a drawing of what the step is about. Step 2 has "one app only" as "coming later": only the whole screen can be shared yet. Step 5 offers "Use my mouse", "Show only" and "Answer only"; Guide and Background say "later". Step 6 runs its first try in show only, once, and offers "Start with Windows".
+
+**Show only (small part, phase 9):** instant commands that act say they did not; a brain gets no hands and is asked to say, in a few numbered steps, what it would do. It is also the third choice beside the message box.
+
 ## 9. How to test
 
 - Draw every mood, screen and theme to a picture and show the user. A look is only done when the user has seen it.

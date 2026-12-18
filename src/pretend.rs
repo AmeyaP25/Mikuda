@@ -85,6 +85,11 @@ pub struct World {
     pub drawer: Option<&'static Drawer>,
     pub ours: Vec<String>,
     pub abilities: Abilities,
+    /// The pretend safe store for keys.
+    pub secrets: Vec<(String, String)>,
+    pub starts_with_system: bool,
+    pub microphone_allowed: Option<bool>,
+    pub opened_microphone_settings: u32,
 }
 
 impl World {
@@ -182,6 +187,10 @@ impl Pretend {
             beeps: 0,
             drawer: None,
             ours: Vec::new(),
+            secrets: Vec::new(),
+            starts_with_system: false,
+            microphone_allowed: Some(true),
+            opened_microphone_settings: 0,
             abilities: Abilities {
                 see: true,
                 control: true,
@@ -404,6 +413,39 @@ impl System for Pretend {
 
     fn open(&self, launch: &Launch) -> Result<(), String> {
         self.world().opened.push(launch.clone());
+        Ok(())
+    }
+
+    fn secret(&self, name: &str) -> Option<String> {
+        let world = self.world();
+        let found = world.secrets.iter().find(|(key, _)| key == name);
+        found.map(|(_, value)| value.clone())
+    }
+
+    fn keep_secret(&self, name: &str, value: Option<&str>) -> Result<(), String> {
+        let mut world = self.world();
+        world.secrets.retain(|(key, _)| key != name);
+        if let Some(value) = value {
+            world.secrets.push((name.into(), value.into()));
+        }
+        Ok(())
+    }
+
+    fn starts_with_system(&self) -> Option<bool> {
+        Some(self.world().starts_with_system)
+    }
+
+    fn start_with_system(&self, on: bool) -> Result<(), String> {
+        self.world().starts_with_system = on;
+        Ok(())
+    }
+
+    fn microphone_allowed(&self) -> Option<bool> {
+        self.world().microphone_allowed
+    }
+
+    fn open_microphone_settings(&self) -> Result<(), String> {
+        self.world().opened_microphone_settings += 1;
         Ok(())
     }
 

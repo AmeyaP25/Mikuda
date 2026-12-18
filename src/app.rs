@@ -12,7 +12,7 @@ use std::{
 };
 
 use crate::{
-    brain::Worker,
+    brain::{Showing, Worker},
     door::{self, Service},
     guard::{Guard, State},
     history::History,
@@ -184,7 +184,13 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     let service = Service::new(guard.clone(), Arc::new(panel.clone()));
     let story: Arc<Story> = panel.story().clone();
     let history = Arc::new(History::new(&*system));
-    let answer_only = Arc::new(AtomicBool::new(false));
+    // The way of working chosen last time.
+    let way = settings::get(&*system, "way");
+    let answer_only = Arc::new(AtomicBool::new(way.as_deref() == Some("answer")));
+    let showing = Arc::new(Showing::default());
+    showing
+        .always
+        .store(way.as_deref() == Some("show"), Ordering::Relaxed);
     let routines = Arc::new(Routines::new(&*system));
     let mut brain = None;
     let mut _door = None;
@@ -210,6 +216,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             story: story.clone(),
             history: history.clone(),
             answer_only: answer_only.clone(),
+            showing: showing.clone(),
             routines: routines.clone(),
         };
         let requests = requests.take();
@@ -262,6 +269,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             history: history.clone(),
             routines: routines.clone(),
             answer_only: answer_only.clone(),
+            showing: showing.clone(),
             quit: gone.clone(),
         };
         match window::Window::open(parts) {

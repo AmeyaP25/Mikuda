@@ -25,16 +25,17 @@ use serde_json::{Value, json};
 use tiny_skia::{Color, Pixmap};
 
 use crate::{
-    brain::{self, Choice},
+    brain::{self, Choice, Showing},
     character::face::{Face, Mood, character},
     guard::{Guard, State},
     history::History,
     jpeg,
+    keys::{self, Found, Key},
     routines::Routines,
     settings,
     system::System,
     ui::Panel,
-    voice::{self, Controls},
+    voice::{self, Controls, settings::TalkKey},
 };
 use story::{Story, Who};
 
@@ -51,6 +52,13 @@ const SCREEN: u32 = 960;
 const PAGE: &str = include_str!("page.html");
 /// The looks the page may have.
 const THEMES: [&str; 3] = ["system", "light", "dark"];
+/// Spoken when the user tries the voice in the setup.
+const VOICE_TEST: &str = "Hi, I am Mikuda. This is how I sound.";
+/// The first try in the setup with a brain: it looks and says what it would
+/// do, and changes nothing.
+const FIRST_TRY: &str = "Show me how you would open Notepad and write a short shopping list.";
+/// The first try with no brain: an instant command that changes nothing.
+const FIRST_TRY_INSTANT: &str = "what time is it";
 
 pub struct Answer {
     pub status: u16,
@@ -233,6 +241,8 @@ pub struct Parts {
     pub routines: Arc<Routines>,
     /// Answer in words only, never act.
     pub answer_only: Arc<AtomicBool>,
+    /// Say what it would do, and do nothing.
+    pub showing: Arc<Showing>,
     /// Set when the user quits from the window.
     pub quit: Arc<AtomicBool>,
 }
@@ -443,6 +453,7 @@ impl Window {
             ("GET", "state") => self.state(query),
             ("GET", "history") => self.history(),
             ("GET", "routines") => self.routines(),
+            ("GET", "setup") => self.setup(),
             ("GET", "screen") => self.screen(),
             ("GET", face) if face.starts_with("face/") => self.face(&face[5..]),
             ("POST", what) => self.post(what, asked.body.trim()),
@@ -576,8 +587,69 @@ impl Window {
             "voice": voice,
             "closing": self.closing.load(Ordering::Relaxed),
             "answerOnly": self.parts.answer_only.load(Ordering::Relaxed),
+            "way": self.way(),
+            "private": settings::private(&**system),
+            "setupDone": settings::get(&**system, "setup").as_deref() == Some("done"),
             "history": self.parts.history.count(),
             "routines": self.parts.routines.count(),
+        }))
+    }
+
+    fn way(&self) -> &'static str {
+        if self.parts.answer_only.load(Ordering::Relaxed) {
+            "answer"
+        } else if self.parts.showing.always.load(Ordering::Relaxed) {
+            "show"
+        } else {
+            "do"
+        }
+    }
+
+    /// Everything the first setup shows. Keys are only "there" or not.
+    fn setup(&self) -> Answer {
+        let system = &*self.parts.system;
+        let chosen = Choice::saved(system);
+        let brains: Vec<Value> = if self.parts.brains {
+            brain::choices(system)
+                .into_iter()
+                .map(|(choice, problem)| {
+                    json!({
+                        "name": choice.written(),
+                        "title": choice.title(),
+                        "cost": choice.cost(),
+                        "data": choice.data(),
+                        "cloud": choice.cloud(),
+                        "problem": problem,
+                        "chosen": chosen.as_ref() == Some(&choice),
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let found = |key| match keys::found(system, key) {
+            Some(Found::Environment) => json!("environment"),
+            Some(Found::Kept) => json!("kept"),
+            None => Value::Null,
+        };
+        let voice = voice::settings::Settings::saved(system);
+        Answer::json(&json!({
+            "done": settings::get(system, "setup").as_deref() == Some("done"),
+            "system": system.name(),
+            "brains": brains,
+            "chosen": chosen.as_ref().map(Choice::written),
+            "keys": {"claude": found(Key::Claude), "gemini": found(Key::Gemini)},
+            "shared": settings::get(system, "shared").as_deref() == Some("screen"),
+            "microphone": system.microphone_allowed(),
+            "voice": {
+                "ready": self.parts.controls.is_some(),
+                "key": voice.key,
+                "speak": voice.speak,
+                "boy": voice.boy,
+            },
+            "way": self.way(),
+            "private": settings::private(system),
+            "startup": system.starts_with_system(),
         }))
     }
 
@@ -756,7 +828,97 @@ impl Window {
                 self.parts
                     .answer_only
                     .store(word == "on", Ordering::Relaxed);
+                self.parts.showing.always.store(false, Ordering::Relaxed);
                 Answer::text(200, "")
+            }
+            ("way", way @ ("do" | "show" | "answer")) => {
+                self.parts
+                    .answer_only
+                    .store(way == "answer", Ordering::Relaxed);
+                self.parts
+                    .showing
+                    .always
+                    .store(way == "show", Ordering::Relaxed);
+                answered(settings::set(&**system, &[("way", Some(way.into()))]))
+            }
+            ("key", line) => {
+                let Ok(asked) = serde_json::from_str::<Value>(line) else {
+                    return Answer::text(400, "Broken request.");
+                };
+                let Some(key) = asked["which"].as_str().and_then(Key::read) else {
+                    return Answer::text(404, "I do not know that key.");
+                };
+                // Never written anywhere but the safe store, never answered back.
+                let value = asked["key"]
+                    .as_str()
+                    .filter(|value| !value.trim().is_empty());
+                match keys::keep(&**system, key, value) {
+                    Ok(()) => {
+                        let what = if value.is_some() { "kept" } else { "removed" };
+                        let note = format!("{} {what}.", key.in_words());
+                        self.story.add(Who::Note, &note, None);
+                        Answer::text(200, "")
+                    }
+                    Err(why) => Answer::text(409, &why),
+                }
+            }
+            ("shared", word @ ("screen" | "none")) => {
+                let value = (word == "screen").then(|| word.to_string());
+                answered(settings::set(&**system, &[("shared", value)]))
+            }
+            ("private", word @ ("on" | "off")) => {
+                let changed = settings::set(&**system, &[("private", Some(word.into()))]);
+                if changed.is_ok() {
+                    let note = if word == "on" {
+                        "Private mode is on: the screen and voice stay on this PC."
+                    } else {
+                        "Private mode is off."
+                    };
+                    self.story.add(Who::Note, note, None);
+                }
+                answered(changed)
+            }
+            ("startup", word @ ("on" | "off")) => answered(system.start_with_system(word == "on")),
+            ("microphone-settings", _) => answered(system.open_microphone_settings()),
+            ("voice", "girl" | "boy") => {
+                answered(settings::set(&**system, &[("voice", Some(body.into()))]))
+            }
+            ("talk-key", key) => {
+                if TalkKey::read(key).is_none() {
+                    return Answer::text(
+                        400,
+                        "Use Ctrl, Alt, Shift or Win with a letter, a digit, Space or F1 to F12.",
+                    );
+                }
+                let key = key.to_ascii_lowercase();
+                answered(settings::set(&**system, &[("talk_key", Some(key))]))
+            }
+            ("voice-test", _) => {
+                if controls.as_ref().is_none_or(|controls| !controls.can_speak) {
+                    return Answer::text(409, "I cannot speak here yet.");
+                }
+                self.parts.panel.announce(VOICE_TEST);
+                Answer::text(200, "")
+            }
+            ("first-try", _) => {
+                if !matches!(guard.state(), State::Ready | State::Stopped) {
+                    return Answer::text(409, "I am busy. Stop me first, or wait.");
+                }
+                let ready = self.parts.brains
+                    && Choice::saved(&**system).is_some_and(|choice| {
+                        brain::choices(&**system)
+                            .iter()
+                            .any(|(one, problem)| one == &choice && problem.is_none())
+                    });
+                let request = if ready { FIRST_TRY } else { FIRST_TRY_INSTANT };
+                self.parts.showing.once.store(true, Ordering::Relaxed);
+                if let Some(ask) = &*self.parts.ask.lock().unwrap_or_else(|e| e.into_inner()) {
+                    let _ = ask.send(request.into());
+                }
+                Answer::text(200, request)
+            }
+            ("setup-done", _) => {
+                answered(settings::set(&**system, &[("setup", Some("done".into()))]))
             }
             ("theme", theme) if THEMES.contains(&theme) => {
                 match settings::set(&**system, &[("theme", Some(theme.into()))]) {
@@ -773,6 +935,13 @@ impl Window {
             },
             _ => Answer::text(404, "Not here."),
         }
+    }
+}
+
+fn answered(done: Result<(), String>) -> Answer {
+    match done {
+        Ok(()) => Answer::text(200, ""),
+        Err(why) => Answer::text(409, &why),
     }
 }
 

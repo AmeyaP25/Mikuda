@@ -227,6 +227,17 @@ fn worker_with(
     requests: &[&str],
     answer_only: bool,
 ) -> (Arc<Story>, Arc<History>) {
+    worker_showing(rig, instant, requests, answer_only, Arc::default(), false)
+}
+
+fn worker_showing(
+    rig: &Rig,
+    instant: Instant,
+    requests: &[&str],
+    answer_only: bool,
+    showing: Arc<crate::brain::Showing>,
+    brains: bool,
+) -> (Arc<Story>, Arc<History>) {
     let story = Arc::new(Story::default());
     let history = Arc::new(History::new(&*rig.desk));
     let worker = Worker {
@@ -234,10 +245,11 @@ fn worker_with(
         service: Service::new(rig.guard.clone(), rig.screen.clone()),
         system: rig.desk.clone(),
         instant: Some(Arc::new(instant)),
-        brains: false,
+        brains,
         story: story.clone(),
         history: history.clone(),
         answer_only: Arc::new(AtomicBool::new(answer_only)),
+        showing,
         routines: Arc::new(crate::routines::Routines::new(&*rig.desk)),
     };
     // One at a time, as the user would: queued ones count only the newest.
@@ -507,6 +519,66 @@ fn answer_only_never_acts_and_every_task_goes_in_the_history() {
     assert_eq!(all[0].brain, "instant");
     assert_eq!(all[0].how, "finished");
     drop(history);
+}
+
+#[test]
+fn show_only_once_changes_nothing_and_then_lets_go() {
+    let rig = setup();
+    let showing = Arc::new(crate::brain::Showing::default());
+    showing.once.store(true, Ordering::Relaxed);
+    worker_showing(
+        &rig,
+        plain_instant(&rig),
+        &["press enter"],
+        false,
+        showing.clone(),
+        false,
+    );
+    assert!(rig.inputs().is_empty(), "show only never acts");
+    assert_eq!(
+        rig.screen.said.lock().unwrap().as_slice(),
+        [crate::brain::SHOW_ONLY]
+    );
+    assert!(!showing.once.load(Ordering::Relaxed), "only once");
+    worker_showing(
+        &rig,
+        plain_instant(&rig),
+        &["press enter"],
+        false,
+        showing,
+        false,
+    );
+    assert!(!rig.inputs().is_empty(), "the next request acts again");
+}
+
+#[test]
+fn private_mode_keeps_every_cloud_brain_out() {
+    let rig = setup();
+    crate::settings::set(
+        &*rig.desk,
+        &[
+            ("private", Some("on".into())),
+            ("brain", Some("claude".into())),
+        ],
+    )
+    .unwrap();
+    for (choice, problem) in crate::brain::choices(&*rig.desk) {
+        if choice.cloud() {
+            assert!(problem.is_some(), "{choice:?}");
+        }
+    }
+    worker_showing(
+        &rig,
+        plain_instant(&rig),
+        &["write me a poem about rain"],
+        false,
+        Arc::default(),
+        true,
+    );
+    assert_eq!(
+        rig.screen.problems.lock().unwrap().as_slice(),
+        [crate::settings::PRIVATE]
+    );
 }
 
 #[test]
