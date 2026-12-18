@@ -38,6 +38,8 @@ Hold Ctrl+Space, speak, and let go. Your sound never leaves your computer. The v
 - `voice`: the `.dll` files in `lib` of [sherpa-onnx 2.0.4](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4), and `model.onnx`, `voices.bin`, `tokens.txt` and `lexicon-us-en.txt` from [kokoro-multi-lang-v1_0](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models). Do not install its `espeak-ng-data` folder (GPL)
 - Voice ID, only if you want it: [`3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx`](https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx) (28 MB, Apache-2.0), also in `voice`
 
+To let Mikuda work on web pages while your mouse and keyboard stay free, press "Background" in its window and follow the steps for the Chrome add-on. Then try it without a brain, with Mikuda closed: `cargo run --release -- try background`.
+
 To open Mikuda with its app window, or check what is missing:
 
 ```

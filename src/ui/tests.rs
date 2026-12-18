@@ -459,3 +459,30 @@ fn a_job_beside_the_chat_keeps_stop_in_reach() {
     rig.click_at(stop, Whose::User);
     assert_eq!(rig.guard.stops(), before + 1);
 }
+
+#[test]
+fn in_background_the_bar_names_the_site_and_gives_30_seconds() {
+    let mut rig = rig();
+    let ticket = rig.guard.begin_talking().unwrap();
+    rig.guard.only_behind(ticket).unwrap();
+    rig.panel.site("mail.example.com");
+    rig.panel.step("Reading the page");
+    rig.pass(ms(1));
+    let words = rig.ui.drawn_bar.as_ref().expect("a bar").0.main.clone();
+    assert!(words.contains("mail.example.com"), "{words}");
+    rig.button(Button::Stop);
+    let guard = rig.guard.clone();
+    let asking = thread::spawn(move || guard.ask(ticket, "Click \"Send\" on mail.example.com"));
+    while rig.panel.lock().question.is_none() {
+        thread::sleep(ms(1));
+    }
+    // Hands at work elsewhere do not cancel it, also after 12 seconds.
+    for _ in 0..25 {
+        rig.desk.now_happens(user(Hand::Key));
+        rig.pass(ms(1_000));
+        assert_eq!(rig.guard.state(), State::Asking);
+    }
+    let confirm = rig.button(Button::Confirm);
+    rig.click_at(confirm, Whose::User);
+    assert_eq!(asking.join().unwrap(), Ok(()));
+}

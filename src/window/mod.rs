@@ -37,6 +37,7 @@ use crate::{
     system::System,
     ui::Panel,
     voice::{self, Controls, settings::TalkKey},
+    web::{self, Web},
 };
 use story::{Story, Who};
 
@@ -55,6 +56,9 @@ const PAGE: &str = include_str!("page.html");
 const THEMES: [&str; 3] = ["system", "light", "dark"];
 /// Spoken when the user tries the voice in the setup.
 const VOICE_TEST: &str = "Hi, I am Mikuda. This is how I sound.";
+/// Told once, when Background is chosen for the first time.
+const FIRST_BACKGROUND: &str = "Background: I work in my own Chrome window. Your mouse stays \
+                                yours. Stop is always on the bar.";
 /// The first try in the setup with a brain: it looks and says what it would
 /// do, and changes nothing.
 const FIRST_TRY: &str = "Show me how you would open Notepad and write a short shopping list.";
@@ -239,6 +243,8 @@ pub struct Parts {
     pub brains: bool,
     /// Longer jobs, shown with a Stop button.
     pub jobs: Option<Arc<crate::job::Jobs>>,
+    /// The line to the Chrome add-on.
+    pub web: Arc<Web>,
     /// The last tasks, kept on this PC.
     pub history: Arc<History>,
     pub routines: Arc<Routines>,
@@ -595,6 +601,7 @@ impl Window {
             "closing": self.closing.load(Ordering::Relaxed),
             "answerOnly": self.parts.answer_only.load(Ordering::Relaxed),
             "way": self.way(),
+            "addOn": self.add_on(),
             "private": settings::private(&**system),
             "setupDone": settings::get(&**system, "setup").as_deref() == Some("done"),
             "history": self.parts.history.count(),
@@ -609,6 +616,17 @@ impl Window {
 
     fn way(&self) -> &'static str {
         self.parts.showing.way(&self.parts.answer_only)
+    }
+
+    /// How the Chrome add-on stands, for Background.
+    fn add_on(&self) -> Value {
+        let system = &*self.parts.system;
+        json!({
+            "here": system.abilities().browse,
+            "asked": web::setup::asked(system),
+            "ready": self.parts.web.ready(),
+            "folder": web::setup::folder(system).map(|folder| folder.display().to_string()),
+        })
     }
 
     /// Everything the first setup shows. Keys are only "there" or not.
@@ -953,7 +971,38 @@ impl Window {
                     .store(word == "on", Ordering::Relaxed);
                 self.parts.showing.always.store(false, Ordering::Relaxed);
                 self.parts.showing.guide.store(false, Ordering::Relaxed);
+                self.parts
+                    .showing
+                    .background
+                    .store(false, Ordering::Relaxed);
                 Answer::text(200, "")
+            }
+            ("way", "background") => {
+                // The user's click is what puts the add-on's files down.
+                let first = !web::setup::asked(&**system);
+                if let Err(why) = web::setup::put(&**system) {
+                    return Answer::text(409, &why);
+                }
+                if first {
+                    self.story.add(Who::Note, FIRST_BACKGROUND, None);
+                }
+                self.parts
+                    .showing
+                    .choose(&self.parts.answer_only, "background");
+                answered(settings::set(
+                    &**system,
+                    &[("way", Some("background".into()))],
+                ))
+            }
+            ("addon-show", _) => {
+                let folder = match web::setup::put(&**system) {
+                    Ok(folder) => folder,
+                    Err(why) => return Answer::text(409, &why),
+                };
+                match system.files() {
+                    Some(files) => answered(files.show(&folder)),
+                    None => Answer::text(409, "Showing files is not built on this system yet."),
+                }
             }
             ("way", way @ ("do" | "show" | "guide" | "answer")) => {
                 self.parts.showing.choose(&self.parts.answer_only, way);

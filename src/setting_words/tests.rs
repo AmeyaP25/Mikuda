@@ -344,3 +344,43 @@ fn voice_id_goes_on_by_words_only_when_the_voice_is_learned() {
         assert!(desk.controls.id.on() && desk.controls.id.learned());
     }
 }
+
+#[test]
+fn background_by_words_works_only_from_do_it_and_once_it_is_set_up() {
+    for said in [
+        "background mode",
+        "Switch to background mode",
+        "work in the background",
+    ] {
+        assert_eq!(read(said), Some(Change::Way(Way::Background)), "{said}");
+    }
+    for said in [
+        "background",
+        "change the background",
+        "play music in the background",
+    ] {
+        assert_ne!(read(said), Some(Change::Way(Way::Background)), "{said}");
+    }
+    let desk = Desk::new();
+    let way = |desk: &Desk| desk.showing.way(&desk.answer_only);
+    desk.apply("background mode");
+    assert_eq!(way(&desk), "do", "the add-on was never asked for");
+    assert!(desk.desk.world().helpers.is_empty());
+    crate::web::setup::put(&*desk.desk).unwrap();
+    desk.apply("background mode");
+    assert_eq!(way(&desk), "background");
+    assert_eq!(
+        settings::get(&*desk.desk, "way").as_deref(),
+        Some("background")
+    );
+    // Back to the real mouse only with a click.
+    desk.apply("use my mouse");
+    assert_eq!(way(&desk), "background");
+    for other in ["show only", "guide me", "answer only"] {
+        desk.showing.choose(&desk.answer_only, "do");
+        desk.apply(other);
+        let before = way(&desk);
+        desk.apply("background mode");
+        assert_eq!(way(&desk), before, "{other}");
+    }
+}

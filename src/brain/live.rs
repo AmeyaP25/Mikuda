@@ -420,7 +420,7 @@ impl Live<'_> {
             turns.push(json!({"role": "model", "parts": [{"text": past.answer}]}));
         }
         let request = match self.hands {
-            Some(_) => format!("{request}\n\n{}", hands::open_windows(self.guard)),
+            Some(hands) => format!("{request}{}", hands.surroundings()),
             None => request.to_string(),
         };
         turns.push(json!({"role": "user", "parts": [{"text": request}]}));

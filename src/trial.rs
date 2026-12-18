@@ -3,11 +3,16 @@
 
 use std::{sync::mpsc::Receiver, time::Duration};
 
+use serde_json::json;
+
 use crate::{
     act::{Action, Request, Seen, look, run as act},
+    door::Service,
     guard::{Display, Event, Guard, Hand, Inbox, Source, State, Ticket, Trouble},
+    hands::{self, Hands},
     input::Button,
     system::{self, Launch},
+    web,
 };
 
 /// Show what the watchers notice, and do nothing else. Never which key.
@@ -152,7 +157,9 @@ impl Steps<'_> {
     }
 }
 
-pub const TASKS: [&str; 4] = ["notepad", "long", "drag", "ask"];
+pub const TASKS: [&str; 5] = ["notepad", "long", "drag", "ask", BACKGROUND];
+/// Background in Mikuda's own Chrome window, with no brain.
+pub const BACKGROUND: &str = "background";
 
 fn notepad(guard: &Guard, ticket: Ticket, what: &str) -> Result<(), Trouble> {
     guard.wait_for_hands_off(ticket)?;
@@ -225,6 +232,41 @@ pub fn work(guard: &Guard, display: &dyn Display, what: &str) {
                 display.problem(&why);
             }
         }
+    }
+    println!("Click the X on Mikuda to close.");
+}
+
+/// Try Background on a page made for examples: open it, read it, press its
+/// link and go back. The user's mouse and keyboard are not used.
+pub fn background(service: &Service) {
+    let (guard, display) = (service.guard(), service.display());
+    if let Err(why) = web::setup::put(guard.system()) {
+        println!("{why}");
+        return;
+    }
+    let done = || -> Result<(), Trouble> {
+        let ticket = guard.begin_talking().map_err(Trouble::Refused)?;
+        guard.only_behind(ticket)?;
+        let hands =
+            Hands::new(guard.clone(), display.clone(), Some(1024)).behind(service.web().clone());
+        let steps = json!({"action": "steps", "steps": [
+            {"action": "website", "target": "https://example.com/", "expect": "Example Domain"},
+            {"action": "click", "name": "Learn more"},
+            {"action": "keys", "keys": "Alt+Left", "expect": "Example Domain"},
+        ]});
+        let answer = hands.run(ticket, hands::read("act", &steps));
+        hands.let_go();
+        let answer = answer?;
+        println!("{}", answer.text);
+        guard.finish(ticket);
+        if answer.failed {
+            return Err(Trouble::Refused("That did not work.".into()));
+        }
+        Ok(())
+    };
+    match done() {
+        Ok(()) => println!("Done. Your mouse and keyboard were not used."),
+        Err(trouble) => println!("{}", in_words(trouble, guard)),
     }
     println!("Click the X on Mikuda to close.");
 }

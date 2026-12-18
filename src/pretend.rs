@@ -92,6 +92,9 @@ pub struct World {
     pub starts_with_system: bool,
     pub microphone_allowed: Option<bool>,
     pub opened_microphone_settings: u32,
+    /// What Chrome was told about the add-on's helper.
+    pub helpers: Vec<(String, PathBuf)>,
+    pub browsers_started: u32,
 }
 
 impl World {
@@ -198,7 +201,10 @@ impl Pretend {
                 see: true,
                 control: true,
                 watch_user: true,
+                browse: true,
             },
+            helpers: Vec::new(),
+            browsers_started: 0,
         })))
     }
 
@@ -477,6 +483,16 @@ impl System for Pretend {
         Ok(())
     }
 
+    fn add_browser_helper(&self, name: &str, file: &Path) -> Result<(), String> {
+        self.world().helpers.push((name.into(), file.into()));
+        Ok(())
+    }
+
+    fn start_browser(&self) -> Result<(), String> {
+        self.world().browsers_started += 1;
+        Ok(())
+    }
+
     fn data_folder(&self) -> Option<PathBuf> {
         self.world().folder.clone()
     }
@@ -518,6 +534,7 @@ pub struct Screen {
     pub drawn: Mutex<Vec<Drawing>>,
     /// Every place Show only or Guide pointed at, and whether it was risky.
     pub pointed: Mutex<Vec<(Rect, bool)>>,
+    pub sites: Mutex<Vec<String>>,
     /// Runs as soon as a question is shown.
     pub on_ask: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -558,6 +575,10 @@ impl Display for Screen {
 
     fn step(&self, words: &str) {
         self.steps.lock().unwrap().push(words.into());
+    }
+
+    fn site(&self, name: &str) {
+        self.sites.lock().unwrap().push(name.into());
     }
 
     fn point(&self, at: Option<(Rect, bool)>) {

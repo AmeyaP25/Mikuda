@@ -129,6 +129,39 @@ pub fn risky_text(text: &str) -> bool {
     has(text, COMMANDS)
 }
 
+/// Whether a web field is for a password, a one-time code or a card, by what
+/// the page itself says about it: its type, names and labels.
+pub fn secret_field(hints: &str) -> bool {
+    const PARTS: &[&str] = &[
+        "password",
+        "passwd",
+        "passphrase",
+        "passcode",
+        "autocomplete=cc-",
+        "one-time-code",
+        "cardnumber",
+        "creditcard",
+        "cvv",
+    ];
+    const WORDS: &[&str] = &[
+        "card number",
+        "credit card",
+        "debit card",
+        "cc-number",
+        "cc number",
+        "ccnumber",
+        "cvc",
+        "csc",
+        "security code",
+        "expiry date",
+        "expiration date",
+        "pin",
+        "otp",
+    ];
+    let lower = hints.to_lowercase();
+    PARTS.iter().any(|part| lower.contains(part)) || has(hints, WORDS)
+}
+
 pub fn chat_or_mail(app: &str, title: &str) -> bool {
     CHAT_AND_MAIL.contains(&app.to_lowercase().as_str()) || has(title, CHAT_AND_MAIL_TITLES)
 }
@@ -172,6 +205,30 @@ mod tests {
         assert!(risky_name("Sign-out"));
         assert!(risky_text("Remove-Item C:\\x"));
         assert!(risky_text("rm -rf /"));
+    }
+
+    #[test]
+    fn password_and_card_fields_are_known_and_others_are_not() {
+        for hints in [
+            "type=password; name=x",
+            "type=text; autocomplete=cc-number",
+            "type=tel; name=cardNumber",
+            "type=text; name=card_number",
+            "type=text; label=Card number",
+            "type=text; id=login-password-again",
+            "type=text; autocomplete=one-time-code",
+            "type=text; placeholder=CVC",
+            "type=text; label=Enter your PIN",
+        ] {
+            assert!(secret_field(hints), "{hints}");
+        }
+        for hints in [
+            "type=text; name=q; placeholder=Search",
+            "type=text; name=spinner; label=Shopping list",
+            "type=text; label=Discard reason",
+        ] {
+            assert!(!secret_field(hints), "{hints}");
+        }
     }
 
     #[test]

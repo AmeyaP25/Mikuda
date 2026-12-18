@@ -28,6 +28,8 @@
 | The bar sits in the middle under the character; every bar with Stop has the same width | 2026-12-18 |
 | A real click stays the only yes. Confirming by voice was asked for and refused | 2026-12-18 |
 | Voice ID is a filter, not a lock. Anyone may say "stop". The talk key skips the check. "Forget everything" keeps the voice. Windows only for now | 2026-12-19 |
+| Background works through an add-on in the user's own Chrome, not a browser of Mikuda's own: a new sign-in would look like stealing a password | 2026-12-19 |
+| Background is off until chosen, stays on until another way is chosen, and is for Mikuda's own Chrome window only | 2026-12-19 |
 
 ## 3. Chosen while building, not disputed
 
@@ -51,6 +53,8 @@
 | The voice skipped words it did not know | Change words into ones it knows |
 | A timer message was joined to the next reply | Keep them apart |
 | Codex did not see pictures | Send no structured data together with a picture |
+| Clicking in a covered window took the front; so did the add-on in Edge | Background works in Chrome only, through the add-on |
+| The pretend page was too kind: a real page and a real Chrome showed three more faults in Background | Try each new part once with the real program, in a browser profile made for the test |
 
 Never tried for real in the old version: a whole spoken conversation, and most actions by voice. Do not assume they work.
 

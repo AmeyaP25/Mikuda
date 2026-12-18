@@ -1477,6 +1477,7 @@ fn the_next_request_learns_what_the_cut_off_one_did() {
         how: "the user changed course".into(),
         done: vec!["Opened \"youtube.com\"".into(), "Typed \"cats\"".into()],
         at: Duration::ZERO,
+        behind: false,
     };
     let words = cut.in_words();
     assert!(
@@ -1620,4 +1621,47 @@ fn the_steps_that_worked_are_recorded_but_never_typed_text() {
     let typing = json!({"action": "type", "picture": picture, "text": "secret"});
     let _ = rig.hands.run(rig.ticket, hands::read("act", &typing));
     assert!(rig.hands.recorded().is_none());
+}
+
+#[test]
+fn only_the_start_of_a_request_asks_for_background() {
+    for (said, rest) in [
+        ("In the background, find cat videos", "find cat videos"),
+        ("in background: play jazz", "play jazz"),
+        ("Hey Mikuda, in the background find a hotel", "find a hotel"),
+    ] {
+        assert_eq!(super::behind_once(said).as_deref(), Some(rest), "{said}");
+    }
+    for said in [
+        "play music in the background",
+        "in the background",
+        "in the backgrounds folder, open the first",
+        "put a cat in the background",
+        "বাংলা গান চালাও",
+    ] {
+        assert_eq!(super::behind_once(said), None, "{said}");
+    }
+    for said in ["Go on.", "continue please", "Mikuda, go on"] {
+        assert!(super::going_on(said), "{said}");
+    }
+    for said in ["go on youtube", "continue the song", "resume my cv"] {
+        assert!(!super::going_on(said), "{said}");
+    }
+}
+
+#[test]
+fn choosing_one_way_lets_go_of_the_others() {
+    let (showing, answer) = (super::Showing::default(), super::AtomicBool::new(false));
+    for way in [
+        "background",
+        "show",
+        "background",
+        "guide",
+        "background",
+        "answer",
+        "do",
+    ] {
+        showing.choose(&answer, way);
+        assert_eq!(showing.way(&answer), way);
+    }
 }

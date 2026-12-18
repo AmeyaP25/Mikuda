@@ -797,3 +797,37 @@ fn memory_is_kept_by_words_and_forget_everything_clears_it() {
     );
     assert!(memory.all().is_empty());
 }
+
+#[test]
+fn background_never_uses_the_real_keyboard() {
+    let rig = setup();
+    let showing = Arc::new(crate::brain::Showing::default());
+    // For one task, by its first words.
+    let run = |request: &str, way: &str| {
+        showing.choose(&AtomicBool::new(false), way);
+        rig.screen.said.lock().unwrap().clear();
+        worker_showing(
+            &rig,
+            plain_instant(&rig),
+            &[request],
+            false,
+            showing.clone(),
+            true,
+        );
+        rig.screen.said.lock().unwrap().clone()
+    };
+    let only = [crate::brain::BACKGROUND_ONLY];
+    assert_eq!(run("in the background, press enter", "do"), only);
+    assert_eq!(run("press enter", "background"), only);
+    // Show and guide never turn into Background by words.
+    for way in ["show", "guide"] {
+        rig.screen.problems.lock().unwrap().clear();
+        assert!(run("In the background, press enter", way).is_empty());
+        assert_eq!(rig.screen.problems.lock().unwrap().len(), 1, "{way}");
+    }
+    assert!(rig.inputs().is_empty(), "the real keyboard is never used");
+    // Words alone still work, and the next request in Do it acts again.
+    assert!(run("set a timer for 2 minutes", "background")[0].contains('2'));
+    run("press enter", "do");
+    assert!(!rig.inputs().is_empty());
+}

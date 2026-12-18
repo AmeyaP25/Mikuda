@@ -30,6 +30,8 @@ const MOVE_WINDOW: Duration = Duration::from_millis(300);
 const PRESSED_LATELY: Duration = Duration::from_millis(1500);
 /// How long a question waits for Confirm.
 pub const QUESTION_TIME: Duration = Duration::from_secs(10);
+/// The same in Background, where the user is busy with something else.
+pub const QUESTION_TIME_BEHIND: Duration = Duration::from_secs(30);
 /// Quiet hands needed before work starts, and the longest wait for them.
 const QUIET: Duration = Duration::from_millis(300);
 const QUIET_AT_MOST: Duration = Duration::from_millis(2500);
@@ -105,9 +107,24 @@ pub enum Source {
     Tool,
 }
 
+/// What Mikuda's add-on says about its own Chrome window, in Background.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Browser {
+    /// The user brought it to the front: they take over.
+    Front,
+    /// The user closed it.
+    Closed,
+    /// The user pressed Cancel on Chrome's own bar.
+    Cancelled,
+    /// The add-on or Chrome is gone.
+    Lost,
+}
+
 #[allow(dead_code)] // Some are first used by a later phase.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
+    /// For this piece of work only.
+    Browser(Ticket, Browser),
     Hand {
         from: Whose,
         what: Hand,
@@ -128,7 +145,7 @@ impl Event {
     fn rank(&self) -> u8 {
         match self {
             Self::Lost => 0,
-            Self::Hand { .. } => 1,
+            Self::Hand { .. } | Self::Browser(..) => 1,
             Self::Click { .. } => 2,
             Self::Resume(_) => 3,
         }
@@ -194,6 +211,8 @@ pub trait Display: Send + Sync {
     /// Show only and Guide point at this area without acting, with an
     /// outline that is amber when the step is risky. `None` hides it.
     fn point(&self, _at: Option<(Rect, bool)>) {}
+    /// The site Mikuda works on in Background. The bar shows it all the time.
+    fn site(&self, _name: &str) {}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,6 +245,10 @@ pub struct Snapshot {
     pub clicked: Option<(Duration, (i32, i32))>,
     /// When work last ended well.
     pub done: Option<Duration>,
+    /// Background: the work is in Mikuda's own Chrome window.
+    pub behind: bool,
+    /// How long a question waits for Confirm in this work.
+    pub question_time: Duration,
 }
 
 /// What was on the screen when a screenshot was taken.
@@ -285,6 +308,8 @@ struct Question {
 
 const WORDS_ONLY: &str = "This work may only answer, not use the computer.";
 const ONLY_POINTS: &str = "Show only and Guide never use the mouse or keyboard.";
+const ONLY_BEHIND: &str = "Background never uses your mouse, keyboard or screen.";
+const NOT_BEHIND: &str = "Only Background works in Mikuda's own Chrome window.";
 /// Most of the user's hands kept while pointing.
 const SEEN_AT_MOST: usize = 256;
 
@@ -346,6 +371,9 @@ struct Inner {
     /// Show only or Guide: this work only points. Nothing is ever sent, and
     /// the user's hands are free.
     pointing: bool,
+    /// Background: this work happens in Mikuda's own Chrome window. Nothing
+    /// is ever sent to the computer, and the user's hands are free.
+    behind: bool,
     /// What the user's hands did while this work points, for Guide. Kinds
     /// only: never which key.
     seen: VecDeque<(Duration, Hand)>,
@@ -406,6 +434,7 @@ impl Guard {
                 winding: false,
                 changed: None,
                 pointing: false,
+                behind: false,
                 seen: VecDeque::new(),
                 stops: 0,
             }),
@@ -529,6 +558,31 @@ impl Guard {
                 },
                 // Input and clicks that no hand made are not the user.
                 Event::Hand { .. } | Event::Click { .. } => {}
+                Event::Browser(run, what) => {
+                    let working = matches!(inner.state, State::Running | State::Asking);
+                    if !working || !inner.behind || inner.run != run {
+                        continue;
+                    }
+                    let (next, problem) = match what {
+                        Browser::Front => (State::Paused, None),
+                        Browser::Closed => (
+                            State::Stopped,
+                            Some("My Chrome window was closed, so I stopped."),
+                        ),
+                        Browser::Cancelled => (
+                            State::Stopped,
+                            Some("You pressed Cancel in Chrome, so I stopped."),
+                        ),
+                        Browser::Lost => (
+                            State::Stopped,
+                            Some("My Chrome add-on went away, so I stopped."),
+                        ),
+                    };
+                    self.end(inner, tell, next);
+                    if tell.problem.is_none() {
+                        tell.problem = problem;
+                    }
+                }
                 Event::Resume(source) => {
                     if source == Source::User
                         && matches!(inner.state, State::Paused | State::Stopped)
@@ -606,6 +660,13 @@ impl Guard {
             return;
         }
         inner.last_hand = Some(at);
+        if inner.behind {
+            // The user works elsewhere: only Esc answers a question.
+            if what == Hand::EscDown && inner.state == State::Asking {
+                self.end(inner, tell, State::Paused);
+            }
+            return;
+        }
         if inner.state == State::Running && inner.care == Care::Talking {
             return;
         }
@@ -627,6 +688,7 @@ impl Guard {
         inner.clicked = None;
         inner.done = None;
         inner.pointing = false;
+        inner.behind = false;
         inner.seen.clear();
         inner.state = next;
         if next == State::Stopped {
@@ -716,6 +778,7 @@ impl Guard {
             inner.care = care;
             inner.words_only = words_only;
             inner.pointing = false;
+            inner.behind = false;
             inner.seen.clear();
             // What the last work said or drew.
             tell.clear = true;
@@ -795,9 +858,7 @@ impl Guard {
             if free || now.saturating_sub(start) >= QUIET_AT_MOST {
                 return self.with(|inner, _| {
                     Self::alive(inner, ticket)?;
-                    if inner.pointing {
-                        return Err(Trouble::Refused(ONLY_POINTS.into()));
-                    }
+                    Self::hands_allowed(inner)?;
                     inner.moves.clear();
                     inner.care = Care::Full;
                     Ok(())
@@ -812,8 +873,8 @@ impl Guard {
         self.with(|inner, tell| {
             Self::alive(inner, ticket)?;
             self.wound_down(inner, tell)?;
-            // Pointing leaves the user's hands free all along.
-            if !inner.pointing {
+            // Pointing and Background leave the user's hands free all along.
+            if !inner.pointing && !inner.behind {
                 inner.care = Care::Between;
             }
             Ok(())
@@ -831,6 +892,53 @@ impl Guard {
             inner.seen.clear();
             Ok(())
         })
+    }
+
+    /// From now on this work is in Mikuda's own Chrome window: Background.
+    /// Nothing can be sent to the computer and nothing on the screen can be
+    /// looked at. The user's hands never pause it. Stop and Esc twice still
+    /// end it, and so does anything the add-on says about that window.
+    pub fn only_behind(&self, ticket: Ticket) -> Result<(), Trouble> {
+        self.with(|inner, _| {
+            Self::alive(inner, ticket)?;
+            inner.behind = true;
+            inner.care = Care::Talking;
+            Ok(())
+        })
+    }
+
+    /// Send something to the add-on, only while this work may go on. `send`
+    /// runs under the lock, so nothing can be sent after a stop. It must not
+    /// wait.
+    pub fn send_behind(&self, ticket: Ticket, send: impl FnOnce()) -> Result<(), Trouble> {
+        self.with(|inner, _| {
+            Self::alive(inner, ticket)?;
+            if !inner.behind {
+                return Err(Trouble::Refused(NOT_BEHIND.into()));
+            }
+            send();
+            inner.acted = Some(self.system.now());
+            Ok(())
+        })
+    }
+
+    /// The add-on said something about its window. Never waits.
+    pub fn browser(&self, ticket: Ticket, what: Browser) {
+        self.inbox.push(Event::Browser(ticket, what));
+    }
+
+    /// Whether this work may use the mouse and keyboard at all.
+    fn hands_allowed(inner: &Inner) -> Result<(), Trouble> {
+        let why = if inner.words_only {
+            WORDS_ONLY
+        } else if inner.pointing {
+            ONLY_POINTS
+        } else if inner.behind {
+            ONLY_BEHIND
+        } else {
+            return Ok(());
+        };
+        Err(Trouble::Refused(why.into()))
     }
 
     /// What the user's hands did since then, while this work points.
@@ -866,7 +974,17 @@ impl Guard {
             acted: inner.acted,
             clicked: inner.clicked,
             done: inner.done,
+            behind: inner.behind,
+            question_time: Self::question_time(inner),
         })
+    }
+
+    fn question_time(inner: &Inner) -> Duration {
+        if inner.behind {
+            QUESTION_TIME_BEHIND
+        } else {
+            QUESTION_TIME
+        }
     }
 
     /// A real hand let go of one of Mikuda's buttons.
@@ -1004,12 +1122,7 @@ impl Guard {
     pub fn send(&self, ticket: Ticket, input: Input) -> Result<(), Trouble> {
         self.with(|inner, tell| {
             Self::alive(inner, ticket)?;
-            if inner.words_only {
-                return Err(Trouble::Refused(WORDS_ONLY.into()));
-            }
-            if inner.pointing {
-                return Err(Trouble::Refused(ONLY_POINTS.into()));
-            }
+            Self::hands_allowed(inner)?;
             if self.system.send(input).is_err() {
                 // What was typed is never written down.
                 self.end(inner, tell, State::Ready);
@@ -1080,6 +1193,10 @@ impl Guard {
             if inner.words_only {
                 return Err(Trouble::Refused(WORDS_ONLY.into()));
             }
+            // With no screenshot, no action on the screen can even start.
+            if inner.behind {
+                return Err(Trouble::Refused(ONLY_BEHIND.into()));
+            }
             inner.shot_count += 1;
             shot.id = inner.shot_count;
             inner.shots.push_back(shot.clone());
@@ -1134,7 +1251,7 @@ impl Guard {
             inner.questions += 1;
             inner.question = Some(Question {
                 number: inner.questions,
-                until: self.system.now() + QUESTION_TIME,
+                until: self.system.now() + Self::question_time(inner),
                 yes: false,
             });
             inner.state = State::Asking;

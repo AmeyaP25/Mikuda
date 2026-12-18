@@ -26,7 +26,7 @@ use crate::{
         face::{Face, Mood, character},
         motion::{motion, turned},
     },
-    guard::{Display, Drawing, Guard, Press, QUESTION_TIME, Snapshot, State, Whose},
+    guard::{Display, Drawing, Guard, Press, Snapshot, State, Whose},
     screen::{Monitor, Rect},
     settings,
     system::{Piece, Stage, System, Touch, Typed},
@@ -95,6 +95,8 @@ struct Shared {
     note: Option<&'static str>,
     /// What Show only or Guide points at, and whether that step is risky.
     pointed: Option<(Rect, bool)>,
+    /// The site Mikuda works on in Background.
+    site: Option<String>,
 }
 
 /// What the guard tells the window.
@@ -210,6 +212,7 @@ impl Display for Panel {
         shared.drawings.clear();
         shared.drawn_until = None;
         shared.pointed = None;
+        shared.site = None;
     }
 
     fn finished(&self) {
@@ -222,6 +225,7 @@ impl Display for Panel {
         shared.problem = None;
         shared.aim = None;
         shared.pointed = None;
+        shared.site = None;
         if let Some(said) = &mut shared.said {
             let letters = said.words.chars().count() as u32;
             said.until = Some(now + REPLY + LETTER * letters);
@@ -271,6 +275,10 @@ impl Display for Panel {
 
     fn point(&self, at: Option<(Rect, bool)>) {
         self.lock().pointed = at;
+    }
+
+    fn site(&self, name: &str) {
+        self.lock().site = Some(name.into());
     }
 
     fn aim(&self, places: &[(i32, i32)], area: Option<Rect>) -> bool {
@@ -742,7 +750,7 @@ impl Ui {
     fn view(&mut self, snapshot: &Snapshot) -> View {
         let now = self.system.now();
         let talking = self.panel.mouth.get().is_some_and(|mouth| mouth.busy());
-        let (question, mut problem, aim, said, hearing, told, pointed) = {
+        let (question, mut problem, aim, said, hearing, told, pointed, site) = {
             let mut shared = self.panel.lock();
             // The words stay at least as long as they are spoken.
             if talking
@@ -771,6 +779,7 @@ impl Ui {
                 shared.hearing,
                 shared.note.take(),
                 shared.pointed,
+                shared.site.clone(),
             )
         };
         self.voice = hearing.unwrap_or(0);
@@ -878,7 +887,8 @@ impl Ui {
                     words.kind = Kind::Asking;
                     words.main = wording::ASKING.into();
                     if let Some((what, since)) = question {
-                        let left = QUESTION_TIME.saturating_sub(now.saturating_sub(since));
+                        let waits = snapshot.question_time;
+                        let left = waits.saturating_sub(now.saturating_sub(since));
                         words.small = what;
                         words.seconds = Some(left.as_millis().div_ceil(1000) as u64);
                     }
@@ -905,7 +915,18 @@ impl Ui {
         if mood != Mood::Thinking || words.kind != Kind::Busy {
             words.beat = 0;
         }
-        let cursor = self.cursor(snapshot, mood, aim, pointed);
+        // In Background the bar always says where Mikuda is, and no cursor of
+        // ours is on the user's screen.
+        if snapshot.behind && matches!(words.kind, Kind::Busy | Kind::Reply) {
+            let site = site.as_deref().unwrap_or(wording::BEHIND);
+            words.main = format!("{site} · {}", words.main);
+        }
+        let cursor = if snapshot.behind {
+            self.spot = None;
+            None
+        } else {
+            self.cursor(snapshot, mood, aim, pointed)
+        };
         View {
             mood,
             words: shown.then_some(words),

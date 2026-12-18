@@ -18,7 +18,7 @@ const GLIDE_STEP: Duration = Duration::from_millis(8);
 const BEND: f32 = 0.08;
 const DRAG_STEPS: i32 = 12;
 /// One whole blink of a text cursor, and a little more.
-const BLINK: Duration = Duration::from_millis(1200);
+pub const BLINK: Duration = Duration::from_millis(1200);
 const LETTER_GAP: Duration = Duration::from_millis(8);
 
 /// Points are parts of the picture from 0 to 1, from its top left.
@@ -117,7 +117,7 @@ pub fn check(action: &Action) -> Result<(), Trouble> {
 }
 
 /// `None` for looking and waiting, which do not count as going in circles.
-fn sameness(action: &Action) -> Option<Sameness> {
+pub fn sameness(action: &Action) -> Option<Sameness> {
     let (what, at) = match action {
         Action::Look | Action::Wait(_) => return None,
         Action::Move(at) => ("move".to_string(), Some(*at)),
@@ -273,7 +273,7 @@ fn targets(shot: &Shot, action: &Action) -> Result<Vec<(i32, i32)>, Trouble> {
 }
 
 /// Whether two names for one thing have no word in common.
-fn disagree(model: &str, windows: &str) -> bool {
+pub fn disagree(model: &str, windows: &str) -> bool {
     let words = |name: &str| -> Vec<String> {
         name.to_lowercase()
             .split(|c: char| !c.is_alphanumeric())
@@ -344,7 +344,7 @@ fn needs_confirm(
     Ok(question)
 }
 
-fn short(text: &str) -> String {
+pub fn short(text: &str) -> String {
     const LONG: usize = 80;
     match text.char_indices().nth(LONG) {
         Some((end, _)) => format!("{}...", &text[..end]),

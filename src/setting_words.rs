@@ -14,6 +14,7 @@ use crate::{
     settings,
     system::System,
     voice::Controls,
+    web,
     window::story::{Story, Who},
 };
 
@@ -24,6 +25,8 @@ pub enum Way {
     Show,
     /// Point at each step; the user does it.
     Guide,
+    /// In Mikuda's own Chrome window.
+    Background,
     Answer,
 }
 
@@ -33,6 +36,7 @@ impl Way {
             Self::Do => "do",
             Self::Show => "show",
             Self::Guide => "guide",
+            Self::Background => "background",
             Self::Answer => "answer",
         }
     }
@@ -41,6 +45,7 @@ impl Way {
         match written {
             "show" => Self::Show,
             "guide" => Self::Guide,
+            "background" => Self::Background,
             "answer" => Self::Answer,
             _ => Self::Do,
         }
@@ -363,6 +368,10 @@ pub fn read(request: &str) -> Option<Change> {
             return Some(Change::Way(Way::Guide));
         }
         "guide" if marked => return Some(Change::Way(Way::Guide)),
+        "background" | "the background" | "work in the background" if marked => {
+            return Some(Change::Way(Way::Background));
+        }
+        "work in the background" => return Some(Change::Way(Way::Background)),
         "my mouse" | "you can use my mouse" | "take control" => {
             return Some(Change::Way(Way::Do));
         }
@@ -597,10 +606,33 @@ pub fn apply(change: Change, here: &Here) -> Done {
                 Way::Answer => "answer only: I answer in words and do not use the computer",
                 Way::Guide => "guide: I point at each step on the screen, and you do it",
                 Way::Show => "show only: I point at what I would do, and do nothing",
+                Way::Background => {
+                    "background: I work on web pages in my own Chrome window, and your mouse \
+                     stays yours"
+                }
                 Way::Do => "do it: I use the mouse and keyboard while you watch",
             };
             if now == way {
                 return said(format!("It is already {words}."));
+            }
+            if way == Way::Background {
+                if !system.abilities().browse {
+                    return said(web::setup::NOT_HERE);
+                }
+                // These ways do less, so words may not leave them for it.
+                if now != Way::Do {
+                    here.story.open("way");
+                    return said(
+                        "In the background I click and type in my own Chrome window, so it needs \
+                         a click from here: press Background beside the message box.",
+                    );
+                }
+                if !web::setup::asked(system) {
+                    here.story.open("background");
+                    return said(
+                        "Background needs my Chrome add-on first. I opened the steps in Settings.",
+                    );
+                }
             }
             // Answer only never looks at the screen; showing and guiding do.
             if now == Way::Answer {

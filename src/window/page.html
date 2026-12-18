@@ -274,6 +274,10 @@ body.quick #rail, body.quick #list, body.quick .full { display: none !important;
 body.quick #main { margin: 0; border: 0; border-radius: 0; }
 body.quick .quickonly { display: flex; }
 body.quick #chat { display: none; }
+/* Five ways do not fit beside the message in 400 pixels: their own row. */
+body.quick .box { flex-wrap: wrap; }
+body.quick .box .seg { flex: 1 0 100%; margin: 0; }
+body.quick .box .seg button { flex: 1 1 auto; padding: 3px 4px; }
 #now { padding: 8px 14px; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); font-size: 13px; }
 #timer { font-variant-numeric: tabular-nums; color: var(--quiet); }
 #steps { flex: 1; overflow-y: auto; padding: 10px 14px; flex-direction: column; gap: 4px; min-height: 0; }
@@ -405,6 +409,7 @@ body.quick #chat { display: none; }
             <button type="button" id="doit" aria-pressed="true">Do it</button>
             <button type="button" id="showonly" aria-pressed="false">Show only</button>
             <button type="button" id="guide" aria-pressed="false">Guide</button>
+            <button type="button" id="background" aria-pressed="false" title="Works in its own Chrome window. Your mouse stays yours.">Background</button>
             <button type="button" id="answeronly" aria-pressed="false">Answer only</button>
           </div>
           <textarea id="text" rows="1" aria-label="Ask Mikuda" placeholder="Message Mikuda" maxlength="2000"></textarea>
@@ -438,6 +443,7 @@ body.quick #chat { display: none; }
       <button type="button" data-part="general" aria-current="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8l1.7 2.3 2.8-.8.5 2.8 2.6 1.2-1.2 2.7 1.2 2.7-2.6 1.2-.5 2.8-2.8-.8L12 21.2l-1.7-2.3-2.8.8-.5-2.8-2.6-1.2 1.2-2.7-1.2-2.7 2.6-1.2.5-2.8 2.8.8z"/></svg>General</button>
       <button type="button" data-part="voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>Voice</button>
       <button type="button" data-part="brains"><svg viewBox="0 0 24 24"><path d="M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z"/><path d="M8.5 12h7M12 8.5v7"/></svg>Brain</button>
+      <button type="button" data-part="background"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18M6.5 6.8v.1M9 6.8v.1"/></svg>Background</button>
       <button type="button" data-part="privacy"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>Privacy</button>
       <button type="button" data-part="how"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.2"/></svg>How it works</button>
     </nav>
@@ -480,6 +486,29 @@ body.quick #chat { display: none; }
         <div class="card" id="setkeys"></div>
       </section>
 
+      <section class="part" id="part-background">
+        <h2>Background</h2>
+        <div class="card">
+          <p>Mikuda works on web pages in its own Chrome window, with a small add-on, while your mouse and keyboard stay free. There is no new sign-in: the window is in your own Chrome.</p>
+          <p><b id="addonstate">The add-on is not connected.</b></p>
+        </div>
+        <h3>Add it to Chrome, once</h3>
+        <div class="card">
+          <div class="switch"><span>1. Show the add-on's folder<br><span class="quiet small" id="addonfolder">Mikuda puts it in its own folder on this PC.</span></span><button type="button" id="addonshow">Show the folder</button></div>
+          <p>2. In Chrome, type <b>chrome://extensions</b> in the address bar and press Enter.</p>
+          <p>3. Turn on <b>Developer mode</b>, at the top right.</p>
+          <p>4. Press <b>Load unpacked</b> and choose the folder <b>Mikuda for Chrome</b>.</p>
+          <p>5. Wait up to half a minute. The line above then says it is connected.</p>
+        </div>
+        <div class="card">
+          <p><b>Why Chrome warns you.</b> Chrome says the add-on can read and change websites. Mikuda uses that only in its own window, never in your other tabs. While it works, Chrome shows a bar that says so; Cancel on it stops Mikuda.</p>
+          <p><b>What is sent.</b> Pictures and text of the pages in that window go to the brain you chose, also where you are signed in.</p>
+          <p><b>Stopping and taking over.</b> Stop on the bar, Esc twice or "stop" end it. Bring that window to the front and it pauses, and the page is yours.</p>
+          <p><b>What it will not do.</b> Fill in passwords, codes or cards, use your clipboard, or download and upload files.</p>
+          <p><b>Removing it.</b> Press Remove on the add-on in chrome://extensions.</p>
+        </div>
+      </section>
+
       <section class="part" id="part-privacy">
         <h2>Privacy</h2>
         <div class="card" id="setprivate"></div>
@@ -499,7 +528,7 @@ body.quick #chat { display: none; }
           <p><b>It acts only while you watch.</b> Touch the mouse or keyboard and it pauses.</p>
           <p><b>Esc twice stops it,</b> at any moment, from anywhere.</p>
           <p><b>It never takes a yes from this window.</b> For a risky step, look at Mikuda on the screen to confirm.</p>
-          <p><b>Show only</b> points at what it would do on the screen and does nothing. <b>Guide</b> points at each step and waits while you do it yourself; a click somewhere else pauses it. <b>Answer only</b> answers in words and never looks at the screen. All are beside the message box.</p>
+          <p><b>Show only</b> points at what it would do on the screen and does nothing. <b>Guide</b> points at each step and waits while you do it yourself; a click somewhere else pauses it. <b>Background</b> works on web pages in Mikuda's own Chrome window while your mouse and keyboard stay free. <b>Answer only</b> answers in words and never looks at the screen. All are beside the message box.</p>
           <p><b>Ctrl+K</b> opens every command by name.</p>
         </div>
       </section>
@@ -969,9 +998,16 @@ function show(now) {
   }
   $("tag").textContent = now.brain ? now.brain.split(".")[0] : "Instant commands";
   $("brainabout").textContent = now.brain ? "Now: " + now.brain : "No brain is chosen yet.";
-  for (const [id, way] of [["doit", "do"], ["showonly", "show"], ["guide", "guide"], ["answeronly", "answer"]]) {
+  for (const [id, way] of [["doit", "do"], ["showonly", "show"], ["guide", "guide"], ["background", "background"], ["answeronly", "answer"]]) {
     $(id).setAttribute("aria-pressed", now.way === way ? "true" : "false");
   }
+  addOn = now.addOn;
+  $("background").disabled = !addOn.here;
+  $("addonshow").disabled = !addOn.here;
+  $("addonstate").textContent = !addOn.here ? "Background is not on this system yet."
+    : addOn.ready ? "The add-on is connected. Background is ready."
+    : addOn.asked ? "The add-on is not connected. Is Chrome open, and the add-on added?" : "The add-on is not added yet.";
+  if (addOn.asked && addOn.folder) { $("addonfolder").textContent = addOn.folder; }
   $("privatetag").hidden = !now.private;
   if (!quick && !setupSeen) {
     setupSeen = true;
@@ -1139,7 +1175,9 @@ $("brain").addEventListener("change", (event) => { if (event.target.value) { pos
 $("doit").addEventListener("click", () => post("way", "do"));
 $("showonly").addEventListener("click", () => post("way", "show"));
 $("guide").addEventListener("click", () => post("way", "guide"));
+$("background").addEventListener("click", goBehind);
 $("answeronly").addEventListener("click", () => post("way", "answer"));
+$("addonshow").addEventListener("click", () => post("addon-show"));
 for (const id of ["wake", "speak"]) {
   $(id).addEventListener("click", () => {
     const on = $(id).getAttribute("aria-checked") !== "true";
@@ -1168,6 +1206,13 @@ talk.addEventListener("pointerleave", up);
 talk.addEventListener("keydown", (event) => { if (event.key === " " || event.key === "Enter") { event.preventDefault(); down(); } });
 talk.addEventListener("keyup", (event) => { if (event.key === " " || event.key === "Enter") { up(); } });
 window.addEventListener("blur", up);
+
+/* Background needs the add-on in Chrome: without it, its steps open. */
+let addOn = { here: false, asked: false, ready: false };
+async function goBehind() {
+  const there = addOn.ready;
+  if (await post("way", "background") && !there && !quick) { openSettings("background"); }
+}
 
 /* Settings: a sheet over the window. */
 let before = null;
@@ -1224,6 +1269,7 @@ const WAYS = [
   ["do", "Use my mouse", "Mikuda moves the pointer and types while you watch. Touch the mouse and it pauses."],
   ["show", "Show only", "It points at what it would do on the screen, step by step, and changes nothing."],
   ["guide", "Guide", "It points at each step and you do it with your own hands. It waits for you."],
+  ["background", "Background", "It works on web pages in its own Chrome window. Your mouse and keyboard stay yours. Needs a small Chrome add-on."],
   ["answer", "Answer only", "It answers in words and never uses the computer."],
 ];
 
@@ -1489,7 +1535,7 @@ function wayStep() {
   ]) { const line = el("p"); line.append(el("b", null, bold), rest); facts.append(line); }
   const more = el("div", "card");
   more.append(privateRow());
-  box.append(wayCards(), el("p", "quiet small", "Background comes later."), facts, more);
+  box.append(wayCards(), el("p", "quiet small", "For Background, the steps to add it to Chrome are in Settings, Background."), facts, more);
   return box;
 }
 
@@ -1657,6 +1703,7 @@ const COMMANDS = [
   ["Do it: let Mikuda use the computer", () => post("way", "do")],
   ["Show only: point at what it would do, change nothing", () => post("way", "show")],
   ["Guide: point at each step, I do it", () => post("way", "guide")],
+  ["Background: work in its own Chrome window, my mouse stays free", goBehind],
   ["Answer only: words, never act", () => post("way", "answer")],
   ["First setup", () => openSetup()],
   ["See the screen here, on or off", () => { go("screen"); $("see").click(); }],

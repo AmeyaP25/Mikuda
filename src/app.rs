@@ -25,6 +25,7 @@ use crate::{
     system::{self, Shell, Shown, System},
     trial,
     ui::{Panel, Ui, demo, draw::Writer, wording},
+    web,
     window::{
         self, Parts,
         story::{Story, Who},
@@ -205,9 +206,12 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     }));
     let mut brain = None;
     let mut _door = None;
+    if mode.works() || mode == Mode::Try(trial::BACKGROUND.into()) {
+        web::setup::refresh(&*system);
+        _door = Some(door::open(&service, system.data_folder())?);
+    }
     let mut ringer = None;
     if mode.works() {
-        _door = Some(door::open(&service, system.data_folder())?);
         ui.answers = true;
         let timers = Arc::new(Timers::new(system.clone()));
         let instant = Arc::new(Instant::new(guard.clone(), system.clone(), timers.clone()));
@@ -281,6 +285,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             controls: voice.as_ref().map(|voice| voice.controls().clone()),
             brains: true,
             jobs: mode.works().then(|| jobs.clone()),
+            web: service.web().clone(),
             history: history.clone(),
             routines: routines.clone(),
             memory: memory.clone(),
@@ -338,8 +343,14 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             && begun
         {
             let (guard, panel, what) = (guard.clone(), panel.clone(), what.clone());
-            println!("Hands off. Touch the mouse or keyboard to pause me. Esc twice stops.");
-            work = Some(thread::spawn(move || trial::work(&guard, &panel, &what)));
+            if what == trial::BACKGROUND {
+                let service = service.clone();
+                println!("Use your mouse and keyboard as you like. Esc twice stops.");
+                work = Some(thread::spawn(move || trial::background(&service)));
+            } else {
+                println!("Hands off. Touch the mouse or keyboard to pause me. Esc twice stops.");
+                work = Some(thread::spawn(move || trial::work(&guard, &panel, &what)));
+            }
         }
         if let Mode::Do(text) = &mode {
             if begun && let Some(sender) = ask.take() {

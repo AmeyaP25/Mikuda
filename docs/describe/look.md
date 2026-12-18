@@ -153,7 +153,9 @@ One window, about 900 × 720. At the top a picture band with our cloud, then sma
 
 **Show only (small part, phase 9):** instant commands that act say they did not; a brain gets no hands and is asked to say, in a few numbered steps, what it would do. It is also the third choice beside the message box.
 
-**Show only and Guide (phase 11a):** beside the message box are now Do it, Show only, Guide and Answer only, and the same four are in step 5 and Ctrl+K. Step 5 says only Background comes later. Show only and Guide point on the screen (section 4); see `plans/features.md` section 5.
+**Show only and Guide (phase 11a):** beside the message box are now Do it, Show only, Guide and Answer only, and the same four are in step 5 and Ctrl+K. Background joined them in phase 11e. Show only and Guide point on the screen (section 4); see `plans/features.md` section 5.
+
+**Background (phase 11e):** a fifth way, between Guide and Answer only, also in step 5 and Ctrl+K. Settings has a part "Background" with whether the add-on is connected, the steps to add it, and why Chrome warns. In the quick panel the five ways have their own row above the message. While it works, the bar says "site · step", and our cursor is not shown, as there is nothing of it on the user's screen.
 
 ## 9. How to test
 

@@ -22,6 +22,7 @@ fn window() -> (Arc<Pretend>, Arc<Guard>, Window, Receiver<String>) {
         ask: Mutex::new(Some(ask)),
         controls: None,
         jobs: None,
+        web: crate::web::Web::new(guard.clone()),
         brains: false,
         history: Arc::new(History::none()),
         routines: Arc::new(Routines::none()),
@@ -240,10 +241,11 @@ fn a_real_server_answers_only_on_this_pc() {
     let parts = Parts {
         panel: Panel::new(system.clone()),
         system,
-        guard,
+        guard: guard.clone(),
         ask: Mutex::new(Some(ask)),
         controls: None,
         jobs: None,
+        web: crate::web::Web::new(guard.clone()),
         brains: false,
         history: Arc::new(History::none()),
         routines: Arc::new(Routines::none()),
@@ -332,10 +334,11 @@ fn pictures_of_the_page() {
         let parts = Parts {
             panel,
             system,
-            guard,
+            guard: guard.clone(),
             ask: Mutex::new(Some(ask)),
             controls: None,
             jobs: Some(jobs.clone()),
+            web: crate::web::Web::new(guard.clone()),
             brains: true,
             history,
             routines: Arc::new(Routines::none()),
@@ -557,7 +560,7 @@ fn every_place_and_settings_section_has_its_own_part() {
         assert!(PAGE.contains(&format!("id=\"pane-{place}\"")), "{place}");
     }
     let parts = named("data-part=\"");
-    assert_eq!(parts.len(), 5);
+    assert_eq!(parts.len(), 6);
     for part in parts {
         assert!(PAGE.contains(&format!("id=\"part-{part}\"")), "{part}");
     }
@@ -636,6 +639,7 @@ fn voice_id_is_changed_only_after_a_real_press() {
         ask: Mutex::new(None),
         controls: Some(controls.clone()),
         jobs: None,
+        web: crate::web::Web::new(guard.clone()),
         brains: false,
         history: Arc::new(History::none()),
         routines: Arc::new(Routines::none()),
@@ -671,4 +675,37 @@ fn voice_id_is_changed_only_after_a_real_press() {
     // Not while Mikuda works.
     guard.begin(crate::guard::Source::User).unwrap();
     assert_eq!(send("learn"), 409);
+}
+
+#[test]
+fn background_is_chosen_with_a_real_press_and_puts_the_add_on_down() {
+    let (desk, _, window, _) = window();
+    let dir = tempfile::tempdir().unwrap();
+    desk.world().folder = Some(dir.path().to_owned());
+    let at = |what: &str| format!("/{}/{what}", window.secret);
+    let state =
+        || -> Value { serde_json::from_slice(&window.answer(&get(&at("state"))).body).unwrap() };
+    for (what, body) in [("way", "background"), ("addon-show", "")] {
+        assert_eq!(window.answer(&post(&at(what), body)).status, 403, "{what}");
+    }
+    assert!(desk.world().helpers.is_empty());
+    assert_eq!(state()["addOn"]["asked"], false);
+
+    for _ in 0..2 {
+        desk.now_happens(user(Hand::Key));
+        assert_eq!(window.answer(&post(&at("way"), "background")).status, 200);
+    }
+    let now = state();
+    assert_eq!(now["way"], "background");
+    assert_eq!(now["addOn"]["asked"], true);
+    assert_eq!(now["addOn"]["ready"], false);
+    let notes = window.story.since(0);
+    let told = notes.iter().filter(|line| line.text == FIRST_BACKGROUND);
+    assert_eq!(told.count(), 1, "told once");
+
+    // Where it is not built, it cannot be chosen.
+    assert_eq!(window.answer(&post(&at("way"), "do")).status, 200);
+    desk.world().abilities.browse = false;
+    assert_eq!(window.answer(&post(&at("way"), "background")).status, 409);
+    assert_eq!(state()["way"], "do");
 }

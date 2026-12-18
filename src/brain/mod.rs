@@ -40,6 +40,7 @@ use crate::{
     setting_words, settings,
     system::System,
     voice::Controls,
+    web,
     window::story::{Story, Who},
 };
 use claude_code::ClaudeCode;
@@ -90,6 +91,25 @@ const GUIDE_ASK: &str = "Guide is on: you cannot act yourself. Each action you s
                          reads, such as \"to start a new mail\". If a step is risky, such as \
                          sending, paying or deleting, say so in its reason. When it is done, say \
                          in one short sentence what the person did.";
+/// Said when something other than a web page would be used in Background.
+pub const BACKGROUND_ONLY: &str = "Background is on, so I only work on web pages in my own Chrome \
+                                   window. Choose \"Do it\" to let me use the computer.";
+/// Said when words ask for Background in a way of working that does less.
+const BACKGROUND_CLICK: &str = "That needs a click: choose Background beside the message box.";
+/// Said when the add-on was never added to Chrome.
+const BACKGROUND_SETUP: &str = "Background needs my Chrome add-on first. I opened the steps in \
+                                Settings.";
+/// Asked of the brain while Background is on.
+const BACKGROUND_ASK: &str = "Background is on: the tools work only in Mikuda's own Chrome window, \
+                              never on the person's screen, mouse or keyboard, as they are busy \
+                              with something else. look shows that window's page. act can do \
+                              website, click, scroll, move, keys, type, wait and steps there; \
+                              website opens in the same tab, and Alt+Left goes back. There are \
+                              no apps, other windows, tabs, clipboard, downloads or uploads, and \
+                              browser shortcuts do not work. Click by the real name, as \
+                              things without one are refused. Never fill in passwords, codes or \
+                              card numbers. If it can only be done elsewhere on the computer, say \
+                              so, and that they can choose \"Do it\".";
 /// Said when a request would act while the window asks for answers only.
 pub const ANSWER_ONLY: &str =
     "Answer only is on, so I did not do that. Choose \"Do it\" to let me.";
@@ -477,6 +497,10 @@ pub struct Showing {
     now: AtomicBool,
     /// Guide, for the request being done now.
     guiding: AtomicBool,
+    /// Background, chosen by the user, for every request.
+    pub background: AtomicBool,
+    /// Background, for the request being done now.
+    behind: AtomicBool,
 }
 
 impl Showing {
@@ -495,12 +519,15 @@ impl Showing {
         }
     }
 
-    /// Choose one way of working for every request: "do", "show", "guide"
-    /// or "answer". Answer only is kept beside these, by its own switch.
+    /// Choose one way of working for every request: "do", "show", "guide",
+    /// "background" or "answer". Answer only is kept beside these, by its
+    /// own switch.
     pub fn choose(&self, answer_only: &AtomicBool, way: &str) {
         answer_only.store(way == "answer", Ordering::Relaxed);
         self.always.store(way == "show", Ordering::Relaxed);
         self.guide.store(way == "guide", Ordering::Relaxed);
+        self.background
+            .store(way == "background", Ordering::Relaxed);
     }
 
     /// The way of working chosen for every request.
@@ -511,6 +538,8 @@ impl Showing {
             "show"
         } else if self.guide.load(Ordering::Relaxed) {
             "guide"
+        } else if self.background.load(Ordering::Relaxed) {
+            "background"
         } else {
             "do"
         }
@@ -537,6 +566,8 @@ struct Unfinished {
     how: String,
     done: Vec<String>,
     at: Duration,
+    /// It was done in Background.
+    behind: bool,
 }
 
 impl Unfinished {
@@ -576,6 +607,14 @@ impl Worker {
         self.guard.may_act()
             && !self.answer_only.load(Ordering::Relaxed)
             && self.showing.pointing().is_none()
+            && !self.showing.behind.load(Ordering::Relaxed)
+    }
+
+    /// Whether this request works in Mikuda's own Chrome window.
+    fn behind(&self) -> bool {
+        self.showing.behind.load(Ordering::Relaxed)
+            && self.guard.may_act()
+            && !self.answer_only.load(Ordering::Relaxed)
     }
 
     /// Whether this request points at the screen instead of acting: Show
@@ -618,6 +657,8 @@ impl Worker {
         self.showing.now.store(show, Ordering::Relaxed);
         let guide = !show && self.showing.guide.load(Ordering::Relaxed);
         self.showing.guiding.store(guide, Ordering::Relaxed);
+        // Files are undone with no mouse or keyboard, after a real click.
+        self.showing.behind.store(false, Ordering::Relaxed);
         let Some(id) = self.history.take_wanted() else {
             return;
         };
@@ -682,6 +723,8 @@ impl Worker {
                 SHOW_ONLY
             } else if self.showing.pointing() == Some(Pointing::Guide) {
                 GUIDE_ONLY
+            } else if self.behind() {
+                BACKGROUND_ONLY
             } else {
                 "I can start a job only while I may act on this computer."
             });
@@ -742,6 +785,7 @@ impl Worker {
     /// asked as for any recycling.
     fn recycle_for_job(&self) {
         let display = self.service.display();
+        self.showing.behind.store(false, Ordering::Relaxed);
         let (Some(jobs), Some(instant)) = (&self.jobs, &self.instant) else {
             display.problem("Jobs are not built here.");
             return;
@@ -812,13 +856,31 @@ impl Worker {
         self.showing.now.store(show, Ordering::Relaxed);
         let guide = !show && self.showing.guide.load(Ordering::Relaxed);
         self.showing.guiding.store(guide, Ordering::Relaxed);
+        self.showing.behind.store(false, Ordering::Relaxed);
         self.story.add(Who::You, request, None);
         // Only for the very next request, and only if it comes soon.
         let now = self.system.now();
-        let unfinished = kept
+        let mut unfinished = kept
             .unfinished
             .take()
             .filter(|cut| now.saturating_sub(cut.at) < UNFINISHED_FOR);
+        let way = self.showing.way(&self.answer_only);
+        let asked_behind = behind_once(request);
+        // Work that was cut off in Background goes on there, and never moves
+        // to the user's own screen by itself.
+        let goes_on = unfinished.as_ref().is_some_and(|cut| cut.behind) && going_on(request);
+        if asked_behind.is_some() && !matches!(way, "do" | "background") {
+            self.story.open("way");
+            display.problem(BACKGROUND_CLICK);
+            return;
+        }
+        let behind =
+            !show && (way == "background" || (way == "do" && (asked_behind.is_some() || goes_on)));
+        self.showing.behind.store(behind, Ordering::Relaxed);
+        if unfinished.as_ref().is_some_and(|cut| cut.behind != behind) {
+            unfinished = None;
+        }
+        let request = asked_behind.as_deref().unwrap_or(request);
         if let Some(task) = job::asked(request) {
             self.start_job(request, &task, None);
             return;
@@ -843,8 +905,9 @@ impl Worker {
         // An instant command that acts is shown or guided by the brain, when
         // there is one.
         let pointing = self.points();
+        let behind = self.behind();
         let brain_points =
-            pointing.is_some() && self.brains && Choice::saved(&*self.system).is_some();
+            (pointing.is_some() || behind) && self.brains && Choice::saved(&*self.system).is_some();
         if let Some(instant) = &self.instant
             && let Some(order) = instant.understand(request)
             && !(brain_points && order.acts())
@@ -861,7 +924,6 @@ impl Worker {
         // The same request in the same app worked before: do it again from
         // the saved steps, with no brain. If they do not work any more, the
         // brain goes on from what they did.
-        let mut unfinished = unfinished;
         if self.may_act()
             && let Some(front) = self.system.front()
             && let Some(routine) = self.routines.find(&front.app, request)
@@ -883,6 +945,15 @@ impl Worker {
             display.problem(settings::PRIVATE);
             return;
         }
+        if behind && !self.system.abilities().browse {
+            display.problem(web::setup::NOT_HERE);
+            return;
+        }
+        if behind && !self.service.web().ready() && !web::setup::asked(&*self.system) {
+            self.story.open("background");
+            display.problem(BACKGROUND_SETUP);
+            return;
+        }
         if kept.choice.as_ref() != Some(&choice) {
             // Another brain starts a new conversation.
             kept.choice = Some(choice.clone());
@@ -894,7 +965,7 @@ impl Worker {
         }
         let acts = self.may_act();
         // Acting, or pointing at the screen: either way the brain sees it.
-        let screen = acts || pointing.is_some();
+        let screen = acts || pointing.is_some() || behind;
         let begun = if screen {
             self.guard.begin_talking()
         } else {
@@ -908,6 +979,9 @@ impl Worker {
             }
         };
         if pointing.is_some() && self.guard.only_point(ticket).is_err() {
+            return;
+        }
+        if behind && self.guard.only_behind(ticket).is_err() {
             return;
         }
         let start = self.system.now();
@@ -927,6 +1001,9 @@ impl Worker {
         }
         if let Some(pointing) = pointing {
             hands = hands.pointing(pointing);
+        }
+        if behind {
+            hands = hands.behind(self.service.web().clone());
         }
         let hands = Arc::new(hands);
         // The brain gets what this conversation did; the past keeps only the
@@ -957,11 +1034,20 @@ impl Worker {
                 asked += "\n\n";
                 asked += SHOW_ONLY_WORDS;
             }
+            None if behind => {
+                asked += "\n\n";
+                asked += BACKGROUND_ASK;
+            }
             None => {}
         }
         // What is on the screen comes with the request, so the brain need
         // not look first. The picture itself is sent only when it asks.
-        if screen && let Ok(glance) = hands.glance(ticket) {
+        if behind {
+            if let Some(page) = hands.glance_behind(ticket) {
+                asked += "\n\n";
+                asked += &page;
+            }
+        } else if screen && let Ok(glance) = hands.glance(ticket) {
             asked += "\n\n";
             asked += &glance.text;
         }
@@ -978,6 +1064,7 @@ impl Worker {
                 self.guard.give_up(ticket, &why);
                 Ending::default()
             });
+        hands.let_go();
         // It worked: keep the steps for the next time, and say so.
         if ending.finished
             && acts
@@ -1037,6 +1124,7 @@ impl Worker {
                 .into(),
                 done,
                 at: self.system.now(),
+                behind,
             });
         }
         let answer: String = match (&*ending.answer, ending.finished) {
@@ -1216,6 +1304,7 @@ impl Worker {
             ),
             done: hands.done(),
             at: self.system.now(),
+            behind: false,
         })
     }
 
@@ -1456,6 +1545,8 @@ impl Worker {
             Ok(SHOW_ONLY.into())
         } else if self.showing.pointing() == Some(Pointing::Guide) {
             Ok(GUIDE_ONLY.into())
+        } else if self.behind() {
+            Ok(BACKGROUND_ONLY.into())
         } else {
             Ok(instant::NOT_ALLOWED.into())
         };
@@ -1618,6 +1709,53 @@ impl Worker {
         // The guard has already said why.
         Err(String::new())
     }
+}
+
+/// "In the background, find …": the rest of the request, for this one task.
+/// Only at the start: "play music in the background" means something else.
+fn behind_once(request: &str) -> Option<String> {
+    let start = request.trim_start();
+    let start = ["hey mikuda", "mikuda"]
+        .iter()
+        .find_map(|name| {
+            start
+                .get(..name.len())
+                .filter(|said| said.eq_ignore_ascii_case(name))
+                .map(|_| start[name.len()..].trim_start_matches([',', ' ']))
+        })
+        .unwrap_or(start);
+    let rest = ["in the background", "in background"]
+        .iter()
+        .find_map(|words| {
+            let said = start.get(..words.len())?;
+            said.eq_ignore_ascii_case(words)
+                .then(|| &start[words.len()..])
+        })?;
+    let rest = rest.strip_prefix([',', ' ', ':'])?;
+    let rest = rest.trim_start_matches([',', ' ', ':']).trim();
+    (!rest.is_empty()).then(|| rest.to_string())
+}
+
+/// "Go on" and the like: the whole request, nothing more.
+fn going_on(request: &str) -> bool {
+    let words = direct::plain_words(request).join(" ");
+    let words = words.strip_prefix("mikuda ").unwrap_or(&words);
+    let words = words.strip_suffix(" please").unwrap_or(words);
+    matches!(
+        words,
+        "go on"
+            | "carry on"
+            | "continue"
+            | "keep going"
+            | "resume"
+            | "try again"
+            | "go ahead"
+            | "ask again"
+            | "ask me again"
+            | "yes go on"
+            | "ok go on"
+            | "okay go on"
+    )
 }
 
 /// "Forget that" and the like: the whole request, nothing more.

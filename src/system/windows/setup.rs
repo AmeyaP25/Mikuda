@@ -93,7 +93,7 @@ pub fn keep_secret(name: &str, value: Option<&str>) -> Result<(), String> {
     }
 }
 
-fn text_value(key: &str, name: &str) -> Option<String> {
+pub(super) fn text_value(key: &str, name: &str) -> Option<String> {
     let mut buffer = [0u16; 1024];
     let mut size = (buffer.len() * 2) as u32;
     // SAFETY: a string read into a buffer of the size given.

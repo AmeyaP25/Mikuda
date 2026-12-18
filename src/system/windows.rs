@@ -2,6 +2,7 @@
 
 mod app_window;
 mod bin;
+mod browser;
 mod files;
 mod input;
 mod job;
@@ -75,6 +76,7 @@ impl System for Windows {
             see: true,
             control: true,
             watch_user: true,
+            browse: true,
         }
     }
 
@@ -299,5 +301,13 @@ impl System for Windows {
 
     fn open_microphone_settings(&self) -> Result<(), String> {
         setup::open_microphone_settings()
+    }
+
+    fn add_browser_helper(&self, name: &str, file: &Path) -> Result<(), String> {
+        browser::add_helper(name, file)
+    }
+
+    fn start_browser(&self) -> Result<(), String> {
+        browser::start()
     }
 }

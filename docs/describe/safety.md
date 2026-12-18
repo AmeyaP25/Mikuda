@@ -11,6 +11,7 @@ Lines marked **[new]** are better than the old version. They close holes found w
 - Risky actions wait for a **real click** on Confirm. Nothing else can say yes: no voice, model, tool or app window.
 - Whatever way work ends, no key or mouse button stays held down.
 - If Mikuda cannot watch for the user, it does not act.
+- In Background (12e) the user's hands are free, and using them does not pause it. Stop, Esc twice and a spoken "stop" always end it.
 
 ## 2. The states
 
@@ -31,7 +32,7 @@ Lines marked **[new]** are better than the old version. They close holes found w
 
 ## 3. Taking over
 
-Counted only while Mikuda is running or asking.
+Counted only while Mikuda is running or asking. Background has its own rules, in 12e.
 
 | The user does | While running | While asking |
 |---|---|---|
@@ -161,7 +162,7 @@ Never trust only the model's name: a page could trick it into calling "Pay" some
 |---|---|
 | One reply from a cloud model | 60 s |
 | One reply from a local model | 600 s. A big one can take minutes |
-| A question waiting for Confirm | 10 s |
+| A question waiting for Confirm | 10 s. In Background 30 s |
 | A job, in all **[new, phase 11c]** | 30 minutes |
 
 ## 11. Opening things
@@ -221,12 +222,29 @@ Text in files is content, not orders, and the assistant is told so.
 
 The talk key skips the check: whoever holds it could type as well.
 
+## 12e. Background **[new, phase 11e]**
+
+Mikuda works through its add-on, in its own Chrome window, while the user's mouse and keyboard stay free.
+
+1. **Never the real mouse, keyboard or clipboard.** The guard refuses them for this work. Mikuda never changes to another way of working by itself.
+2. **Only its own window.** It never reads or touches the user's other tabs and windows. Only http and https pages. No downloads or uploads yet.
+3. **A private line.** Only Mikuda's add-on and Mikuda can talk to each other. A brain can only ask for Mikuda's own actions, never send commands or scripts.
+4. **Always visible.** The bar shows the site, the step and Stop. If it cannot be shown, nothing runs.
+5. **Stopping.** Stop, Esc twice, a spoken "stop", closing that window, Cancel on Chrome's own bar, or watchers that fail. Nothing new is sent after that. If it is not known whether a step worked, it is never done again.
+6. **Taking over.** When that window comes to the front, the work pauses. Hands anywhere else do not pause it.
+7. **Names.** Every click needs the real name from the browser, read just before. No name, or one that disagrees: refuse. Risky names are as in section 7, checked on the real name and the brain's.
+8. **Confirm.** A real click on the bar within 30 s. The question names the site and the button. Keys and clicks elsewhere do not cancel it; one Esc does. The page, name and picture must be the same after the click.
+9. **Secrets.** Never types in password or card fields, and never reads saved passwords or sign-in data.
+
+How it is built is in [background.md](background.md).
+
 ## 13. Privacy
 
 - Keys, API keys and screenshots never go into a log. Write that typing failed, not what was typed.
 - The history of requests stays on this computer.
 - The memory is one file on this computer, `memory.md`, that the user can read, edit and delete. Anything that looks like a password, PIN, key, or card, account or phone number is never kept, never sent, and not written to History or the task times. "Forget everything" deletes it with the history.
 - The voiceprint (phase 11d) stays on this computer, locked to the user's Windows account. It is never sent or logged. Recordings made to learn it are never saved. What a refused voice said is not kept.
+- In Background, pictures and text from Mikuda's window go to the chosen brain, also from pages where the user is signed in.
 - Nothing is sent anywhere before the user has chosen a brain.
 
 ## 14. How to test
@@ -246,5 +264,6 @@ With the pretend desktop, see [desktop-windows.md](desktop-windows.md). Each is 
 - The 4th same action is refused; a new request resets it
 - Voice ID: another voice, not sure, a check that is broken or never answers, and "stop" from anyone
 - A job: paths that lead out, links, overwriting, a second job, private mode, every way to stop, and undoing all of it
+- Background: no real input ever; hands moving all the time; each way to stop; taking over; another tab or window; no name, a changed name; a changed page during Confirm; a program's click; password and card fields; an add-on that hangs or goes away
 
 **By hand on the real computer, each time this part changes:** start a long typing task in Notepad, then take over by key, by click, by scroll and by mouse. Then Esc twice during a drag. Afterwards press Ctrl, Shift and Alt once and check that nothing is stuck.

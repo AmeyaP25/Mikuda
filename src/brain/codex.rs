@@ -25,7 +25,7 @@ use super::{Ending, ForRequest, Past, Watch, claude_code, on_path, work::TURN};
 use crate::{
     door::{self, Service, Visit},
     guard::{Guard, Ticket},
-    hands::{self, Hands},
+    hands::Hands,
     system::System,
 };
 
@@ -427,9 +427,8 @@ impl Codex {
             guard.give_up(ticket, &why);
             return ending;
         }
-        if hands.is_some() {
-            request += "\n\n";
-            request += &hands::open_windows(guard);
+        if let Some(hands) = &hands {
+            request += &hands.surroundings();
         }
         if let Some(hands) = &hands {
             self.service.sit(ticket, hands.clone());

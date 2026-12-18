@@ -23,11 +23,14 @@ use crate::{
     job::{self, Job},
     mcp::{self, Visitor},
     system::System,
+    web::{self, Web},
 };
 
 /// Where `mikuda mcp` finds the address, when Mikuda itself started it.
 pub const ADDRESS: &str = "MIKUDA_DOOR";
 const FILE: &str = "door.txt";
+/// The same for the Chrome add-on's helper, with a secret of its own.
+const ADD_ON_FILE: &str = "add-on-door.txt";
 /// How long either side waits for the first line.
 const HELLO: Duration = Duration::from_secs(2);
 const WELCOME: &[u8] = b"ok\n";
@@ -50,6 +53,8 @@ pub struct Service {
     /// How many actions run now.
     busy: AtomicUsize,
     port: Mutex<u16>,
+    /// The Chrome add-on, for Background.
+    web: Arc<Web>,
 }
 
 /// The chosen brain may come in while this lives.
@@ -80,6 +85,7 @@ impl Drop for JobSeat {
 enum Guest {
     Tools(Visitor),
     Job(Arc<Job>),
+    AddOn,
 }
 
 fn secret() -> Result<String, String> {
@@ -91,6 +97,7 @@ fn secret() -> Result<String, String> {
 impl Service {
     pub fn new(guard: Arc<Guard>, display: Arc<dyn Display>) -> Arc<Self> {
         Arc::new(Self {
+            web: Web::new(guard.clone()),
             guard,
             display,
             inside: Mutex::new(None),
@@ -106,6 +113,11 @@ impl Service {
 
     pub fn guard(&self) -> &Arc<Guard> {
         &self.guard
+    }
+
+    /// The line to the Chrome add-on.
+    pub fn web(&self) -> &Arc<Web> {
+        &self.web
     }
 
     pub fn display(&self) -> &Arc<dyn Display> {
@@ -184,7 +196,10 @@ impl Service {
         })
     }
 
-    fn welcome(self: &Arc<Self>, said: &str, outside: &str) -> Option<Guest> {
+    fn welcome(self: &Arc<Self>, said: &str, outside: &str, add_on: &str) -> Option<Guest> {
+        if said == add_on {
+            return Some(Guest::AddOn);
+        }
         if let Some((secret, job)) = &*self.job.lock().unwrap_or_else(|e| e.into_inner())
             && secret == said
         {
@@ -204,17 +219,19 @@ impl Service {
 /// Open while this lives. Other assistants find it through a file only this
 /// user can read.
 pub struct Door {
-    file: Option<PathBuf>,
-    said: String,
+    files: Vec<(PathBuf, String)>,
+    /// The ways in: for other assistants, and for the add-on.
+    #[cfg(test)]
+    said: [String; 2],
 }
 
 impl Drop for Door {
     fn drop(&mut self) {
         // Another Mikuda may have written its own in the meantime.
-        if let Some(file) = &self.file
-            && fs::read_to_string(file).is_ok_and(|text| text == self.said)
-        {
-            let _ = fs::remove_file(file);
+        for (file, said) in &self.files {
+            if fs::read_to_string(file).is_ok_and(|text| text == *said) {
+                let _ = fs::remove_file(file);
+            }
         }
     }
 }
@@ -223,26 +240,31 @@ pub fn open(service: &Arc<Service>, folder: Option<PathBuf>) -> Result<Door, Str
     const WHY: &str = "My tool server could not start.";
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| WHY)?;
     let port = listener.local_addr().map_err(|_| WHY)?.port();
-    let outside = secret()?;
+    let (outside, add_on) = (secret()?, secret()?);
     *service.port.lock().unwrap_or_else(|e| e.into_inner()) = port;
-    let said = format!("{port} {outside}");
-    let file = folder.map(|folder| {
-        let _ = fs::create_dir_all(&folder);
-        folder.join(FILE)
-    });
-    if let Some(file) = &file {
-        fs::write(file, &said).map_err(|_| WHY)?;
+    let said = [format!("{port} {outside}"), format!("{port} {add_on}")];
+    let door = Door {
+        files: folder.map_or_else(Vec::new, |folder| {
+            let _ = fs::create_dir_all(&folder);
+            let files = [FILE, ADD_ON_FILE].map(|name| folder.join(name));
+            files.into_iter().zip(said.clone()).collect()
+        }),
+        #[cfg(test)]
+        said,
+    };
+    for (file, said) in &door.files {
+        fs::write(file, said).map_err(|_| WHY)?;
     }
     let service = service.clone();
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let (service, outside) = (service.clone(), outside.clone());
+            let (service, outside, add_on) = (service.clone(), outside.clone(), add_on.clone());
             thread::spawn(move || {
-                let _ = visit(&service, stream, &outside);
+                let _ = visit(&service, stream, &outside, &add_on);
             });
         }
     });
-    Ok(Door { file, said })
+    Ok(door)
 }
 
 /// One short line, read byte by byte so nothing after it is lost.
@@ -261,15 +283,21 @@ fn first_line(stream: &mut TcpStream) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&line).into_owned())
 }
 
-fn visit(service: &Arc<Service>, mut stream: TcpStream, outside: &str) -> io::Result<()> {
+fn visit(
+    service: &Arc<Service>,
+    mut stream: TcpStream,
+    outside: &str,
+    add_on: &str,
+) -> io::Result<()> {
     let said = first_line(&mut stream)?;
     // Anything else, such as a web page trying its luck, is simply dropped.
-    let Some(visitor) = service.welcome(&said, outside) else {
+    let Some(visitor) = service.welcome(&said, outside, add_on) else {
         return Ok(());
     };
     stream.write_all(WELCOME)?;
     let output = stream.try_clone()?;
     match visitor {
+        Guest::AddOn => web::line::serve(&service.web, BufReader::new(&stream), output),
         Guest::Tools(visitor) => mcp::serve(service, BufReader::new(&stream), output, visitor),
         Guest::Job(job) => {
             job::tools::serve(
@@ -289,6 +317,12 @@ fn knock(address: &str) -> Option<TcpStream> {
     let mut stream = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), HELLO).ok()?;
     stream.write_all(format!("{secret}\n").as_bytes()).ok()?;
     (first_line(&mut stream).ok()? == "ok").then_some(stream)
+}
+
+/// The way to the Mikuda that is open, for the Chrome add-on's helper.
+pub fn add_on_line(system: &dyn System) -> Option<TcpStream> {
+    let file = system.data_folder()?.join(ADD_ON_FILE);
+    knock(&fs::read_to_string(file).ok()?)
 }
 
 /// Join this program's input and output to the Mikuda that is open. False if
@@ -341,10 +375,26 @@ mod tests {
         let (_, screen, guard) = pretend::rig();
         let service = Service::new(guard.clone(), screen.clone());
         let door = open(&service, None).unwrap();
-        assert!(knock(&door.said).is_some());
-        let port = door.said.split(' ').next().unwrap();
+        let [said, add_on] = &door.said;
+        assert!(knock(said).is_some());
+        let port = said.split(' ').next().unwrap();
         assert!(knock(&format!("{port} 00000000000000000000000000000000")).is_none());
         assert!(knock(&format!("{port} GET / HTTP/1.1")).is_none());
+
+        assert_ne!(said, add_on, "the add-on has a secret of its own");
+        assert!(!service.web().ready());
+        let line = knock(add_on).unwrap();
+        while !service.web().ready() {
+            thread::yield_now();
+        }
+        // A second one, such as from another Chrome profile, is sent away.
+        let mut second = knock(add_on).unwrap();
+        assert_eq!(second.read(&mut [0]).unwrap(), 0);
+        assert!(service.web().ready());
+        drop((line, second));
+        while service.web().ready() {
+            thread::yield_now();
+        }
 
         let ticket = guard.begin_talking().unwrap();
         let hands = Arc::new(Hands::new(guard, screen, None));

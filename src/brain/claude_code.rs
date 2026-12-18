@@ -24,7 +24,7 @@ use super::{
 use crate::{
     door::{self, Service, Visit},
     guard::{Guard, Ticket},
-    hands::{self, Hands},
+    hands::Hands,
     system::System,
 };
 
@@ -352,9 +352,8 @@ impl ClaudeCode {
     ) -> Result<(), String> {
         self.warm_up(about, hands.is_some())?;
         let mut request = request.to_string();
-        if hands.is_some() {
-            request += "\n\n";
-            request += &hands::open_windows(guard);
+        if let Some(hands) = &hands {
+            request += &hands.surroundings();
         }
         // A simple request goes to the quick model, the rest to the clever one.
         // If the switch fails, the model it has does the work.

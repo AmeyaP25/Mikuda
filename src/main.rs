@@ -26,6 +26,7 @@ mod system;
 mod trial;
 mod ui;
 mod voice;
+mod web;
 mod window;
 
 #[cfg(test)]
@@ -40,7 +41,7 @@ const HELP: &str = "Use: mikuda [--help | --version | app [--toggle] | start | d
                     brain [claude-code | codex | claude | gemini-live | local <folder>] | \
                     voice [wake on|off | speak on|off | girl | boy | key <keys>] | \
                     times [--since YYYY-MM-DD] | mcp [--print-config] | \
-                    try notepad|long|drag|ask|brain|voice|instant|app|screen-text|sizes]";
+                    try notepad|long|drag|ask|background|brain|voice|instant|app|screen-text|sizes]";
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args_os()
@@ -63,6 +64,10 @@ fn main() -> ExitCode {
         ["doctor", "--json"] => doctor::run(&system::shared(), true),
         ["voice", ref rest @ ..] => {
             voice::settings::choose(system::current(), rest).map(|text| println!("{text}"))
+        }
+        // Started by Chrome, for Mikuda's own add-on. It adds words of its own.
+        [asker, ..] if asker.starts_with("chrome-extension://") => {
+            web::line::help(system::current(), asker)
         }
         // Started by Mikuda itself.
         ["voice-process", folder] => system::current().voice_process(folder.as_ref()),

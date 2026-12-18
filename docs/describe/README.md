@@ -15,6 +15,7 @@ Plain words, no code. A new chat builds from these.
 | [tool-server.md](tool-server.md) | Letting other assistants use Mikuda | N4 |
 | [voice.md](voice.md) | Hearing and speaking | N5 |
 | [instant-and-direct.md](instant-and-direct.md) | Commands with no model, files, timers | N6 |
+| [background.md](background.md) | Working in its own Chrome window, with an add-on | 11e |
 | [program.md](program.md) | Starting, app window, settings, health check | N1, N6 |
 | [mac.md](mac.md), [linux.md](linux.md) | The other systems | N8, N9 |
 

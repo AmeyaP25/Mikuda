@@ -5,6 +5,8 @@ pub const THINKING: &str = "Thinking";
 pub const WORKING: &str = "Working";
 pub const CHANGING: &str = "Changing course after this step…";
 pub const DONE: &str = "Done";
+/// In Background, before a site is open.
+pub const BEHIND: &str = "My Chrome window";
 pub const JOB: &str = "1 job running";
 pub const PAUSED: &str = "Over to you";
 pub const STOPPED: &str = "Stopped";

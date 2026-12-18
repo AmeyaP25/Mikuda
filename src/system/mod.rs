@@ -437,6 +437,15 @@ pub trait System: Send + Sync {
     fn open_microphone_settings(&self) -> Result<(), String> {
         Err("There is no microphone settings page to open here.".into())
     }
+    /// Tell Chrome which program helps Mikuda's add-on, from this file.
+    fn add_browser_helper(&self, _name: &str, _file: &Path) -> Result<(), String> {
+        Err("Background is not built on this system yet.".into())
+    }
+    /// Start Chrome with no window, so the add-on runs. Nothing happens when
+    /// it runs already.
+    fn start_browser(&self) -> Result<(), String> {
+        Err("Background is not built on this system yet.".into())
+    }
 }
 /// What the tray icon and the window ask of Mikuda.
 /// Only Windows has the tray icon yet.
@@ -462,6 +471,8 @@ pub struct Abilities {
     pub control: bool,
     /// Notice the user's own mouse and keys. Without this, never control.
     pub watch_user: bool,
+    /// Work in Mikuda's own Chrome window, through its add-on.
+    pub browse: bool,
 }
 
 impl Abilities {
@@ -471,6 +482,7 @@ impl Abilities {
         see: false,
         control: false,
         watch_user: false,
+        browse: false,
     };
 
     /// Whether Mikuda may move the mouse or type.
@@ -522,6 +534,7 @@ mod tests {
             see: true,
             control: true,
             watch_user: false,
+            browse: true,
         };
         assert!(!blind.may_act());
     }

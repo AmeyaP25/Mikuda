@@ -107,7 +107,7 @@ impl Talk<'_> {
             messages.push(json!({"role": "assistant", "content": past.answer}));
         }
         let request = match self.hands {
-            Some(_) => format!("{request}\n\n{}", hands::open_windows(self.guard)),
+            Some(hands) => format!("{request}{}", hands.surroundings()),
             None => request.to_string(),
         };
         messages.push(json!({"role": "user", "content": request}));
