@@ -23,7 +23,7 @@ Answer in plain, short English. Say what you understood before you code somethin
 ## Work rules
 
 - One phase at a time. Say what you understood, build, show the user how to try it, update the roadmap, stop.
-- Never tick something that was not tested. Write in the log what was not tested.
+- Tick a roadmap item when it is built and its unit tests pass, and name the live test that checks it. `live-tests.md` says what was tested live: ✅ passed, ❌ failed, ⏭ skipped, ⬜ not tried. A phase is ✅ only when its live tests pass. Write in the log what was not tested.
 - Never weaken safety for speed.
 - Commit when a piece works. Ask before the first push. Never commit keys, task history, models or personal files.
 - Tests never touch the real mouse, keyboard, files or screen.
