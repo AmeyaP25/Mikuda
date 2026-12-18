@@ -170,6 +170,9 @@ pub trait Display: Send + Sync {
     fn note(&self, words: &str) {
         self.say(words);
     }
+    /// What Mikuda is doing now, in a few words, from `live`. Shown, never
+    /// spoken.
+    fn step(&self, _words: &str) {}
     /// Add a drawing, or with `None` remove them all. False if it could not
     /// be shown.
     fn draw(&self, _drawing: Option<Drawing>) -> bool {

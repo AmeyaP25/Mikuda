@@ -16,7 +16,7 @@ use crate::{
     guard::{Display, Drawing, Guard, Shape, Shot, State, Ticket, Trouble},
     input::Button,
     instant::direct,
-    jpeg,
+    jpeg, live,
     notes::Notes,
     screen::Rect,
     system::Thing,
@@ -851,6 +851,7 @@ impl Hands {
                 if let Some(size) = size {
                     self.size.store(size, Ordering::Relaxed);
                 }
+                self.display.step(&live::now(None, "Looking at the screen"));
                 let seen = match which {
                     Which::Front => vec![act::look(&self.guard, ticket)?],
                     Which::One(number) => vec![act::look_at(&self.guard, ticket, Some(number))?],
@@ -911,7 +912,7 @@ impl Hands {
         reason: String,
     ) -> Result<Answer, Trouble> {
         let start = self.guard.system().now();
-        let (done, _) = self.perform(ticket, action, picture, reason)?;
+        let (done, _) = self.perform(ticket, action, picture, reason, None)?;
         let took = (self.guard.system().now() - start).as_secs_f32();
         match done {
             Some(seen) => self.show(&format!("Done in {took:.1} s. "), &[seen]),
@@ -921,9 +922,30 @@ impl Hands {
         }
     }
 
-    /// Do one action. Also gives the window that was in front when it was
+    /// Do one action, shown on the bar as it happens. `of` is its place in a
+    /// list of steps. Also gives the window that was in front when it was
     /// decided on.
     fn perform(
+        &self,
+        ticket: Ticket,
+        action: Action,
+        picture: Option<u64>,
+        reason: String,
+        of: Option<(usize, usize)>,
+    ) -> Result<(act::Done, Option<String>), Trouble> {
+        let (doing, did) = live::words(&action);
+        self.display.step(&live::now(of, &doing));
+        let result = self.perform_quietly(ticket, action, picture, reason);
+        match &result {
+            Ok(_) => self.display.step(&live::done(of, &did)),
+            Err(Trouble::Refused(why)) => self.display.step(&live::failed(of, why)),
+            // Stopped or taken over: the bar says so itself.
+            Err(Trouble::Ended) => {}
+        }
+        result
+    }
+
+    fn perform_quietly(
         &self,
         ticket: Ticket,
         action: Action,
@@ -985,6 +1007,7 @@ impl Hands {
         let mut checked = false;
         for (i, step) in steps.into_iter().enumerate() {
             let number = i + 1;
+            let of = Some((number, total));
             if i > 0 {
                 self.guard.between_actions(ticket)?;
             }
@@ -1026,6 +1049,7 @@ impl Hands {
                             }
                         }
                         Err(why) => {
+                            self.display.step(&live::failed(of, &why));
                             let before = format!(
                                 "{}Step {number} not done: {why} The steps after it were not \
                                  done. ",
@@ -1039,7 +1063,7 @@ impl Hands {
                 }
             };
             let switches = matches!(action, Action::Open(_) | Action::Window { .. });
-            let (done, before) = match self.perform(ticket, action, picture, reason) {
+            let (done, before) = match self.perform(ticket, action, picture, reason, of) {
                 Ok(done) => done,
                 Err(Trouble::Refused(why)) => {
                     let seen = act::look(&self.guard, ticket)?;
@@ -1063,8 +1087,10 @@ impl Hands {
             };
             let (seen, listed) = match &expect {
                 Some(words) => {
-                    let (seen, listed, held) = self.check(ticket, seen, words)?;
+                    let (seen, listed, held) = self.check(ticket, seen, words, of)?;
                     if !held {
+                        self.display
+                            .step(&live::failed(of, &format!("Did not see {}", quoted(words))));
                         let before = format!(
                             "Steps 1 to {number} done, but the check of step {number} failed: \
                              {} is not in the title, the address or the list. The steps after \
@@ -1095,6 +1121,12 @@ impl Hands {
             last = Some((seen, listed));
         }
         let took = (self.guard.system().now() - start).as_secs_f32();
+        if last.is_some() && total > 1 {
+            self.display.step(&live::done(
+                None,
+                &format!("All {total} steps done in {took:.1} s"),
+            ));
+        }
         match last {
             // The last check held: the list says enough, the picture waits.
             Some((seen, Some(listed))) if checked => Ok(self.send(
@@ -1117,9 +1149,11 @@ impl Hands {
         ticket: Ticket,
         seen: Seen,
         words: &str,
+        of: Option<(usize, usize)>,
     ) -> Result<(Seen, Listed, bool), Trouble> {
         let until = self.guard.system().now() + EXPECT_WAIT;
         let mut seen = seen;
+        let mut first = true;
         loop {
             let listed = self.list(&seen.shot);
             if holds(words, &seen.shot, &listed) {
@@ -1127,6 +1161,10 @@ impl Hands {
             }
             if self.guard.system().now() >= until {
                 return Ok((seen, listed, false));
+            }
+            if first {
+                self.display.step(&live::waiting(of, words));
+                first = false;
             }
             self.guard.wait(ticket, EXPECT_EVERY)?;
             seen = act::look(&self.guard, ticket)?;

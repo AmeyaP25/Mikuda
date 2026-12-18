@@ -419,3 +419,31 @@ fn a_note_is_shown_for_some_seconds() {
     rig.pass(ms(10));
     assert!(rig.ui.drawn_bar.is_none());
 }
+
+#[test]
+fn live_steps_are_shown_and_finished_ones_go_to_the_app_window() {
+    use crate::guard::Display;
+    let rig = rig();
+    rig.panel.step("1/2 Clicking \"Export\"…");
+    assert_eq!(
+        rig.panel.now().2.as_deref(),
+        Some("1/2 Clicking \"Export\"…")
+    );
+    rig.panel.step("✓ 1/2 Clicked \"Export\"");
+    rig.panel.step("✗ 2/2 Did not see \"Saved\"");
+    assert_eq!(
+        rig.panel.now().2.as_deref(),
+        Some("✗ 2/2 Did not see \"Saved\"")
+    );
+    let lines: Vec<String> = rig
+        .panel
+        .story()
+        .since(0)
+        .into_iter()
+        .map(|line| line.text)
+        .collect();
+    assert_eq!(
+        lines,
+        ["✓ 1/2 Clicked \"Export\"", "✗ 2/2 Did not see \"Saved\""]
+    );
+}

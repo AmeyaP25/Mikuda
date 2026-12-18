@@ -444,6 +444,7 @@ pub struct Screen {
     pub cleared: Mutex<u32>,
     pub problems: Mutex<Vec<String>>,
     pub said: Mutex<Vec<String>>,
+    pub steps: Mutex<Vec<String>>,
     pub drawn: Mutex<Vec<Drawing>>,
     /// Runs as soon as a question is shown.
     pub on_ask: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -481,6 +482,10 @@ impl Display for Screen {
 
     fn say(&self, words: &str) {
         self.said.lock().unwrap().push(words.into());
+    }
+
+    fn step(&self, words: &str) {
+        self.steps.lock().unwrap().push(words.into());
     }
 }
 

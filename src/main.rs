@@ -9,6 +9,7 @@ mod hands;
 mod input;
 mod instant;
 mod jpeg;
+mod live;
 mod mcp;
 mod notes;
 mod risk;

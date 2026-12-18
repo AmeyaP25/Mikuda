@@ -230,6 +230,14 @@ impl Display for Panel {
         });
     }
 
+    fn step(&self, words: &str) {
+        // Finished and failed steps also go to the app window.
+        if words.starts_with(['✓', '✗']) {
+            self.story.add(Who::Note, words, None);
+        }
+        self.note(words);
+    }
+
     fn draw(&self, drawing: Option<Drawing>) -> bool {
         let mut shared = self.lock();
         match drawing {

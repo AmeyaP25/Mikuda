@@ -1387,3 +1387,49 @@ fn checks_and_clicks_by_name_are_read_strictly() {
     let by_name = json!({"action": "steps", "steps": [{"action": "click", "name": "Save", "expect": "Saved"}]});
     assert!(hands::read("act", &by_name).is_ok());
 }
+
+#[test]
+fn the_bar_shows_each_step_as_it_happens() {
+    let rig = rig();
+    rig.desk.world().things = vec![listed("button", "Export", 300)];
+    let steps = json!({"action": "steps", "steps": [
+        {"action": "keys", "keys": "Ctrl+L"},
+        {"action": "click", "name": "Export"},
+        {"action": "click", "name": "Import"},
+    ]});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("act", &steps))
+        .unwrap();
+    assert!(answer.failed);
+    let shown = rig.screen.steps.lock().unwrap().clone();
+    assert_eq!(
+        shown,
+        [
+            "1/3 Pressing Ctrl+L…",
+            "✓ 1/3 Pressed Ctrl+L",
+            "2/3 Clicking \"Export\"…",
+            "✓ 2/3 Clicked \"Export\"",
+            "✗ 3/3 Nothing named \"Import\" was clear in the list.",
+        ]
+    );
+    // Steps are shown, never spoken.
+    assert!(rig.screen.said.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_refused_step_shows_why_and_a_waiting_check_says_so() {
+    let rig = rig();
+    let steps = json!({"action": "steps", "steps": [
+        {"action": "keys", "keys": "Ctrl+L", "expect": "never there"},
+    ]});
+    let _ = rig.hands.run(rig.ticket, hands::read("act", &steps));
+    let shown = rig.screen.steps.lock().unwrap().clone();
+    assert_eq!(
+        shown[2..],
+        [
+            "Waiting for \"never there\"…",
+            "✗ Did not see \"never there\"",
+        ]
+    );
+}
