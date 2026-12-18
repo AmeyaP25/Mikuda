@@ -2,6 +2,7 @@
 //! `docs/describe/brains.md`.
 
 pub mod claude_code;
+pub mod codex;
 pub mod live;
 pub mod local_model;
 pub mod messages;
@@ -32,6 +33,7 @@ use crate::{
     window::story::{Story, Who},
 };
 use claude_code::ClaudeCode;
+use codex::Codex;
 use local_model::Llama;
 use messages::{Secret, Server};
 use work::Talk;
@@ -71,6 +73,7 @@ pub fn on_path(name: &str) -> Option<PathBuf> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
     ClaudeCode,
+    Codex,
     Claude,
     GeminiLive,
     Local(PathBuf),
@@ -80,6 +83,7 @@ impl Choice {
     pub fn read(text: &str) -> Option<Self> {
         match text.trim() {
             "claude-code" => Some(Self::ClaudeCode),
+            "codex" => Some(Self::Codex),
             "claude" => Some(Self::Claude),
             "gemini-live" => Some(Self::GeminiLive),
             other => {
@@ -92,6 +96,7 @@ impl Choice {
     pub fn written(&self) -> String {
         match self {
             Self::ClaudeCode => "claude-code".into(),
+            Self::Codex => "codex".into(),
             Self::Claude => "claude".into(),
             Self::GeminiLive => "gemini-live".into(),
             Self::Local(path) => format!("local {}", path.display()),
@@ -103,6 +108,10 @@ impl Choice {
         match self {
             Self::ClaudeCode => "Claude Code. Uses your Claude plan. Your request, and pictures \
                                  and text of your screen, go to Anthropic."
+                .into(),
+            Self::Codex => "Codex. Uses your ChatGPT plan, with a sign-in of its own for \
+                            Mikuda. Your request, and pictures and text of your screen, go to \
+                            OpenAI."
                 .into(),
             Self::Claude => "Claude API. Billed to your own key. Your request, and pictures and \
                              text of your screen, go to Anthropic."
@@ -154,6 +163,10 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
             return Err("Claude Code is not installed.".into());
         }
         ["claude-code"] => Choice::ClaudeCode,
+        ["codex"] if codex::find().is_none() => {
+            return Err("Codex is not installed.".into());
+        }
+        ["codex"] => Choice::Codex,
         ["claude"] => Choice::Claude,
         ["gemini-live"] => Choice::GeminiLive,
         ["local", path] => {
@@ -166,7 +179,8 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
         }
         _ => {
             return Err(
-                "Use: mikuda brain [claude-code | claude | gemini-live | local <folder>]".into(),
+                "Use: mikuda brain [claude-code | codex | claude | gemini-live | local <folder>]"
+                    .into(),
             );
         }
     };
@@ -174,6 +188,13 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
     let mut text = format!("Chosen: {}", choice.about());
     if choice == Choice::Claude && key().is_none() {
         text += "\nIt needs a key in ANTHROPIC_API_KEY, which is not set here.";
+    }
+    if choice == Choice::Codex {
+        let home = codex::home(system)?;
+        if !codex::signed_in(&home) {
+            text += "\n";
+            text += &codex::sign_in_words(&home);
+        }
     }
     if choice == Choice::GeminiLive && gemini_key().is_none() {
         text += "\nIt needs a key in GEMINI_API_KEY, which is not set here.";
@@ -197,6 +218,9 @@ fn list(system: &dyn System) -> String {
     };
     if claude_code::find().is_some() {
         add("claude-code", &Choice::ClaudeCode, "");
+    }
+    if codex::find().is_some() {
+        add("codex", &Choice::Codex, "");
     }
     let note = if key().is_some() {
         ""
@@ -308,6 +332,7 @@ struct Kept {
     choice: Option<Choice>,
     past: Vec<Past>,
     code: ClaudeCode,
+    codex: Codex,
     llama: Option<Llama>,
     /// What this conversation did.
     notes: Arc<Notes>,
@@ -363,16 +388,22 @@ impl Worker {
             choice: None,
             past: Vec::new(),
             code: ClaudeCode::new(self.system.clone(), self.service.clone()),
+            codex: Codex::new(self.system.clone(), self.service.clone()),
             llama: None,
             notes: Arc::default(),
             unfinished: None,
             routines: Routines::new(&*self.system),
         };
-        // Open Claude Code now, so the first message need not wait for it.
-        if self.brains && Choice::saved(&*self.system) == Some(Choice::ClaudeCode) {
-            kept.choice = Some(Choice::ClaudeCode);
+        // Open Claude Code or Codex now, so the first message need not wait.
+        let saved = Choice::saved(&*self.system);
+        if self.brains && matches!(saved, Some(Choice::ClaudeCode | Choice::Codex)) {
             let acts = self.guard.may_act();
-            let _ = kept.code.warm_up(&about(acts), acts);
+            if saved == Some(Choice::Codex) {
+                let _ = kept.codex.warm_up(&about(acts), acts);
+            } else {
+                let _ = kept.code.warm_up(&about(acts), acts);
+            }
+            kept.choice = saved;
         }
         while let Ok(mut request) = requests.recv() {
             // Only the newest counts.
@@ -440,6 +471,7 @@ impl Worker {
             kept.notes.clear();
             kept.llama = None;
             kept.code = ClaudeCode::new(self.system.clone(), self.service.clone());
+            kept.codex = Codex::new(self.system.clone(), self.service.clone());
         }
         let acts = self.guard.may_act();
         let begun = if acts {
@@ -576,6 +608,7 @@ impl Worker {
                     "{}{}",
                     match choice {
                         Choice::ClaudeCode => "claude-code",
+                        Choice::Codex => "codex",
                         Choice::Claude => "claude",
                         Choice::GeminiLive => "gemini-live",
                         Choice::Local(_) => "local",
@@ -719,6 +752,7 @@ impl Worker {
         kept.notes.clear();
         kept.past.clear();
         kept.code = ClaudeCode::new(self.system.clone(), self.service.clone());
+        kept.codex = Codex::new(self.system.clone(), self.service.clone());
         let Ok(ticket) = self.guard.begin_words() else {
             return;
         };
@@ -879,6 +913,17 @@ impl Worker {
                     &kept.past,
                 ));
             }
+            Choice::Codex => {
+                let about = about(hands.is_some());
+                return Ok(kept.codex.run(
+                    &self.guard,
+                    ticket,
+                    hands.cloned(),
+                    &about,
+                    request,
+                    &kept.past,
+                ));
+            }
             Choice::Claude => {
                 let key = key().ok_or("The Claude API needs a key in ANTHROPIC_API_KEY.")?;
                 let server = Server {
@@ -1003,6 +1048,17 @@ pub fn choices(system: &dyn System) -> Vec<(Choice, Option<String>)> {
             claude_code::find()
                 .is_none()
                 .then(|| "Claude Code is not installed.".to_string()),
+        ),
+        (
+            Choice::Codex,
+            match codex::find() {
+                None => Some("Codex is not installed.".to_string()),
+                Some(_) => match codex::home(system) {
+                    Ok(home) if codex::signed_in(&home) => None,
+                    Ok(home) => Some(codex::sign_in_words(&home)),
+                    Err(why) => Some(why),
+                },
+            },
         ),
         (
             Choice::Claude,

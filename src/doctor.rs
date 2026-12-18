@@ -11,7 +11,7 @@ use std::{
 use serde_json::json;
 
 use crate::{
-    brain::{self, Choice, claude_code, local_model},
+    brain::{self, Choice, claude_code, codex, local_model},
     settings,
     system::System,
     voice,
@@ -43,7 +43,7 @@ fn check(part: &'static str, found: Result<String, String>) -> Check {
 
 type Test = fn(&dyn System) -> Result<String, String>;
 
-const TESTS: [(&str, Test); 11] = [
+const TESTS: [(&str, Test); 13] = [
     ("Settings", |system| match settings::trouble(system) {
         Some(trouble) => Err(trouble.into()),
         None => Ok("Read fine, or not made yet.".into()),
@@ -140,6 +140,27 @@ const TESTS: [(&str, Test); 11] = [
             Ok("ANTHROPIC_API_KEY is there. It was not read.".into())
         } else {
             Err("ANTHROPIC_API_KEY is not there. Only needed for the Claude API.".into())
+        }
+    }),
+    ("Codex", |system| {
+        let Some(path) = codex::find() else {
+            return Err("Not installed. Only needed to use it as the brain.".into());
+        };
+        let home = codex::home(system)?;
+        if codex::signed_in(&home) {
+            Ok(format!(
+                "Found at {}, and signed in for Mikuda.",
+                path.display()
+            ))
+        } else {
+            Err(codex::sign_in_words(&home))
+        }
+    }),
+    ("Gemini API key", |_| {
+        if std::env::var_os("GEMINI_API_KEY").is_some_and(|key| !key.is_empty()) {
+            Ok("GEMINI_API_KEY is there. It was not read.".into())
+        } else {
+            Err("GEMINI_API_KEY is not there. Only needed for Gemini Live.".into())
         }
     }),
 ];

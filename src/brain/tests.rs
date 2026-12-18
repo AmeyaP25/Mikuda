@@ -448,6 +448,10 @@ fn only_the_cloud_gets_what_only_it_understands_and_old_pictures_go_locally() {
         assert!(head.contains("2026-10-21"));
         assert_eq!(body.get("cache_control").is_some(), cloud);
         assert_eq!(body.get("output_config").is_some(), cloud);
+        // Who it is carries its own mark in the cloud, and stays plain text
+        // for the local model.
+        assert_eq!(body["system"][0]["cache_control"].is_object(), cloud);
+        assert_eq!(body["system"].is_string(), !cloud);
         let pictures = body.to_string().matches("\"image/jpeg\"").count();
         assert_eq!(pictures, if cloud { 3 } else { 2 });
     }
@@ -649,6 +653,7 @@ fn drawings_land_where_the_picture_showed_it() {
 fn choices_are_read_back_as_written() {
     for choice in [
         Choice::ClaudeCode,
+        Choice::Codex,
         Choice::Claude,
         Choice::GeminiLive,
         Choice::Local("C:\\AI Models\\One".into()),

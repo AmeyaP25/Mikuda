@@ -86,7 +86,15 @@ impl Talk<'_> {
         if self.server.cloud {
             body["output_config"] = json!({"effort": "low"});
             // What was sent before costs a twentieth when it is sent again.
+            // The automatic mark follows the growing conversation; the one
+            // on who it is keeps the tools and that part for the next
+            // request too, whatever came after them.
             body["cache_control"] = json!({"type": "ephemeral"});
+            body["system"] = json!([{
+                "type": "text",
+                "text": self.about,
+                "cache_control": {"type": "ephemeral"},
+            }]);
         }
         body
     }
