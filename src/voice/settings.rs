@@ -133,7 +133,11 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
             Some(why) => format!("\n{why}"),
             None => String::new(),
         };
-        return Ok(format!("{}{missing}\nUse: {USE}", settings.in_words()));
+        return Ok(format!(
+            "{}\n{}{missing}\nUse: {USE}",
+            settings.in_words(),
+            super::who::in_words(system)
+        ));
     }
     if !settings.set(words) {
         return Err(format!("Use: {USE}"));

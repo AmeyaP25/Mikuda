@@ -53,6 +53,10 @@ pub enum Change {
     /// Answers read out loud.
     Speak(bool),
     Wake(bool),
+    /// Voice ID: answer only to the user's voice.
+    OnlyMe(bool),
+    /// Learn the voice, or delete it.
+    MyVoice,
     /// The boy voice, or the girl voice.
     Boy(bool),
     Theme(&'static str),
@@ -81,6 +85,14 @@ impl Change {
                 "voice",
                 "The wake word keeps the microphone open, so it is turned on with a click. I \
                  opened Voice in Settings.",
+            ),
+            Self::OnlyMe(false) => (
+                "voice",
+                "Voice ID can only be turned off with a click. I opened Voice in Settings.",
+            ),
+            Self::MyVoice => (
+                "voice",
+                "Your voice is learned and deleted with a click. I opened Voice in Settings.",
             ),
             Self::TalkKey => (
                 "voice",
@@ -187,6 +199,7 @@ const SPEAK: [&str; 8] = [
     "your voice",
 ];
 const WAKE: [&str; 3] = ["wake word", "wakeword", "hey mikuda"];
+const VOICE_ID: [&str; 2] = ["voice id", "voice recognition"];
 const STARTUP: [&str; 9] = [
     "start with windows",
     "start with the computer",
@@ -247,6 +260,28 @@ pub fn read(request: &str) -> Option<Change> {
     }
     if let Some(on) = switched(words, &WAKE) {
         return Some(Change::Wake(on));
+    }
+    if let Some(on) = switched(words, &VOICE_ID) {
+        return Some(Change::OnlyMe(on));
+    }
+    match words {
+        "only answer to me"
+        | "answer only to me"
+        | "only answer to my voice"
+        | "answer only to my voice"
+        | "only listen to me"
+        | "listen only to me"
+        | "only listen to my voice"
+        | "listen only to my voice" => return Some(Change::OnlyMe(true)),
+        "answer to everyone"
+        | "answer to anyone"
+        | "answer to other voices"
+        | "listen to everyone"
+        | "listen to anyone" => return Some(Change::OnlyMe(false)),
+        "learn my voice" | "learn my voice again" | "delete my voice" => {
+            return Some(Change::MyVoice);
+        }
+        _ => {}
     }
     let voice = chosen(
         words,
@@ -492,6 +527,24 @@ pub fn apply(change: Change, here: &Here) -> Done {
                 "The wake word is off. Hold the talk key to speak.",
             )
         }
+        Change::OnlyMe(_) => {
+            let Some(controls) = here.controls else {
+                return said("Voice is not ready, so I cannot do that.");
+            };
+            if controls.id.on() {
+                return said("I already answer only to your voice.");
+            }
+            match controls.id.turn(true) {
+                Ok(()) => said(
+                    "Voice ID is on. Spoken requests work only in your voice, and anyone can \
+                     still say stop.",
+                ),
+                Err(why) => {
+                    here.story.open("voice");
+                    said(format!("{why} I opened Voice in Settings."))
+                }
+            }
+        }
         Change::Boy(boy) => {
             let who = if boy { "boy" } else { "girl" };
             if settings::get(system, "voice").as_deref().unwrap_or("girl") == who {
@@ -593,7 +646,7 @@ pub fn apply(change: Change, here: &Here) -> Done {
             }
         }
         // Each of these needs a click, and was answered above.
-        Change::Cloud(_) | Change::TalkKey => said(""),
+        Change::Cloud(_) | Change::TalkKey | Change::MyVoice => said(""),
     }
 }
 

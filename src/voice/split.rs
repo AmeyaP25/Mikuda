@@ -147,6 +147,22 @@ pub fn has_speech(sound: &[f32]) -> bool {
     levels.iter().filter(|level| **level > needed).count() >= KNOCK
 }
 
+/// The part where somebody speaks, without the quiet before and after it.
+pub fn spoken(sound: &[f32]) -> &[f32] {
+    use crate::system::PIECE;
+    let levels: Vec<f32> = sound.chunks(PIECE).map(loudness).collect();
+    let needed = (quiet_part(levels.iter().copied()) * 1.8).max(0.003);
+    let loud = |level: &f32| *level > needed;
+    let ends = levels
+        .iter()
+        .position(loud)
+        .zip(levels.iter().rposition(loud));
+    match ends {
+        Some((first, last)) => &sound[first * PIECE..((last + 1) * PIECE).min(sound.len())],
+        None => sound,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,5 +234,9 @@ mod tests {
         spoken.extend(long(0.05, 30));
         assert!(has_speech(&spoken));
         assert!(!has_speech(&[]));
+        // Only the spoken part is compared with the user's voice.
+        spoken.extend(long(0.001, 40));
+        assert_eq!(super::spoken(&spoken).len(), 30 * PIECE);
+        assert!(super::spoken(&[]).is_empty());
     }
 }

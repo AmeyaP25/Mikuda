@@ -134,6 +134,12 @@ impl Panel {
         self.lock().note = Some(note);
     }
 
+    /// The note that was told last, once.
+    #[cfg(test)]
+    pub fn told(&self) -> Option<&'static str> {
+        self.lock().note.take()
+    }
+
     /// What happened, for the app window.
     pub fn story(&self) -> &Arc<Story> {
         &self.story

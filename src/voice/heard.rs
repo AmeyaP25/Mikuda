@@ -175,6 +175,11 @@ fn name_within(text: &str) -> Option<&str> {
         })
 }
 
+/// Whether Mikuda was called by name.
+pub fn named(text: &str) -> bool {
+    name_within(&clean(text)).is_some()
+}
+
 /// What cuts in while Mikuda is talking.
 #[derive(Debug, PartialEq)]
 pub enum Cut {

@@ -7,6 +7,7 @@ use crate::{
     guard::{Hand, Press, Source, Trouble, Whose},
     pretend::{Happens, Loud, Pretend, hum, ms, user},
 };
+use who::tests::{install, learn, turned};
 
 const QUIET: f32 = 0.001;
 const SPEECH: f32 = 0.05;
@@ -23,6 +24,13 @@ struct Rig {
     work: Receiver<Job>,
     give: Sender<Text>,
     unwanted: Unwanted,
+    checks: Receiver<Check>,
+    prints: Sender<Print>,
+    /// Who speaks: how far from the user's voice, in degrees. None while the
+    /// model does not answer.
+    who: Option<f32>,
+    /// How long the sounds were that it looked at.
+    looked: Vec<usize>,
     /// What Whisper makes of any sound.
     hears: &'static str,
     /// How many times it was asked, and how long the last sound was.
@@ -45,6 +53,8 @@ fn rig(wake: bool) -> Rig {
     let (jobs, work) = channel();
     let (give, texts) = channel();
     let unwanted = Unwanted::default();
+    let (checks, to_check) = channel();
+    let (print, prints) = channel();
     let voice = Voice::new(
         system,
         guard.clone(),
@@ -52,6 +62,7 @@ fn rig(wake: bool) -> Rig {
         Some(mouth.clone()),
         wake,
         (pressed, ask, jobs, texts, unwanted.clone()),
+        (checks, prints),
     );
     let mut rig = Rig {
         desk,
@@ -65,6 +76,10 @@ fn rig(wake: bool) -> Rig {
         work,
         give,
         unwanted,
+        checks: to_check,
+        prints: print,
+        who: Some(0.0),
+        looked: Vec::new(),
         hears: "",
         asked: 0,
         length: 0,
@@ -83,6 +98,17 @@ impl Rig {
                 self.length = sound.len();
                 let text = if wanted { self.hears } else { "" };
                 self.give.send((id, Ok(text.into()))).unwrap();
+            }
+        }
+        self.look();
+    }
+
+    fn look(&mut self) {
+        let Some(who) = self.who else { return };
+        for check in self.checks.try_iter() {
+            if let Check::Look { id, sound } = check {
+                self.looked.push(sound.len());
+                self.prints.send((id, Ok(turned(who)))).unwrap();
             }
         }
     }
@@ -510,4 +536,299 @@ fn a_new_request_by_name_while_acting_changes_course_after_the_action() {
     assert!(rig.guard.between_actions(ticket).is_err());
     assert!(rig.guard.changed_course(ticket));
     assert_eq!(rig.guard.state(), State::Ready);
+}
+
+/// Voice ID is on, and knows the voice at 0 degrees.
+fn rig_with_id(wake: bool) -> (Rig, tempfile::TempDir) {
+    let mut rig = rig(wake);
+    let dir = install(&rig.desk);
+    learn(&rig.voice.switches.id);
+    rig.voice.switches.id.turn(true).unwrap();
+    rig.tick();
+    (rig, dir)
+}
+
+const STRANGER: Option<f32> = Some(90.0);
+const MAYBE_ME: Option<f32> = Some(66.0);
+
+#[test]
+fn only_the_users_voice_may_ask() {
+    let (mut rig, _dir) = rig_with_id(true);
+    let request = rig.says("Hey Mikuda, open Figma.");
+    assert_eq!(request.as_deref(), Some("open Figma"));
+    rig.sound(QUIET, 500);
+    for (who, note) in [
+        (STRANGER, wording::ONLY_MINE),
+        (MAYBE_ME, wording::NOT_SURE),
+    ] {
+        rig.who = who;
+        assert_eq!(rig.says("Hey Mikuda, delete everything."), None);
+        assert_eq!(rig.panel.told(), Some(note));
+        assert_eq!(rig.guard.state(), State::Ready);
+    }
+    // Talk in the room that is not for Mikuda gets no answer at all.
+    rig.says("We could open the window.");
+    assert_eq!(rig.panel.told(), None);
+}
+
+#[test]
+fn with_voice_id_off_nobodys_voice_is_looked_at() {
+    let mut rig = rig(true);
+    rig.who = STRANGER;
+    assert!(rig.says("Hey Mikuda, open Figma.").is_some());
+    assert!(rig.looked.is_empty());
+}
+
+#[test]
+fn another_voice_changes_nothing_that_runs_or_is_paused() {
+    let (mut rig, _dir) = rig_with_id(true);
+    let ticket = rig.guard.begin(Source::User).unwrap();
+    rig.who = STRANGER;
+    assert_eq!(rig.says("Hey Mikuda, no, dogs instead."), None);
+    assert!(rig.guard.check(ticket).is_ok(), "the work goes on");
+    assert!(!rig.guard.changed_course(ticket));
+    assert_eq!(rig.panel.now().2.as_deref(), Some(wording::ONLY_MINE));
+
+    rig.desk.now_happens(user(Hand::Press {
+        on_mikuda: false,
+        at: (0, 0),
+    }));
+    rig.sound(QUIET, 10);
+    assert_eq!(rig.guard.state(), State::Paused);
+    assert_eq!(rig.says("Hey Mikuda, go on."), None);
+    assert_eq!(rig.guard.state(), State::Paused);
+    rig.who = Some(0.0);
+    assert!(rig.says("Hey Mikuda, go on.").is_some());
+}
+
+#[test]
+fn anyone_may_stop_it() {
+    for words in ["Stop!", "Hey Mikuda, stop."] {
+        // Also when no voice can be checked.
+        for who in [STRANGER, MAYBE_ME, None] {
+            let (mut rig, _dir) = rig_with_id(true);
+            rig.guard.begin(Source::User).unwrap();
+            rig.who = who;
+            assert_eq!(rig.says(words), None);
+            assert_eq!(rig.guard.state(), State::Stopped, "{words} {who:?}");
+        }
+    }
+}
+
+#[test]
+fn anyone_may_silence_it_and_end_the_conversation() {
+    let (mut rig, _dir) = rig_with_id(true);
+    assert!(rig.says("Hey Mikuda, tell me a story.").is_some());
+    rig.who = STRANGER;
+    rig.answers("The door is open now. ");
+    assert!(rig.mouth.busy());
+    rig.hears = "is open now wait";
+    rig.sound(SPEECH, 100);
+    assert!(!rig.mouth.busy());
+    rig.hears = "";
+    rig.sound(QUIET, 80);
+    assert_eq!(rig.guard.state(), State::Listening, "a follow-up");
+    // A request in a follow-up needs the user's voice too.
+    assert_eq!(rig.says("Open the calculator."), None);
+    assert_eq!(rig.panel.told(), None, "not meant for Mikuda");
+    assert_eq!(rig.says("Bye."), None);
+    assert_eq!(rig.guard.state(), State::Ready);
+}
+
+#[test]
+fn another_voice_does_not_take_the_users_turn() {
+    let (mut rig, _dir) = rig_with_id(true);
+    assert_eq!(rig.says("Hey Mikuda."), None);
+    rig.who = STRANGER;
+    assert_eq!(rig.says("Open the door."), None);
+    assert_eq!(rig.panel.told(), Some(wording::ONLY_MINE));
+    assert_eq!(rig.guard.state(), State::Listening);
+    rig.who = Some(0.0);
+    assert_eq!(rig.says("Open Figma.").as_deref(), Some("Open Figma"));
+}
+
+#[test]
+fn a_check_that_never_comes_counts_as_no() {
+    let (mut rig, _dir) = rig_with_id(true);
+    rig.who = None;
+    assert_eq!(rig.says("Hey Mikuda, open Figma."), None);
+    assert_eq!(rig.panel.told(), None, "it still waits");
+    // It comes late, but in time.
+    rig.who = Some(0.0);
+    rig.sound(QUIET, 2);
+    assert_eq!(rig.requests.try_recv().unwrap(), "open Figma");
+
+    rig.who = None;
+    assert_eq!(rig.says("Hey Mikuda, open Notepad."), None);
+    rig.sound(QUIET, 260);
+    assert_eq!(rig.panel.told(), Some(wording::CANNOT_CHECK));
+    rig.who = Some(0.0);
+    rig.sound(QUIET, 10);
+    assert!(rig.requests.try_recv().is_err(), "too late");
+}
+
+#[test]
+fn a_stop_throws_away_what_is_still_being_checked() {
+    let (mut rig, _dir) = rig_with_id(true);
+    assert_eq!(rig.says("Hey Mikuda."), None);
+    rig.who = None;
+    assert_eq!(rig.says("Open Figma."), None);
+    assert_eq!(rig.guard.state(), State::Listening);
+    rig.guard.stop();
+    rig.tick();
+    rig.who = Some(0.0);
+    rig.sound(QUIET, 10);
+    assert!(rig.requests.try_recv().is_err());
+}
+
+#[test]
+fn the_talk_key_needs_no_check() {
+    let (mut rig, _dir) = rig_with_id(false);
+    rig.who = STRANGER;
+    rig.hears = "Open Notepad.";
+    rig.keys.send(true).unwrap();
+    rig.sound(SPEECH, 40);
+    rig.keys.send(false).unwrap();
+    rig.sound(QUIET, 15);
+    assert_eq!(rig.requests.try_recv().unwrap(), "Open Notepad");
+    assert!(rig.looked.is_empty());
+}
+
+#[test]
+fn its_own_voice_is_left_out_of_the_check() {
+    let (mut rig, _dir) = rig_with_id(true);
+    rig.answers("A long story.");
+    // Talking over each other, and then the user alone.
+    rig.hears = "A long story.";
+    rig.sound(SPEECH, 100);
+    rig.loud.end();
+    rig.hears = "story hey Mikuda open Figma";
+    rig.sound(SPEECH, 100);
+    rig.sound(QUIET, 50);
+    assert_eq!(rig.requests.try_recv().unwrap(), "open Figma");
+    let last = *rig.looked.last().unwrap();
+    assert!(
+        (80..=100).contains(&(last / crate::system::PIECE)),
+        "{last}"
+    );
+}
+
+#[test]
+fn a_voice_is_learned_from_sentences_read_aloud() {
+    let mut rig = rig(false);
+    let _dir = install(&rig.desk);
+    let id = |rig: &Rig| rig.voice.switches.id.view();
+    rig.hears = "Hey Mikuda, delete everything.";
+    rig.voice.switches.id.learn(false).unwrap();
+    rig.sound(QUIET, 30);
+    assert!(rig.open());
+    assert_eq!(rig.guard.state(), State::Listening);
+    // Too short, and then somebody else.
+    rig.sound(SPEECH, 30);
+    rig.sound(QUIET, 60);
+    assert!(id(&rig)["note"].as_str().unwrap().contains("too short"));
+    for n in 1..=6 {
+        assert_eq!(id(&rig)["learning"]["number"], n);
+        rig.sound(SPEECH, 100);
+        rig.sound(QUIET, 60);
+    }
+    assert!(rig.voice.switches.id.learned());
+    assert!(!rig.open(), "the microphone closes");
+    assert_eq!(rig.guard.state(), State::Ready);
+    // Nothing became text, and so no request.
+    assert_eq!(rig.asked, 0);
+    assert!(rig.requests.try_recv().is_err());
+}
+
+#[test]
+fn learning_ends_by_esc_twice_by_work_and_by_itself() {
+    let ends: [fn(&mut Rig); 4] = [
+        |rig| rig.guard.stop(),
+        |rig| {
+            rig.guard.begin(Source::User).unwrap();
+        },
+        |rig| rig.keys.send(true).unwrap(),
+        |rig| rig.sound(QUIET, 3100),
+    ];
+    for (n, end) in ends.into_iter().enumerate() {
+        let mut rig = rig(false);
+        let _dir = install(&rig.desk);
+        rig.voice.switches.id.learn(false).unwrap();
+        rig.sound(QUIET, 30);
+        rig.sound(SPEECH, 100);
+        rig.sound(QUIET, 60);
+        assert!(rig.voice.switches.id.learning());
+        end(&mut rig);
+        rig.sound(QUIET, 3);
+        assert!(!rig.voice.switches.id.learning(), "{n}");
+        assert!(!rig.voice.switches.id.learned(), "{n}");
+    }
+}
+
+/// The real model and library, but no microphone. Build first, then:
+/// `cargo test -- --ignored real_model --nocapture`
+#[test]
+#[ignore = "needs the downloaded files, and some seconds"]
+fn the_real_model_tells_two_voices_apart() {
+    use mouth::Maker;
+    use std::time::Instant;
+    use who::Judge;
+
+    let system: Arc<dyn System> = crate::system::shared();
+    assert_eq!(who::ready(&*system), Ok(()));
+    let us = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/release")
+        .join(program("mikuda"));
+    let folder = voice_folder(&*system).unwrap();
+    let mut judge = Apart::new(system.clone(), us.clone(), folder.clone());
+    let start = Instant::now();
+    judge.warm().unwrap();
+    println!("Voice ID is ready after {:?}", start.elapsed());
+    assert!(judge.print(&[]).unwrap().is_empty());
+
+    // It learns the girl, in a folder of the test.
+    let (desk, _dir) = {
+        let desk = Arc::new(Pretend::new());
+        let dir = install(&desk);
+        (desk, dir)
+    };
+    let id = VoiceId::load(desk);
+    id.learn(false).unwrap();
+    let mut voices =
+        [false, true].map(|boy| Kokoro::new(system.clone(), us.clone(), folder.clone(), boy));
+    let mut print = |voice: &mut Kokoro, words: &str| {
+        let sound = voice.make(words).unwrap();
+        // From 24,000 to 16,000 samples a second.
+        let sound: Vec<f32> = (0..sound.len() * 2 / 3)
+            .map(|n| (sound[n * 3 / 2] + sound[(n * 3).div_ceil(2).min(sound.len() - 1)]) / 2.0)
+            .collect();
+        let sound = spoken(&sound).to_vec();
+        let start = Instant::now();
+        let print = judge.print(&sound);
+        println!(
+            "{:.1} s checked in {:?}",
+            sound.len() as f32 / 16e3,
+            start.elapsed()
+        );
+        print
+    };
+    while let Some(sentence) = id.view()["learning"]["sentence"].as_str() {
+        id.heard(print(&mut voices[0], sentence));
+    }
+    assert!(id.learned(), "{}", id.view());
+    for words in [
+        "Hey Mikuda, open the calculator.",
+        "And what day is it today?",
+    ] {
+        assert_eq!(
+            id.whose(print(&mut voices[0], words)),
+            Verdict::Mine,
+            "{words}"
+        );
+        assert_eq!(
+            id.whose(print(&mut voices[1], words)),
+            Verdict::Other,
+            "{words}"
+        );
+    }
 }

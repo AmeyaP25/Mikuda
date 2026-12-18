@@ -44,7 +44,7 @@ fn check(part: &'static str, found: Result<String, String>) -> Check {
 
 type Test = fn(&dyn System) -> Result<String, String>;
 
-const TESTS: [(&str, Test); 13] = [
+const TESTS: [(&str, Test); 14] = [
     ("Settings", |system| match settings::trouble(system) {
         Some(trouble) => Err(trouble.into()),
         None => Ok("Read fine, or not made yet.".into()),
@@ -101,6 +101,7 @@ const TESTS: [(&str, Test); 13] = [
             None => Ok("Installed.".into()),
         }
     }),
+    ("Voice ID", |system| Ok(voice::who::in_words(system))),
     ("llama.cpp", |system| {
         local_model::llama(system).map(|path| format!("Found at {}.", path.display()))
     }),

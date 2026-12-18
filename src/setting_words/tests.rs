@@ -30,6 +30,11 @@ fn clear_sentences_are_read() {
         ("speak answers", Change::Speak(true)),
         ("wake word off", Change::Wake(false)),
         ("turn on the wake word", Change::Wake(true)),
+        ("Only answer to my voice.", Change::OnlyMe(true)),
+        ("turn on voice ID", Change::OnlyMe(true)),
+        ("turn voice id off", Change::OnlyMe(false)),
+        ("listen to everyone", Change::OnlyMe(false)),
+        ("delete my voice", Change::MyVoice),
         ("use the boy voice", Change::Boy(true)),
         ("switch to a female voice", Change::Boy(false)),
         ("dark theme", Change::Theme("dark")),
@@ -91,6 +96,7 @@ fn only_safer_changes_need_no_click() {
         Change::Speak(true),
         Change::Speak(false),
         Change::Wake(false),
+        Change::OnlyMe(true),
         Change::Boy(true),
         Change::Theme("dark"),
         Change::Startup(true),
@@ -106,6 +112,8 @@ fn only_safer_changes_need_no_click() {
         (Change::Private(false), "privacy"),
         (Change::Wake(true), "voice"),
         (Change::TalkKey, "voice"),
+        (Change::OnlyMe(false), "voice"),
+        (Change::MyVoice, "voice"),
         (Change::Way(Way::Do), "way"),
         (Change::Cloud("Codex"), "picker"),
     ] {
@@ -132,12 +140,12 @@ impl Desk {
         let desk = Arc::new(Pretend::new());
         desk.world().folder = Some(dir.path().to_owned());
         Self {
-            desk,
             _dir: dir,
-            controls: Controls::for_tests(true, true),
+            controls: Controls::for_tests(desk.clone(), true, true),
             answer_only: AtomicBool::new(false),
             showing: Showing::default(),
             story: Story::default(),
+            desk,
         }
     }
 
@@ -311,4 +319,28 @@ fn the_worker_changes_settings_with_no_brain() {
     assert!(said[0].starts_with("Private mode is on"), "{said:?}");
     assert!(said[1].contains("click"), "{said:?}");
     assert_eq!(story.opened(), (1, "privacy"));
+}
+
+#[test]
+fn voice_id_goes_on_by_words_only_when_the_voice_is_learned() {
+    let desk = Desk::new();
+    let place = || desk.story.opened().1;
+    let said = desk.apply("only answer to my voice").said;
+    assert!(
+        said.contains("not installed") || said.contains("not built"),
+        "{said}"
+    );
+    assert_eq!(place(), "voice");
+    assert!(!desk.controls.id.on());
+
+    let _dir = crate::voice::who::tests::install(&desk.desk);
+    crate::voice::who::tests::learn(&desk.controls.id);
+    let said = desk.apply("only answer to my voice").said;
+    assert!(said.contains("anyone can still say stop"), "{said}");
+    assert!(desk.controls.id.on());
+    // Off, and deleting, need a click.
+    for words in ["turn off voice id", "answer to everyone", "delete my voice"] {
+        assert!(desk.apply(words).said.contains("click"), "{words}");
+        assert!(desk.controls.id.on() && desk.controls.id.learned());
+    }
 }

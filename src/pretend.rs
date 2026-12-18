@@ -74,6 +74,8 @@ pub struct World {
     pub opened_microphone: u32,
     /// Where settings and timers go. None means nowhere.
     pub folder: Option<PathBuf>,
+    /// Whether Voice ID is built here. Its model is then in the folder too.
+    pub knows_voices: bool,
     /// Seconds since 1970.
     pub calendar: u64,
     /// Seconds since midnight.
@@ -180,6 +182,7 @@ impl Pretend {
             microphone: None,
             opened_microphone: 0,
             folder: None,
+            knows_voices: false,
             calendar: 1_800_000_000,
             local_time: 10 * 3600,
             open: Vec::new(),
@@ -422,6 +425,23 @@ impl System for Pretend {
     fn open(&self, launch: &Launch) -> Result<(), String> {
         self.world().opened.push(launch.clone());
         Ok(())
+    }
+
+    fn knows_voices(&self) -> bool {
+        self.world().knows_voices
+    }
+
+    fn big_folder(&self) -> Option<PathBuf> {
+        let world = self.world();
+        world.folder.clone().filter(|_| world.knows_voices)
+    }
+
+    fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
+        Ok(plain.iter().map(|byte| byte ^ 0x5A).collect())
+    }
+
+    fn unseal(&self, sealed: &[u8]) -> Result<Vec<u8>, String> {
+        self.seal(sealed)
     }
 
     fn secret(&self, name: &str) -> Option<String> {

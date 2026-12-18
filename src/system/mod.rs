@@ -333,6 +333,21 @@ pub trait System: Send + Sync {
     fn voice_process(&self, _folder: &Path) -> Result<(), String> {
         Err("The voice is not built on this system yet.".into())
     }
+    /// Whether voices can be told apart here.
+    fn knows_voices(&self) -> bool {
+        false
+    }
+    /// Be the Voice ID process: sound in, numbers out, until the input ends.
+    fn who_process(&self, _folder: &Path) -> Result<(), String> {
+        Err("Voice ID is not built on this system yet.".into())
+    }
+    /// Make something that only this user's account here can read again.
+    fn seal(&self, _plain: &[u8]) -> Result<Vec<u8>, String> {
+        Err("Nothing can be locked on this system yet.".into())
+    }
+    fn unseal(&self, _sealed: &[u8]) -> Result<Vec<u8>, String> {
+        Err("Nothing can be unlocked on this system yet.".into())
+    }
     /// Where Mikuda keeps big things, such as llama.cpp.
     fn big_folder(&self) -> Option<PathBuf> {
         None

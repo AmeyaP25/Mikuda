@@ -9,6 +9,7 @@ pub mod mouth;
 pub mod settings;
 mod split;
 mod whisper;
+pub mod who;
 #[allow(dead_code)] // Mac and Linux have no voice process yet.
 pub mod words;
 
@@ -36,8 +37,9 @@ use crate::{
 use heard::{Cut, Ears, FOLLOW, How, cut_in, follow_up, hint};
 use mouth::{Kokoro, Mouth};
 use settings::{Settings, TalkKey};
-use split::{Splitter, Step, has_speech, loudness};
+use split::{Splitter, Step, has_speech, loudness, spoken};
 use whisper::{Job, Text};
+use who::{Apart, Check, Print, Verdict, VoiceId};
 
 const WHISPER: &str = "whisper-server";
 const WHISPER_MODEL: &str = "ggml-base.en.bin";
@@ -56,6 +58,16 @@ const LONGEST_HELD: usize = HEAR_RATE as usize * 28;
 /// How much is looked through for "stop" while Mikuda talks, and how often.
 const RECENT: usize = HEAR_RATE as usize * 22 / 10;
 const LOOK: Duration = Duration::from_secs(1);
+/// This much sound after Mikuda's own voice is enough to know a voice by: a
+/// second, and the quiet at the end.
+const ALONE: usize = HEAR_RATE as usize * 3 / 2;
+/// A voice is checked in far less. After this the check is broken.
+const CHECKED: Duration = Duration::from_secs(5);
+/// Learning ends by itself when nobody reads for this long.
+const READING: Duration = Duration::from_secs(60);
+/// Verdicts kept, for words that are still on their way.
+const VERDICTS: usize = 20;
+const NOT_CHANGED: &str = "Learning stopped. Nothing was changed.";
 /// Before trying a microphone again that went away.
 const AGAIN: Duration = Duration::from_secs(3);
 /// The brain gets a request at the latest after this long.
@@ -110,6 +122,16 @@ struct Speaking {
     how: How,
     /// Already being turned into text, in case it is over.
     early: Option<(u64, Option<Result<String, String>>)>,
+    /// How much sound came since Mikuda itself was last heard.
+    alone: usize,
+}
+
+/// A request whose voice is still being checked.
+struct Unchecked {
+    id: u64,
+    text: String,
+    how: How,
+    since: Duration,
 }
 
 /// What the app window can change while Mikuda runs.
@@ -120,17 +142,20 @@ pub struct Controls {
     talk: Mutex<Option<Sender<bool>>>,
     /// Whether answers can be spoken here at all.
     pub can_speak: bool,
+    /// Whose voice is answered to.
+    pub id: VoiceId,
 }
 
 impl Controls {
     /// Switches with no microphone behind them.
     #[cfg(test)]
-    pub fn for_tests(wake: bool, speak: bool) -> Self {
+    pub fn for_tests(system: Arc<dyn System>, wake: bool, speak: bool) -> Self {
         Self {
             wake: AtomicBool::new(wake),
             speak: AtomicBool::new(speak),
             talk: Mutex::new(None),
             can_speak: true,
+            id: VoiceId::load(system),
         }
     }
 
@@ -157,6 +182,17 @@ struct Voice {
     jobs: Sender<Job>,
     texts: Receiver<Text>,
     unwanted: Unwanted,
+    checks: Sender<Check>,
+    prints: Receiver<Print>,
+
+    /// The Voice ID model is wanted.
+    checking: bool,
+    verdicts: VecDeque<(u64, Verdict)>,
+    unchecked: Vec<Unchecked>,
+    /// Set while the user reads sentences aloud: when the last one came.
+    learning: Option<Duration>,
+    /// The sentence that is being looked at.
+    reading: Option<u64>,
 
     microphone: Option<Microphone>,
     /// How often in a row it failed, and when to try again.
@@ -200,9 +236,11 @@ impl Voice {
         {
             self.let_go(now);
         }
+        self.take_prints(now);
         while let Ok((id, text)) = self.texts.try_recv() {
             self.text(id, text, now);
         }
+        self.look_at_unchecked(now);
         self.look_for_stop(now, audible);
         self.show(now, audible);
         if let Some(mouth) = &self.mouth
@@ -227,6 +265,98 @@ impl Voice {
         if let Some(mouth) = &self.mouth {
             mouth.mute(!self.switches.speak.load(Ordering::Relaxed));
         }
+        let learning = self.switches.id.learning();
+        let checking = learning || self.switches.id.on();
+        if checking != self.checking {
+            self.checking = checking;
+            let check = if checking { Check::Warm } else { Check::Rest };
+            let _ = self.checks.send(check);
+        }
+        self.learn(learning);
+    }
+
+    /// Learning the user's voice begins and ends here. Nothing that is read
+    /// aloud becomes text or a request.
+    fn learn(&mut self, wanted: bool) {
+        let now = self.system.now();
+        match self.learning {
+            None if wanted => {
+                self.forget();
+                self.quiet();
+                self.learning = Some(now);
+                self.again = now;
+            }
+            Some(_) if !wanted => {
+                self.learning = None;
+                self.reading = None;
+                self.splitter.forget();
+            }
+            Some(last) => {
+                if self.busy() || self.guard.state() == State::Typing || self.held.is_some() {
+                    self.switches.id.cancel(NOT_CHANGED);
+                } else if now.saturating_sub(last) >= READING {
+                    let why = "I heard nothing for a minute, so I stopped listening.";
+                    self.switches.id.cancel(why);
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn take_prints(&mut self, now: Duration) {
+        while let Ok((id, print)) = self.prints.try_recv() {
+            if self.reading == Some(id) {
+                self.reading = None;
+                self.learning = Some(now);
+                self.switches.id.heard(print);
+            } else {
+                self.judged(id, self.switches.id.whose(print));
+            }
+        }
+    }
+
+    fn judged(&mut self, id: u64, verdict: Verdict) {
+        self.verdicts.push_back((id, verdict));
+        if self.verdicts.len() > VERDICTS {
+            self.verdicts.pop_front();
+        }
+    }
+
+    fn verdict(&self, id: u64) -> Option<Verdict> {
+        let found = self.verdicts.iter().find(|(other, _)| *other == id);
+        found.map(|(_, verdict)| *verdict)
+    }
+
+    /// Go on with the requests whose voice is known by now.
+    fn look_at_unchecked(&mut self, now: Duration) {
+        for one in std::mem::take(&mut self.unchecked) {
+            if self.verdict(one.id).is_none() {
+                if now.saturating_sub(one.since) < CHECKED {
+                    self.unchecked.push(one);
+                    continue;
+                }
+                self.judged(one.id, Verdict::Broken);
+            }
+            self.heard(Ok(one.text), one.how, one.id, now);
+        }
+    }
+
+    /// A request in another voice, or in one that could not be checked. It
+    /// changes nothing, and what was said is kept nowhere.
+    fn refuse(&self, verdict: Verdict, addressed: bool) {
+        let words = match verdict {
+            Verdict::Broken => wording::CANNOT_CHECK,
+            Verdict::Unsure => wording::NOT_SURE,
+            // Talk in the room was not meant for Mikuda.
+            _ if !addressed => return,
+            _ => wording::ONLY_MINE,
+        };
+        if self.busy() {
+            use crate::guard::Display;
+            self.panel.step(words);
+        } else {
+            self.panel.tell(words);
+        }
     }
 
     fn busy(&self) -> bool {
@@ -246,6 +376,7 @@ impl Voice {
         }
         if self.listening && state != State::Listening {
             self.listening = false;
+            self.switches.id.cancel(NOT_CHANGED);
             if matches!(state, State::Stopped | State::Paused | State::Typing) {
                 self.forget();
                 self.held = None;
@@ -269,6 +400,7 @@ impl Voice {
         self.cancel_early();
         self.speaking = None;
         self.waiting.clear();
+        self.unchecked.clear();
         self.ears.armed_until = None;
         self.follow = None;
     }
@@ -298,7 +430,7 @@ impl Voice {
 
     /// Open only while the name is listened for or the key is held.
     fn look_after_microphone(&mut self, now: Duration) {
-        let wanted = self.wake || self.held.is_some();
+        let wanted = self.wake || self.held.is_some() || self.learning.is_some();
         if !wanted {
             self.microphone = None;
             self.gone = 0;
@@ -320,6 +452,7 @@ impl Voice {
         }
         self.again = now + AGAIN;
         self.forget();
+        self.switches.id.cancel(wording::NO_MICROPHONE);
         if self.held.take().is_some() || self.gone == 2 {
             self.panel.tell(wording::NO_MICROPHONE);
         }
@@ -350,6 +483,9 @@ impl Voice {
             }
             return;
         }
+        if self.learning.is_some() {
+            return self.read_aloud(piece, audible);
+        }
         self.recent.extend(piece);
         let extra = self.recent.len().saturating_sub(RECENT);
         self.recent.drain(..extra);
@@ -362,14 +498,24 @@ impl Voice {
                 over: audible,
                 began: now,
             };
-            self.speaking = Some(Speaking { how, early: None });
+            self.speaking = Some(Speaking {
+                how,
+                early: None,
+                alone: 0,
+            });
         }
         if let Some(speaking) = &mut self.speaking {
             speaking.how.over |= audible;
+            speaking.alone = if audible {
+                0
+            } else {
+                speaking.alone + piece.len()
+            };
         }
         match step {
             Some(Step::Pause) => {
-                let id = self.write(self.splitter.sound().to_vec());
+                let alone = self.alone();
+                let id = self.write_and_check(alone);
                 if let Some(speaking) = &mut self.speaking {
                     speaking.early = Some((id, None));
                 }
@@ -380,20 +526,58 @@ impl Voice {
                 self.speaking = None;
             }
             Some(Step::End) => {
+                let alone = self.alone();
                 let Some(speaking) = self.speaking.take() else {
                     return;
                 };
                 match speaking.early {
-                    Some((_, Some(text))) => self.heard(text, speaking.how, now),
+                    Some((id, Some(text))) => self.heard(text, speaking.how, id, now),
                     Some((id, None)) => self.waiting.push((id, speaking.how)),
                     None => {
-                        let id = self.write(self.splitter.sound().to_vec());
+                        let id = self.write_and_check(alone);
                         self.waiting.push((id, speaking.how));
                     }
                 }
             }
             Some(Step::Began) | None => {}
         }
+    }
+
+    /// A sentence is read aloud, so Mikuda learns the voice.
+    fn read_aloud(&mut self, piece: &[f32], audible: bool) {
+        // Its own voice, as when a timer rings, is not the user's.
+        if audible || self.reading.is_some() {
+            self.splitter.forget();
+        } else if self.splitter.push(piece) == Some(Step::End) {
+            let sound = spoken(self.splitter.sound()).to_vec();
+            if self.switches.id.long_enough(&sound) {
+                self.count += 1;
+                let id = self.count;
+                self.reading = Some(id);
+                let _ = self.checks.send(Check::Look { id, sound });
+            }
+        }
+    }
+
+    /// How much of the end of this sentence came after Mikuda's own voice,
+    /// if it talked at the same time and that is enough to know a voice by.
+    fn alone(&self) -> Option<usize> {
+        let speaking = self.speaking.as_ref()?;
+        (speaking.how.over && speaking.alone >= ALONE).then_some(speaking.alone)
+    }
+
+    /// Find out what was said and, at the same time, whose voice it is.
+    fn write_and_check(&mut self, alone: Option<usize>) -> u64 {
+        let sound = self.splitter.sound().to_vec();
+        let voice = self.switches.id.on().then(|| {
+            let from = alone.map_or(0, |alone| sound.len().saturating_sub(alone));
+            spoken(&sound[from..]).to_vec()
+        });
+        let id = self.write(sound);
+        if let Some(sound) = voice {
+            let _ = self.checks.send(Check::Look { id, sound });
+        }
+        id
     }
 
     /// Send sound off to become text.
@@ -441,7 +625,7 @@ impl Voice {
             }
         } else if let Some(at) = self.waiting.iter().position(|(other, _)| *other == id) {
             let (_, how) = self.waiting.remove(at);
-            self.heard(text, how, now);
+            self.heard(text, how, id, now);
         } else if let Some(Speaking {
             early: Some((other, early)),
             ..
@@ -452,8 +636,10 @@ impl Voice {
         }
     }
 
-    /// Decide what whole words mean.
-    fn heard(&mut self, text: Result<String, String>, how: How, now: Duration) {
+    /// Decide what whole words mean. Anyone may say "stop" and "bye", but with
+    /// Voice ID a request needs the user's voice. With the talk key it does
+    /// not: whoever holds it could type as well.
+    fn heard(&mut self, text: Result<String, String>, how: How, id: u64, now: Duration) {
         let Ok(text) = text else {
             self.panel.tell(wording::NO_EARS);
             return;
@@ -461,7 +647,32 @@ impl Voice {
         let busy = self.stoppable();
         let own = self.mouth.as_ref().map(|mouth| mouth.own());
         let own = own.unwrap_or_default();
-        match self.ears.hear(&text, how, busy, &own, now) {
+        let armed = self.ears.armed_until;
+        let meant = self.ears.hear(&text, how, busy, &own, now);
+        if matches!(meant, Some(heard::Voice::Command(_))) && !how.held && self.switches.id.on() {
+            let verdict = self.verdict(id);
+            if verdict != Some(Verdict::Mine) {
+                // Another voice does not use up the user's turn.
+                self.ears.armed_until = armed;
+            }
+            match verdict {
+                Some(Verdict::Mine) => {}
+                Some(verdict) => {
+                    let called = armed.is_some_and(|until| how.began < until);
+                    return self.refuse(verdict, called || heard::named(&text));
+                }
+                None => {
+                    self.unchecked.push(Unchecked {
+                        id,
+                        text,
+                        how,
+                        since: now,
+                    });
+                    return;
+                }
+            }
+        }
+        match meant {
             Some(heard::Voice::Command(request)) => self.request(request, now),
             Some(heard::Voice::Listening) => {
                 self.quiet();
@@ -520,7 +731,8 @@ impl Voice {
     /// So the last moments are looked through, again and again.
     fn look_for_stop(&mut self, now: Duration, audible: bool) {
         let due = now.saturating_sub(self.looked) >= LOOK;
-        if !audible || !due || self.look.is_some() || self.held.is_some() || !self.wake {
+        let taken = self.held.is_some() || self.learning.is_some();
+        if !audible || !due || self.look.is_some() || taken || !self.wake {
             return;
         }
         self.looked = now;
@@ -561,7 +773,8 @@ impl Voice {
 
     fn show(&mut self, now: Duration, audible: bool) {
         let state = self.guard.state();
-        let hearing = self.splitter.talking() || !self.waiting.is_empty();
+        let hearing =
+            self.splitter.talking() || !self.waiting.is_empty() || !self.unchecked.is_empty();
         let paused = matches!(state, State::Paused | State::Stopped);
         let active = self.active(audible);
         let follow = follow_up(&mut self.follow, now, active, paused, hearing);
@@ -571,13 +784,14 @@ impl Voice {
         let armed = self.ears.armed_until.is_some();
         // Only once sound really arrives: before that, words would be lost.
         let held = self.held.as_ref().is_some_and(|h| !h.sound.is_empty());
-        let wanted = held || armed || follow;
+        let learning = self.switches.id.learning();
+        let wanted = held || armed || follow || learning;
         if wanted && !self.listening {
             self.listening = self.guard.listen(true);
         } else if !wanted && self.listening {
             self.listening = self.guard.listen(false);
         }
-        let shown = held || ((armed || follow) && self.splitter.talking());
+        let shown = held || ((armed || follow || learning) && self.splitter.talking());
         self.panel
             .hearing(shown.then_some((self.level * 500.0).min(100.0) as u8));
     }
@@ -658,6 +872,14 @@ pub fn start(
         let (system, unwanted) = (system.clone(), unwanted.clone());
         thread::spawn(move || whisper::run(&system, &ears, &work, &give, &unwanted));
     }
+    let (checks, to_check) = channel();
+    let (print, prints) = channel();
+    if let Ok(us) = std::env::current_exe()
+        && let Some(folder) = voice_folder(&**system)
+    {
+        let mut judge = Apart::new(system.clone(), us, folder);
+        thread::spawn(move || who::run(&mut judge, &to_check, &print));
+    }
     if settings.wake {
         let _ = jobs.send(Job::Warm);
     }
@@ -670,12 +892,14 @@ pub fn start(
         mouth.clone(),
         settings.wake,
         (keys, ask, jobs, texts, unwanted),
+        (checks, prints),
     );
     let controls = Arc::new(Controls {
         wake: AtomicBool::new(settings.wake),
         speak: AtomicBool::new(settings.speak),
         talk: Mutex::new(Some(press)),
         can_speak: mouth.is_some(),
+        id: VoiceId::load(system.clone()),
     });
     ours.switches = controls.clone();
     let (end, clock) = (over.clone(), system.clone());
@@ -710,7 +934,9 @@ impl Voice {
         mouth: Option<Arc<Mouth>>,
         wake: bool,
         (keys, ask, jobs, texts, unwanted): Ends,
+        (checks, prints): (Sender<Check>, Receiver<Print>),
     ) -> Self {
+        let id = VoiceId::load(system.clone());
         Self {
             again: system.now(),
             looked: system.now(),
@@ -724,12 +950,20 @@ impl Voice {
                 speak: AtomicBool::new(true),
                 talk: Mutex::new(None),
                 can_speak: false,
+                id,
             }),
             keys,
             ask,
             jobs,
             texts,
             unwanted,
+            checks,
+            prints,
+            checking: false,
+            verdicts: VecDeque::new(),
+            unchecked: Vec::new(),
+            learning: None,
+            reading: None,
             microphone: None,
             gone: 0,
             held: None,

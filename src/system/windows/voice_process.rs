@@ -13,8 +13,9 @@ use std::{
     ptr::null,
 };
 
-use windows_sys::Win32::System::LibraryLoader::{
-    GetProcAddress, LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW,
+use windows_sys::Win32::{
+    Foundation::HMODULE,
+    System::LibraryLoader::{GetProcAddress, LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW},
 };
 
 use crate::voice::{LIBRARY, LIST, MODEL, TOKENS, VOICES, words};
@@ -111,20 +112,11 @@ type Create = unsafe extern "C" fn(*const Config) -> *const c_void;
 type Generate = unsafe extern "C" fn(*const c_void, *const c_char, i32, f32) -> *const Audio;
 type Free = unsafe extern "C" fn(*const Audio);
 
-struct Engine {
-    tts: *const c_void,
-    generate: Generate,
-    free: Free,
-}
+/// The sherpa-onnx library, which stays loaded until the process ends.
+pub struct Library(HMODULE);
 
-impl Engine {
-    fn load(folder: &Path, lists: &str) -> Result<Self, String> {
-        let file = |name: &str| {
-            CString::new(folder.join(name).to_string_lossy().as_bytes())
-                .map_err(|_| "Bad voice folder name.".to_owned())
-        };
-        let (model, voices, tokens) = (file(MODEL)?, file(VOICES)?, file(TOKENS)?);
-        let lists = CString::new(lists).map_err(|_| "Bad voice folder name.".to_owned())?;
+impl Library {
+    pub fn load(folder: &Path) -> Result<Self, String> {
         let path: Vec<u16> = folder
             .join(LIBRARY)
             .as_os_str()
@@ -143,11 +135,32 @@ impl Engine {
         if library.is_null() {
             return Err(format!("Cannot load {LIBRARY}."));
         }
-        let find = |name: &CStr| {
-            // SAFETY: the library was loaded above and is never unloaded.
-            unsafe { GetProcAddress(library, name.as_ptr().cast()) }
-                .ok_or_else(|| format!("{LIBRARY} is not version 2.0.4."))
+        Ok(Self(library))
+    }
+
+    pub fn find(&self, name: &CStr) -> Result<unsafe extern "system" fn() -> isize, String> {
+        // SAFETY: the library was loaded above and is never unloaded.
+        unsafe { GetProcAddress(self.0, name.as_ptr().cast()) }
+            .ok_or_else(|| format!("{LIBRARY} is not version 2.0.4."))
+    }
+}
+
+struct Engine {
+    tts: *const c_void,
+    generate: Generate,
+    free: Free,
+}
+
+impl Engine {
+    fn load(folder: &Path, lists: &str) -> Result<Self, String> {
+        let file = |name: &str| {
+            CString::new(folder.join(name).to_string_lossy().as_bytes())
+                .map_err(|_| "Bad voice folder name.".to_owned())
         };
+        let (model, voices, tokens) = (file(MODEL)?, file(VOICES)?, file(TOKENS)?);
+        let lists = CString::new(lists).map_err(|_| "Bad voice folder name.".to_owned())?;
+        let library = Library::load(folder)?;
+        let find = |name: &CStr| library.find(name);
         // SAFETY: each name is called with the signature in its C header.
         unsafe {
             let create: Create = std::mem::transmute(find(c"SherpaOnnxCreateOfflineTts")?);

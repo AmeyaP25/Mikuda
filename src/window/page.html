@@ -467,6 +467,8 @@ body.quick #chat { display: none; }
           <div class="switch"><span>Speak answers<br><span class="quiet small">Replies are read out loud.</span></span><button id="speak" type="button" role="switch" aria-checked="false" aria-label="Speak answers"></button></div>
         </div>
         <div class="card" id="setvoice"></div>
+        <h3>Voice ID</h3>
+        <div class="card" id="setid"></div>
         <p id="voicewhy" class="small quiet"></p>
         <p class="small quiet">Hold the talk key, or the microphone button, and speak. Your words are turned into text on this PC.</p>
       </section>
@@ -983,6 +985,7 @@ function show(now) {
   }
   $("talk").disabled = !voice.ready;
   $("voicewhy").textContent = voice.ready ? "" : voice.why;
+  if (!quick) { showVoiceId(voice.ready ? voice.id : null); }
   showJob(now.job);
   if (now.history !== pastCount) { pastCount = now.history; $("pastcount").textContent = pastCount || ""; loadTasks(); }
   if (now.routines !== savedCount) {
@@ -994,6 +997,64 @@ function show(now) {
     closed = true;
     note("Mikuda closed. You can close this window.");
   }
+}
+
+/* Voice ID: drawn again only when something changed, so a button stays under
+   the pointer. */
+let idDrawn = "";
+function showVoiceId(id) {
+  const now = JSON.stringify(id);
+  if (now === idDrawn) { return; }
+  idDrawn = now;
+  const box = $("setid");
+  box.replaceChildren();
+  if (!id || (id.why && !id.on)) {
+    box.append(el("p", "quiet small", id ? id.why : "Voice is off in this mode."));
+    return;
+  }
+  const press = (name, what, look) => {
+    const button = el("button", look || null, name);
+    button.type = "button";
+    button.addEventListener("click", () => change("voice-id", what));
+    return button;
+  };
+  if (id.learning) {
+    box.append(el("p", "quiet small", "Read this out loud, as you normally speak. Sentence " + id.learning.number + " of " + id.learning.of + "."));
+    const sentence = el("p", null);
+    sentence.append(el("b", null, id.learning.sentence));
+    sentence.setAttribute("aria-live", "polite");
+    box.append(sentence);
+    const row = el("div", "row"); row.style.padding = "4px 0 12px";
+    row.append(press("Cancel", "cancel"), el("span", "quiet small", id.note || "Then wait a moment for the next one."));
+    box.append(row);
+    return;
+  }
+  const line = id.why ? id.why + " Until then only the talk key and typing work."
+    : id.learned ? "Spoken requests work only in your voice. Anyone can still say stop. The talk key works for whoever holds it."
+    : id.on ? "I cannot read your voice, so spoken requests are refused. Learn it again, or turn this off."
+    : "First let Mikuda learn your voice.";
+  box.append(switchRow("Only answer to my voice", line, id.on, !id.on && !id.learned, (on) => change("voice-id", on ? "on" : "off")));
+  const row = el("div", "row");
+  row.style.padding = "10px 0";
+  row.append(press(id.learned ? "Learn again" : "Learn my voice", "learn"));
+  if (id.canAdd) { row.append(press("Add a recording", "add")); }
+  if (id.learned) {
+    const gone = el("button", "danger plain", "Delete my voice");
+    gone.type = "button";
+    gone.addEventListener("click", () => {
+      if (gone.dataset.sure !== "yes") {
+        gone.dataset.sure = "yes";
+        gone.textContent = "Click again to delete";
+        setTimeout(() => { gone.dataset.sure = ""; gone.textContent = "Delete my voice"; }, 4000);
+        return;
+      }
+      change("voice-id", "delete");
+    });
+    row.append(gone);
+  }
+  box.append(row);
+  if (id.note) { box.append(el("p", "small", id.note)); }
+  box.append(el("p", "quiet small", "A filter, not a lock: a good recording of you can pass. Risky things still wait for your click. Your recordings are not kept, and your voice never leaves this PC."));
 }
 
 function showJob(job) {

@@ -10,6 +10,7 @@ mod native_window;
 mod open;
 mod open_windows;
 mod screen;
+mod seal;
 mod setup;
 mod single;
 mod sound;
@@ -18,6 +19,7 @@ mod talk_key;
 mod things;
 mod voice_process;
 mod watch;
+mod who_process;
 
 use std::{
     env,
@@ -186,6 +188,22 @@ impl System for Windows {
 
     fn voice_process(&self, folder: &Path) -> Result<(), String> {
         voice_process::serve(folder)
+    }
+
+    fn knows_voices(&self) -> bool {
+        true
+    }
+
+    fn who_process(&self, folder: &Path) -> Result<(), String> {
+        who_process::serve(folder)
+    }
+
+    fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
+        seal::seal(plain)
+    }
+
+    fn unseal(&self, sealed: &[u8]) -> Result<Vec<u8>, String> {
+        seal::unseal(sealed)
     }
 
     fn big_folder(&self) -> Option<PathBuf> {

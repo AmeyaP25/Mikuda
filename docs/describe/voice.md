@@ -16,7 +16,7 @@ Phase N5. Everything runs on this PC. Code: `src/voice`, and `sound.rs`, `talk_k
 | "Stop", "wait", "quiet" or "Hey Mikuda" while it talks | It stops talking. "Stop" also ends the work |
 | "Bye", "that's all", or silence | The conversation ends |
 
-Switches: wake word on or off, speak replies on or off, girl or boy voice. Follow-ups need the wake word switched on.
+Switches: wake word on or off, speak replies on or off, girl or boy voice, only answer to my voice (section 9). Follow-ups need the wake word switched on.
 
 ## 2. Microphone
 
@@ -88,3 +88,28 @@ Switches: wake word on or off, speak replies on or off, girl or boy voice. Follo
 - Recordings through the whole path: name, no name, follow-up, noise, silence, echo.
 - The rules need no sound: `heard.rs` tests them with text.
 - **Only the user's real voice can finish this phase**: several turns, cutting in, a follow-up, and "bye". Computer-voice recordings worked in the old version, but names were misheard and words cut off with the user's real voice.
+
+## 9. Voice ID (phase 11d)
+
+Mikuda answers only to the user's voice. The rules are in section 12d of [safety.md](safety.md). Code: `src/voice/who.rs`, and `who_process.rs` and `seal.rs` in `src/system/windows`. Windows only for now.
+
+- **Model:** 3D-Speaker CAM++, Chinese and English (Apache-2.0, 28 MB), run by the same sherpa-onnx library that speaks. It makes 192 numbers from a sentence. It runs in its own process, only while Voice ID is on or a voice is being learned, and takes about 60 MB.
+- **Learning:** the user reads 6 sentences in Settings > Voice. Each needs 1.5 s of sound and must be like the ones before (0.40), or it is asked again; after 3 misses it begins again. Nothing read aloud becomes text or a request. It ends by Cancel, Esc twice, the talk key, a typed request, or a minute of nothing.
+- **What is kept:** the middle of the 6, in `voice-id.txt`, locked to the Windows account (DPAPI). "Add a recording" reads 3 more sentences, for a cold or another microphone, and keeps their middle beside it, at most 4 in all. It must still be like the known voice (0.30).
+- **Checking:** beside Whisper, on the same sound, without the quiet around it. 0.45 or more is the user, 0.35 to 0.45 is "not sure", less is somebody else. When Mikuda was talking at the same time, only what came after its own voice is checked, if that is 1.5 s or more.
+- **"Hey Mikuda" alone** is not checked, as it is too short and does nothing. The request after it is. Another voice does not use up the user's turn.
+- **No answer from the model in 5 s** counts as broken, so as no.
+- **Said to a refused voice:** "I only answer to my user's voice" when it called Mikuda, nothing when it was talk in the room.
+- A voice file that cannot be read, or a broken settings file beside a learned voice, leaves Voice ID on.
+- "Forget everything" does not delete the voice, or a few words could turn Voice ID off.
+
+Measured on 2026-12-19 with clean recordings of 26 people reading English (mini LibriSpeech), learned from 6 pieces of 3 s:
+
+| Sentence | The user refused | Others taken |
+|---|---|---|
+| 1 s | 5.4% | 0.1% |
+| 1.5 s | 0.9% | 0.3% |
+| 2 s | 0% | 0.3% |
+| 1.5 s, others talking behind | 4.1% | 0.2% |
+
+A real room and microphone will probably do worse, and family can sound alike. One check takes 20 to 35 ms, less than Whisper needs. Three other models did worse: CAM++ and ResNet34 of WeSpeaker, and CAM++ trained on VoxCeleb only.

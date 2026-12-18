@@ -36,6 +36,7 @@ Hold Ctrl+Space, speak, and let go. Your sound never leaves your computer. The v
 
 - `whisper`: `whisper-server.exe` and its `.dll` files from [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases/tag/b5907), and the model [`ggml-base.en.bin`](https://huggingface.co/ggerganov/whisper.cpp)
 - `voice`: the `.dll` files in `lib` of [sherpa-onnx 2.0.4](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4), and `model.onnx`, `voices.bin`, `tokens.txt` and `lexicon-us-en.txt` from [kokoro-multi-lang-v1_0](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models). Do not install its `espeak-ng-data` folder (GPL)
+- Voice ID, only if you want it: [`3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx`](https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx) (28 MB, Apache-2.0), also in `voice`
 
 To open Mikuda with its app window, or check what is missing:
 

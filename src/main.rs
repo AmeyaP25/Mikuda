@@ -66,6 +66,7 @@ fn main() -> ExitCode {
         }
         // Started by Mikuda itself.
         ["voice-process", folder] => system::current().voice_process(folder.as_ref()),
+        ["who-process", folder] => system::current().who_process(folder.as_ref()),
         ["mcp", "--print-config"] => mcp_config().map(|text| println!("{text}")),
         // Nothing but messages may be written to the output from here on.
         ["mcp"] => door::pass_through(system::current()).and_then(|found| {

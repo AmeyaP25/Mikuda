@@ -622,3 +622,53 @@ fn memory_and_undo_in_the_window_need_a_real_press() {
     );
     assert!(window.parts.memory.all().is_empty());
 }
+
+#[test]
+fn voice_id_is_changed_only_after_a_real_press() {
+    let (desk, _, guard) = rig();
+    let _dir = crate::voice::who::tests::install(&desk);
+    let system: Arc<dyn System> = desk.clone();
+    let controls = Arc::new(Controls::for_tests(system.clone(), true, true));
+    let parts = Parts {
+        panel: Panel::new(system.clone()),
+        system,
+        guard: guard.clone(),
+        ask: Mutex::new(None),
+        controls: Some(controls.clone()),
+        jobs: None,
+        brains: false,
+        history: Arc::new(History::none()),
+        routines: Arc::new(Routines::none()),
+        memory: Arc::new(crate::memory::Memory::none()),
+        answer_only: Arc::default(),
+        showing: Arc::default(),
+        quit: Arc::default(),
+    };
+    let window = Window::new(parts, PORT);
+    let at = format!("/{}/voice-id", window.secret);
+    let send = |what: &str| window.answer(&post(&at, what)).status;
+    crate::voice::who::tests::learn(&controls.id);
+    controls.id.turn(true).unwrap();
+    for what in ["off", "delete", "learn", "add"] {
+        assert_eq!(send(what), 403, "{what}");
+    }
+    assert!(controls.id.on() && controls.id.learned() && !controls.id.learning());
+
+    desk.now_happens(user(Hand::Key));
+    assert_eq!(send("off"), 200);
+    assert!(!controls.id.on());
+    assert_eq!(send("on"), 200);
+    assert_eq!(send("add"), 200);
+    let state = window.answer(&get(&format!("/{}/state", window.secret)));
+    let state: Value = serde_json::from_slice(&state.body).unwrap();
+    assert_eq!(state["voice"]["id"]["learning"]["of"], 3);
+    assert_eq!(send("cancel"), 200);
+    assert!(!controls.id.learning());
+    assert_eq!(send("nonsense"), 404);
+    assert_eq!(send("delete"), 200);
+    assert!(!controls.id.on() && !controls.id.learned());
+    assert_eq!(send("on"), 409);
+    // Not while Mikuda works.
+    guard.begin(crate::guard::Source::User).unwrap();
+    assert_eq!(send("learn"), 409);
+}

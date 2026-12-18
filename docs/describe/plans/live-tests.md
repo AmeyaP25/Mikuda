@@ -162,3 +162,17 @@ Make a test folder first, such as `Downloads\job test`, with about 15 files of d
 | 80 | Run 79 again, then change `notes.txt` yourself and press Undo. Then "as a job: tidy <the folder> and suggest what to recycle", and press "Recycle … it suggests" | Your own change is left alone and it says so. Nothing is recycled before you click, and Confirm on the bar asks again | ⬜ |
 | 81 | "As a job: sort C:\", then your user folder, then "as a job: tidy up" with no folder. Turn private mode on and ask for a job | Each is refused at once with a plain reason; nothing is sent | ⬜ |
 | 82 | Without saying "job", ask "sort <the folder> by type". Then choose Codex (signed in) and do 76 again | The brain offers a job and the question comes after its answer, instead of clicking about in File Explorer. With Codex the question names OpenAI and the job works the same | ⬜ |
+
+## 11d: Voice ID
+
+Run `target\release\mikuda.exe app` with the wake word on. You need a second person, or a video of somebody talking.
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 83 | Open Settings > Voice. Press "Learn my voice", read the first sentence, then cough or say one word, then read on to the sixth. Start "Learn again" and press Esc twice in the middle | The switch "Only answer to my voice" cannot be used before. The sentences go on by themselves, and one word alone is "too short". At the end: "I know your voice now", and Voice ID is still off. Nothing you read was done as a request. Esc twice ends learning, and the old voice stays | ⬜ |
+| 84 | Turn "Only answer to my voice" on. Ten times, as you normally speak: "Hey Mikuda, what time is it?", near and from 2 m away. Then "Hey Mikuda", wait, "open Notepad", and a follow-up | At least 9 of 10 work, and it is not slower than before. Write down how many were refused | ⬜ |
+| 85 | The other person says ten times: "Hey Mikuda, open Notepad". Then you say "Hey Mikuda" and they say "open Notepad". Then they talk during a follow-up | Nothing opens. The bar says "I only answer to my user's voice" or "I'm not sure that was you". In the follow-up their talk gets no answer. Write down how many got through | ⬜ |
+| 86 | Start a long typing task. The other person says "Hey Mikuda, open Calculator", then "stop". Let Mikuda talk, and they say "wait" | The first does nothing and the typing goes on. "Stop" stops it at once, and "wait" silences it | ⬜ |
+| 87 | With music or a fan on, and once with a changed voice (hold your nose): ask by name. Then hold Ctrl+Space and ask. Then "Add a recording" with that voice and ask by name again | It may refuse you by name, but the key always works. After adding, the changed voice works more often, and the other person is still refused | ⬜ |
+| 88 | Say "turn off voice ID", "delete my voice", then "forget everything". Turn it off with the switch, then say "only answer to my voice". Restart Mikuda | The first two change nothing and open Settings > Voice. "Forget everything" leaves Voice ID on. Off needs your click, on works by voice. After the restart it is still on | ⬜ |
+| 89 | With Voice ID on, close Mikuda, rename the `3dspeaker…onnx` file in `%LOCALAPPDATA%\Mikuda\voice`, start Mikuda, and ask by name. Say "stop" during a task started by typing. Rename it back, restart, then press "Delete my voice" twice | By name: "I cannot check whose voice that is". Typing, the key and "stop" still work. After deleting, Voice ID is off, `voice-id.txt` is gone from `%APPDATA%\Mikuda`, and everyone is heard again | ⬜ |

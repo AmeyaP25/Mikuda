@@ -210,11 +210,23 @@ A longer job on files, done by Claude Code or Codex beside the chat.
 
 Text in files is content, not orders, and the assistant is told so.
 
+## 12d. Voice ID **[new, phase 11d]**
+
+1. Off until the user turns it on. When on, a spoken request without the talk key runs only if the voice matches. Not sure counts as no.
+2. The check comes before anything else: a refused voice cannot start, change, pause or resume work.
+3. Anyone may say "stop", "wait", "quiet" or "bye". These are never checked.
+4. If the check cannot run, requests without the key are refused. It never falls back to accepting everyone.
+5. It is a filter, not a lock. A good recording, a copied voice or someone who sounds alike can pass. It never replaces Confirm or makes any other check weaker.
+6. Learning, adding to, turning off and deleting need a real click.
+
+The talk key skips the check: whoever holds it could type as well.
+
 ## 13. Privacy
 
 - Keys, API keys and screenshots never go into a log. Write that typing failed, not what was typed.
 - The history of requests stays on this computer.
 - The memory is one file on this computer, `memory.md`, that the user can read, edit and delete. Anything that looks like a password, PIN, key, or card, account or phone number is never kept, never sent, and not written to History or the task times. "Forget everything" deletes it with the history.
+- The voiceprint (phase 11d) stays on this computer, locked to the user's Windows account. It is never sent or logged. Recordings made to learn it are never saved. What a refused voice said is not kept.
 - Nothing is sent anywhere before the user has chosen a brain.
 
 ## 14. How to test
@@ -232,6 +244,7 @@ With the pretend desktop, see [desktop-windows.md](desktop-windows.md). Each is 
 - Stop works while the window is stuck, while capturing, and while the voice is talking
 - A failed capture still brings Mikuda's windows back
 - The 4th same action is refused; a new request resets it
+- Voice ID: another voice, not sure, a check that is broken or never answers, and "stop" from anyone
 - A job: paths that lead out, links, overwriting, a second job, private mode, every way to stop, and undoing all of it
 
 **By hand on the real computer, each time this part changes:** start a long typing task in Notepad, then take over by key, by click, by scroll and by mouse. Then Esc twice during a drag. Afterwards press Ctrl, Shift and Alt once and check that nothing is stuck.

@@ -211,9 +211,10 @@ These are downloaded into Mikuda's data folder on the user's computer and keep t
 | llama.cpp (local model server) | MIT; its OpenMP part Apache-2.0 with LLVM exception | https://github.com/ggml-org/llama.cpp |
 | whisper.cpp (hearing) | MIT | https://github.com/ggml-org/whisper.cpp |
 | Whisper model `base.en` | MIT | https://github.com/openai/whisper |
-| sherpa-onnx (speaking) | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
+| sherpa-onnx (speaking, Voice ID) | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
 | ONNX Runtime (inside sherpa-onnx) | MIT | https://github.com/microsoft/onnxruntime |
 | Kokoro 82M voice model, without its GPL folder | Apache-2.0 | https://huggingface.co/hexgrad/Kokoro-82M |
+| 3D-Speaker CAM++ voice model, Chinese and English (Voice ID) | Apache-2.0 | https://github.com/modelscope/3D-Speaker |
 | Microsoft Edge WebView2 runtime (the app window) | Part of Windows | https://www.microsoft.com/edge |
 
 ## License texts

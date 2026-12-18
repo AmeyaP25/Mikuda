@@ -23,7 +23,7 @@ Two Mikudas would fight over the mouse. A second start either says "Mikuda is ru
 - Chat, brain picker, voice switches, Stop, Resume, and a live picture of the screen that can be hidden. Look: [look.md](look.md).
 - In N6 it may open in Microsoft Edge without an address bar, on the second monitor if there is one.
 - **Phase 8, Windows:** Mikuda's own window with WebView2, a tray icon and a quick panel. Closing it hides it; Quit in the tray or the page closes Mikuda. Without `WebView2Loader.dll` beside the program, or without the WebView2 runtime, it is Edge as in N6.
-- **Phase 9, settings by words:** said or typed, the same rule. Words may only make Mikuda safer or more private: private mode on, spoken replies on or off, wake word off, the voice, the look, start with Windows, show only, answer only, the local brain. Private mode off, a cloud brain, "use my mouse", wake word on and a new talk key need a click: nothing changes, and the window opens the place to click. Only whole, clear sentences count; the rest goes on as a request.
+- **Phase 9, settings by words:** said or typed, the same rule. Words may only make Mikuda safer or more private: private mode on, spoken replies on or off, wake word off, the voice, the look, start with Windows, show only, answer only, the local brain, and Voice ID on once the voice is learned (11d). Voice ID off, learning or deleting the voice, private mode off, a cloud brain, "use my mouse", wake word on and a new talk key need a click: nothing changes, and the window opens the place to click. Only whole, clear sentences count; the rest goes on as a request.
 - Show the state, each request, each reply, what it is doing, and how long it took. Keep the last 200 lines.
 - **It cannot say yes to a risky action.** It says "Look at Mikuda to confirm".
 - Use our own colours, **not the orange of the old page**.
@@ -47,7 +47,7 @@ Everything is in `%LOCALAPPDATA%\Mikuda` (`~/Library/Application Support/Mikuda`
 
 | File | What is in it |
 |---|---|
-| `settings.toml` **[new]** | Brain, models folder, wake word, talk key, voice, place of the character, theme; from phase 9 also private mode, the way of working, whether the user agreed to what is sent, and whether the first setup is done; from phase 10 the picture size measured for the Claude API and the local model (`picture_claude`, `picture_local`). **Never keys:** those go to Windows Credential Manager, as `Mikuda/claude-api-key` and `Mikuda/gemini-api-key` |
+| `settings.toml` **[new]** | Brain, models folder, wake word, talk key, voice, place of the character, theme; from phase 9 also private mode, the way of working, whether the user agreed to what is sent, and whether the first setup is done; from phase 10 the picture size measured for the Claude API and the local model (`picture_claude`, `picture_local`); from phase 11d whether only the user's voice is answered (`only_my_voice`). **Never keys:** those go to Windows Credential Manager, as `Mikuda/claude-api-key` and `Mikuda/gemini-api-key` |
 | `timers.txt` | Timers and reminders |
 | `task-times.csv` | Times of each request. It holds the text of every request, so say that in settings. From phase 10 also the picture size and how long the list of things took; a file from before these columns is kept beside as `task-times-before-….csv` |
 | `hand-times.csv` | The user's own times by hand for the test tasks, for `mikuda times`. Made empty by that command the first time |

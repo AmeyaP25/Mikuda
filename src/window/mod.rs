@@ -563,6 +563,7 @@ impl Window {
                 "wake": controls.wake.load(Ordering::Relaxed),
                 "speak": controls.speak.load(Ordering::Relaxed),
                 "canSpeak": controls.can_speak,
+                "id": controls.id.view(),
             }),
             None => json!({
                 "ready": false,
@@ -832,6 +833,32 @@ impl Window {
                 match settings::set(&**system, &[(name, Some(word.into()))]) {
                     Ok(()) => Answer::text(200, ""),
                     Err(why) => Answer::text(409, &why),
+                }
+            }
+            ("voice-id", what) => {
+                let Some(controls) = controls else {
+                    return Answer::text(409, "Voice is not ready.");
+                };
+                let id = &controls.id;
+                if matches!(what, "learn" | "add")
+                    && !matches!(
+                        guard.state(),
+                        State::Ready | State::Listening | State::Stopped
+                    )
+                {
+                    return Answer::text(409, "I am busy. Stop me first, or wait.");
+                }
+                match what {
+                    "on" => answered(id.turn(true)),
+                    "off" => answered(id.turn(false)),
+                    "learn" => answered(id.learn(false)),
+                    "add" => answered(id.learn(true)),
+                    "delete" => answered(id.delete()),
+                    "cancel" => {
+                        id.cancel("Learning stopped. Nothing was changed.");
+                        Answer::text(200, "")
+                    }
+                    _ => Answer::text(404, "Not here."),
                 }
             }
             ("history-undo", id) => {

@@ -27,6 +27,7 @@
 | Mikuda's own license is MIT | 2026-12-18 |
 | The bar sits in the middle under the character; every bar with Stop has the same width | 2026-12-18 |
 | A real click stays the only yes. Confirming by voice was asked for and refused | 2026-12-18 |
+| Voice ID is a filter, not a lock. Anyone may say "stop". The talk key skips the check. "Forget everything" keeps the voice. Windows only for now | 2026-12-19 |
 
 ## 3. Chosen while building, not disputed
 

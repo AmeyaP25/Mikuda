@@ -58,7 +58,7 @@ A local model, Claude Code, Claude API, and later Codex and Gemini. You choose. 
 - **History** of what it did, with undo where possible.
 - **Longer jobs** given to Claude Code or Codex after you say yes. Built in phase 11c, for files in one folder: sort it, write a report from it, change text files. Say "as a job: …", or the brain offers one. It cannot run programs, so it can edit code but not test it.
 - **Private mode:** screen and voice never leave this PC.
-- **Voice ID:** answers only to you.
+- **Voice ID:** answers only to your voice. Built in phase 11d: you read 6 sentences once, and from then on spoken requests in other voices are refused. Anyone can still say "stop", and the talk key works for whoever holds it. A filter, not a lock: Confirm stays a real click.
 - **App skills:** see the roadmap.
 
 ## 7. Safety in one line
