@@ -404,3 +404,26 @@ fn the_quick_panel_is_the_same_page_made_small() {
     // No inline styles: the page's rules allow only its own.
     assert!(!PAGE.contains(" style=\""));
 }
+
+/// Each place in the bar on the left has its own list, and each settings
+/// section its own part, or a click would show nothing.
+#[test]
+fn every_place_and_settings_section_has_its_own_part() {
+    let named = |mark: &str| -> Vec<String> {
+        PAGE.split(mark)
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .map(str::to_owned)
+            .collect()
+    };
+    let places = named("data-place=\"");
+    assert_eq!(places, ["chats", "past", "saved", "screen"]);
+    for place in places {
+        assert!(PAGE.contains(&format!("id=\"pane-{place}\"")), "{place}");
+    }
+    let parts = named("data-part=\"");
+    assert_eq!(parts.len(), 5);
+    for part in parts {
+        assert!(PAGE.contains(&format!("id=\"part-{part}\"")), "{part}");
+    }
+}

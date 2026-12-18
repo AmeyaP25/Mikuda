@@ -110,3 +110,9 @@ Each one switches on only after its steps pass. All three were switched on on 20
 | 55 | Press "Answer only", then ask "open notepad", then a question such as "what is 12 times 7". Press "Do it" and ask "open notepad" again | With answer only, nothing on the screen is touched and it says so; the question is answered. With "Do it" Notepad opens | ⬜ |
 | 56 | Do three tasks, quit, start `mikuda app` again, then say or type "forget everything" | History still shows the three tasks after the restart; after "forget everything" it is empty. "forget that" alone keeps the history | ⬜ |
 | 57 | Rename WebView2Loader.dll and start `mikuda app` | It says why and opens the window in Edge as before; Quit in the page still closes Mikuda | ⬜ |
+
+## 9: first setup and settings
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 58 | `cargo build --release`, then `target\release\mikuda.exe app`. Click each icon in the thin bar; fold and open "Agents"; ask something; open a task in History; turn on the screen; open Settings with the gear and with Ctrl+,; change Look to Light and Dark; Esc; Ctrl+K; then the quick panel from the tray | The new look: bar, list, rounded chat card. Your words on the right, Mikuda's on the left with its face and name. Each place changes the list; a task shows in the main card with "Back to the chat". Settings opens as a sheet over the window and closes with Esc, the X or a click outside; the title bar follows the theme. The window keeps the usual Windows buttons on the right. The quick panel still shows Now, the time, steps and Stop. Check at 100%, 150% and 200% | ⬜ |

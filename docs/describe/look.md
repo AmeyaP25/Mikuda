@@ -106,6 +106,18 @@ These are a starting point, not taken from Homeport's files. Compare with Homepo
 
 "Time saved" only when it can be measured honestly.
 
+**Phase 9, new look (chosen by the user on 2026-12-18):** like a team chat app, so separate agents can be added later. Only the layout and feel come from the user's picture; every drawing and line of code is our own.
+
+| Part | What is in it |
+|---|---|
+| Thin bar on the left | Mikuda's logo; Chats, History, Saved steps, Screen with counts; at the bottom How it works, Settings and Mikuda's face with a state light |
+| List beside it | Search and New task. Chats: a folder "Agents" that folds, with Mikuda as the one agent (brain as a tag, last line, time). The other places show their list here |
+| Main card, rounded | Top: face, name, state, what it does, brain picker, Resume, Stop. Chat: a time line, your words on the right, Mikuda's on the left with its face and blue name, notes in the middle. At the bottom one round box with "Do it / Answer only", the text, microphone and send. A task from History, or the live screen, shows here instead of the chat |
+| Settings | A sheet over the window, soft glass like the system's own: sections on the left (General, Voice, Brain, Privacy, How it works), the section on the right. Ctrl+, opens it, Esc closes it |
+
+- **The window's own buttons follow the system:** on Windows the usual minimise, maximise and close on the right; on Mac the three coloured dots on the left. The rest looks the same on both.
+- Later, each agent gets its own face, colour and chat in the list. Folders the user makes come with them.
+
 ## 7. Quick panel (phase 8)
 
 A small card that opens from the character or the tray icon, about 380 wide. From the top:
