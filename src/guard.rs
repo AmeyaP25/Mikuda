@@ -327,6 +327,11 @@ struct Inner {
     before_typing: State,
     /// The same for listening.
     before_listening: State,
+    /// The user changed course: the action in progress finishes, then the
+    /// work ends.
+    winding: bool,
+    /// The last work that ended because the user changed course.
+    changed: Option<Ticket>,
 }
 
 /// Things to tell the display, after the lock is let go.
@@ -377,6 +382,8 @@ impl Guard {
                 done: None,
                 before_typing: State::Ready,
                 before_listening: State::Ready,
+                winding: false,
+                changed: None,
             }),
         }
     }
@@ -563,6 +570,7 @@ impl Guard {
     /// The same steps for every ending.
     fn end(&self, inner: &mut Inner, tell: &mut Tell, next: State) {
         inner.run += 1;
+        inner.winding = false;
         inner.question = None;
         inner.shots.clear();
         inner.last_same = None;
@@ -722,8 +730,9 @@ impl Guard {
         let start = self.system.now();
         loop {
             let now = self.system.now();
-            let quiet = self.with(|inner, _| {
+            let quiet = self.with(|inner, tell| {
                 Self::alive(inner, ticket)?;
+                self.wound_down(inner, tell)?;
                 Ok(inner
                     .last_hand
                     .is_none_or(|last| now.saturating_sub(last) >= QUIET))
@@ -743,8 +752,9 @@ impl Guard {
 
     /// The brain has used the screen and is thinking again.
     pub fn between_actions(&self, ticket: Ticket) -> Result<(), Trouble> {
-        self.with(|inner, _| {
+        self.with(|inner, tell| {
             Self::alive(inner, ticket)?;
+            self.wound_down(inner, tell)?;
             inner.care = Care::Between;
             Ok(())
         })
@@ -834,17 +844,40 @@ impl Guard {
         })
     }
 
-    /// The user said or typed something new: end the old work, and resume if it
-    /// was paused.
-    pub fn make_way(&self) {
+    /// The user asked for something new: end the old work, and resume if it
+    /// was paused. While Mikuda acts this changes course: the action in
+    /// progress finishes first, never half a click or half a word, and then
+    /// the work ends. While the brain thinks, or a question waits for
+    /// Confirm, it ends at once.
+    pub fn change_course(&self) {
         self.with(|inner, tell| {
+            if inner.state == State::Running && inner.care == Care::Full {
+                inner.winding = true;
+                return;
+            }
             if matches!(inner.state, State::Running | State::Asking) {
+                inner.changed = Some(inner.run);
                 self.end(inner, tell, State::Ready);
             }
             if !inner.stuck {
                 inner.state = State::Ready;
             }
         });
+    }
+
+    /// Whether this work ended because the user changed course.
+    pub fn changed_course(&self, ticket: Ticket) -> bool {
+        self.with(|inner, _| inner.changed == Some(ticket))
+    }
+
+    /// Between two actions: end the work if the user changed course.
+    fn wound_down(&self, inner: &mut Inner, tell: &mut Tell) -> Result<(), Trouble> {
+        if inner.winding && inner.state == State::Running {
+            inner.changed = Some(inner.run);
+            self.end(inner, tell, State::Ready);
+            return Err(Trouble::Ended);
+        }
+        Ok(())
     }
 
     /// Something is broken: stop everything and say so.

@@ -473,8 +473,13 @@ impl Voice {
         if let Some(mouth) = &self.mouth {
             mouth.warm();
         }
-        // A new request ends the old one, and counts as resuming.
-        self.guard.make_way();
+        // A new request changes course: the action in progress finishes,
+        // then the old work ends. It also counts as resuming.
+        if self.busy() {
+            use crate::guard::Display;
+            self.panel.step(wording::CHANGING);
+        }
+        self.guard.change_course();
         self.listening = false;
         self.asked = Some(now);
         self.follow = self.wake.then_some(now + FOLLOW);

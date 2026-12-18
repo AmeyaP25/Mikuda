@@ -11,6 +11,8 @@ Phase N5. Everything runs on this PC. Code: `src/voice`, and `sound.rs`, `talk_k
 | Hold Ctrl+Space, speak, let go | Does it, no name needed |
 | A follow-up within 8 s after Mikuda is done | Does it, no name needed |
 | "Stop" while it works | Stops |
+| "Hey Mikuda, no, dogs instead" while it works | Changes course: the action in progress finishes, the rest of the old work ends, and the brain goes on from what was done |
+| Ctrl+Space while it acts | Counts as taking over, so it pauses at once (section 3 of safety.md); then the spoken request goes on from what was done |
 | "Stop", "wait", "quiet" or "Hey Mikuda" while it talks | It stops talking. "Stop" also ends the work |
 | "Bye", "that's all", or silence | The conversation ends |
 

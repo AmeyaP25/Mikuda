@@ -3,6 +3,7 @@
 pub const LISTENING: &str = "Listening";
 pub const THINKING: &str = "Thinking";
 pub const WORKING: &str = "Working";
+pub const CHANGING: &str = "Changing course after this step…";
 pub const DONE: &str = "Done";
 pub const PAUSED: &str = "Over to you";
 pub const STOPPED: &str = "Stopped";

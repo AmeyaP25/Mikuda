@@ -70,6 +70,8 @@ Counted only while Mikuda is running or asking.
 
 The same steps for every ending: pause, stop, time limit, error, crash of the work, or a newer request.
 
+A newer request said while an action runs (changing course) lets that one action finish first, so there is never half a click or half a word, and starts no other action; then the work ends with these steps. Stop, Esc twice, taking over and time limits still end it at once. While the brain only thinks, or a question waits for Confirm, a newer request ends it at once.
+
 1. Cancel the work. Any step it waits on must end quickly.
 2. Give the request a new number. Anything that arrives with an old number is refused.
 3. Forget the waiting question, the last screenshot, drawings and unfinished model replies.

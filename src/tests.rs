@@ -737,3 +737,53 @@ fn a_blinking_cursor_does_not_cancel_a_confirmed_action() {
     assert!(act(&guard, ticket, Action::Keys("Delete".into())).is_ok());
     assert!(!desk.world().inputs().is_empty());
 }
+
+#[test]
+fn a_change_of_course_lets_the_action_in_progress_finish_then_ends() {
+    let (_, _, guard, ticket) = working();
+    // An action runs.
+    guard.hands_off(ticket).unwrap();
+    guard.change_course();
+    // It may finish: no half a word.
+    assert_eq!(guard.state(), State::Running);
+    guard.send(ticket, Input::Text('h')).unwrap();
+    guard.send(ticket, Input::Text('i')).unwrap();
+    assert!(guard.check(ticket).is_ok());
+    // No next action.
+    assert_eq!(guard.between_actions(ticket), Err(Trouble::Ended));
+    assert_eq!(guard.state(), State::Ready);
+    assert!(guard.changed_course(ticket));
+    // A new request may begin.
+    let new = guard.begin(Source::User).unwrap();
+    assert!(!guard.changed_course(new));
+}
+
+#[test]
+fn a_change_of_course_while_thinking_or_asking_ends_at_once() {
+    let (_, _, guard, ticket) = working();
+    guard.between_actions(ticket).unwrap();
+    guard.change_course();
+    assert_eq!(guard.check(ticket), Err(Trouble::Ended));
+    assert_eq!(guard.state(), State::Ready);
+    assert!(guard.changed_course(ticket));
+    // Nothing runs: a new request is not a change, and resumes a pause.
+    let (desk, _, guard, ticket) = working();
+    desk.now_happens(user(Hand::Key));
+    assert_eq!(guard.state(), State::Paused);
+    guard.change_course();
+    assert_eq!(guard.state(), State::Ready);
+    assert!(!guard.changed_course(ticket));
+}
+
+#[test]
+fn stop_still_wins_during_a_change_of_course() {
+    let (desk, _, guard, ticket) = working();
+    guard.hands_off(ticket).unwrap();
+    guard.send(ticket, Input::KeyDown(Key::Ctrl)).unwrap();
+    guard.change_course();
+    desk.now_happens(Happens::Click(Whose::User, Press::Stop));
+    assert_eq!(guard.state(), State::Stopped);
+    assert_eq!(guard.check(ticket), Err(Trouble::Ended));
+    assert!(!guard.changed_course(ticket));
+    assert!(down(&desk).is_empty());
+}

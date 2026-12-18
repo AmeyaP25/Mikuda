@@ -125,6 +125,8 @@ const EXPECT_AT_MOST: usize = 120;
 /// How long a check waits for a page or window to show what it names.
 const EXPECT_WAIT: Duration = Duration::from_millis(3_000);
 const EXPECT_EVERY: Duration = Duration::from_millis(300);
+/// Most actions kept to tell the brain after a change of course.
+const DONE_AT_MOST: usize = 30;
 
 /// Name, description and parts of each tool. Plain optional parts on purpose:
 /// some models refuse "one of these shapes".
@@ -771,6 +773,8 @@ pub struct Hands {
     notes: Option<Arc<Notes>>,
     /// The links in the newest list: where each goes, and its name.
     links: Mutex<Vec<(String, String)>>,
+    /// What this work did, in a few words each, for a change of course.
+    done: Mutex<Vec<String>>,
 }
 
 impl Hands {
@@ -783,6 +787,7 @@ impl Hands {
             first: Mutex::new(None),
             notes: None,
             links: Mutex::new(Vec::new()),
+            done: Mutex::new(Vec::new()),
         }
     }
 
@@ -811,6 +816,11 @@ impl Hands {
             Action::Type(text) | Action::Paste(text) => notes.typed(app.unwrap_or("?"), text),
             _ => {}
         }
+    }
+
+    /// What this work did, in a few words each.
+    pub fn done(&self) -> Vec<String> {
+        self.done.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn first_action(&self) -> Option<Duration> {
@@ -937,7 +947,13 @@ impl Hands {
         self.display.step(&live::now(of, &doing));
         let result = self.perform_quietly(ticket, action, picture, reason);
         match &result {
-            Ok(_) => self.display.step(&live::done(of, &did)),
+            Ok(_) => {
+                self.display.step(&live::done(of, &did));
+                let mut done = self.done.lock().unwrap_or_else(|e| e.into_inner());
+                if done.len() < DONE_AT_MOST {
+                    done.push(did);
+                }
+            }
             Err(Trouble::Refused(why)) => self.display.step(&live::failed(of, why)),
             // Stopped or taken over: the bar says so itself.
             Err(Trouble::Ended) => {}
@@ -1087,6 +1103,8 @@ impl Hands {
             };
             let (seen, listed) = match &expect {
                 Some(words) => {
+                    // The action is over: a change of course may end it here.
+                    self.guard.between_actions(ticket)?;
                     let (seen, listed, held) = self.check(ticket, seen, words, of)?;
                     if !held {
                         self.display

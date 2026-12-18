@@ -44,6 +44,8 @@ const PICTURE: u32 = 1024;
 const CLAUDE_CODE_PICTURE: u32 = 1568;
 /// How much of the conversation goes along with a new request.
 const PAST_AT_MOST: usize = 10;
+/// A request this soon after an unfinished one learns what that one did.
+const UNFINISHED_FOR: Duration = Duration::from_secs(10 * 60);
 pub const NO_BRAIN: &str = "Choose a brain first: mikuda brain";
 
 /// What a program's file is called on this system.
@@ -271,6 +273,47 @@ struct Kept {
     llama: Option<Llama>,
     /// What this conversation did.
     notes: Arc<Notes>,
+    /// The last request, if it was cut off before it was finished.
+    unfinished: Option<Unfinished>,
+}
+
+/// A request that was cut off before it was finished, and what it did.
+struct Unfinished {
+    request: String,
+    /// How it ended: "the user stopped it" and the like.
+    how: &'static str,
+    done: Vec<String>,
+    at: Duration,
+}
+
+impl Unfinished {
+    /// For the next request, so the brain goes on instead of starting over.
+    fn in_words(&self) -> String {
+        let mut text = format!(
+            "Before this request you were doing {}, and it was not finished: {}. ",
+            quoted(&self.request),
+            self.how
+        );
+        if self.done.is_empty() {
+            text += "Nothing was done on the screen for it yet.";
+        } else {
+            text += "Already done for it, in order:";
+            for did in &self.done {
+                text += &format!("\n- {did}");
+            }
+            text += "\nThe screen is as these left it.";
+        }
+        text += " If this request changes that task, go on from there with the change: do not \
+                 start over, and undo nothing unless asked. If it is about something else, do \
+                 only this request.";
+        text
+    }
+}
+
+/// Quoted, so a request cannot break out of its line.
+fn quoted(text: &str) -> String {
+    let short: String = text.chars().take(300).collect();
+    serde_json::Value::from(short).to_string()
 }
 
 impl Worker {
@@ -282,6 +325,7 @@ impl Worker {
             code: ClaudeCode::new(self.system.clone(), self.service.clone()),
             llama: None,
             notes: Arc::default(),
+            unfinished: None,
         };
         // Open Claude Code now, so the first message need not wait for it.
         if self.brains && Choice::saved(&*self.system) == Some(Choice::ClaudeCode) {
@@ -301,6 +345,12 @@ impl Worker {
     fn one(&self, kept: &mut Kept, request: &str) {
         let display = self.service.display();
         self.story.add(Who::You, request, None);
+        // Only for the very next request, and only if it comes soon.
+        let now = self.system.now();
+        let unfinished = kept
+            .unfinished
+            .take()
+            .filter(|cut| now.saturating_sub(cut.at) < UNFINISHED_FOR);
         if forget(request) {
             self.forget(kept);
             return;
@@ -358,10 +408,15 @@ impl Worker {
         );
         // The brain gets what this conversation did; the past keeps only the
         // request.
-        let mut asked = match kept.notes.in_words() {
-            Some(notes) => format!("{request}\n\n{notes}"),
-            None => request.to_string(),
-        };
+        let mut asked = request.to_string();
+        if let Some(cut) = &unfinished {
+            asked += "\n\n";
+            asked += &cut.in_words();
+        }
+        if let Some(notes) = kept.notes.in_words() {
+            asked += "\n\n";
+            asked += &notes;
+        }
         // What is on the screen comes with the request, so the brain need
         // not look first. The picture itself is sent only when it asks.
         if acts && let Ok(glance) = hands.glance(ticket) {
@@ -390,6 +445,8 @@ impl Worker {
             }
             self.guard.finish(ticket);
             "finished"
+        } else if self.guard.changed_course(ticket) {
+            "changed course"
         } else {
             match self.guard.state() {
                 crate::guard::State::Paused | crate::guard::State::Typing => "taken over",
@@ -397,11 +454,34 @@ impl Worker {
                 _ => "error",
             }
         };
+        if !ending.finished {
+            // The next request learns what this one did. A chain of changes
+            // keeps all of it.
+            let (earlier, mut done) = match unfinished {
+                Some(cut) => (format!("{}, then ", cut.request), cut.done),
+                None => (String::new(), Vec::new()),
+            };
+            done.extend(hands.done());
+            kept.unfinished = Some(Unfinished {
+                request: format!("{earlier}{request}"),
+                how: match how {
+                    "changed course" => "the user changed course",
+                    "taken over" => "the user took over",
+                    "stopped" => "the user stopped it",
+                    _ => "it ended with a problem",
+                },
+                done,
+                at: self.system.now(),
+            });
+        }
         kept.past.push(Past {
             request: request.into(),
             answer: match (&*ending.answer, ending.finished) {
                 ("", true) => "Done.".into(),
                 (answer, true) => answer.into(),
+                (_, false) if how == "changed course" => {
+                    "(The user changed course before it was finished.)".into()
+                }
                 (_, false) => "(This was stopped before it was finished.)".into(),
             },
         });

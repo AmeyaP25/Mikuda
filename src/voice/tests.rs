@@ -481,3 +481,21 @@ fn real_files_understand_each_other() {
         }
     }
 }
+
+#[test]
+fn a_new_request_by_name_while_acting_changes_course_after_the_action() {
+    let mut rig = rig(true);
+    let ticket = rig.guard.begin(Source::User).unwrap();
+    // An action runs.
+    rig.guard.hands_off(ticket).unwrap();
+    assert_eq!(
+        rig.says("Hey Mikuda, no, dogs instead."),
+        Some("no, dogs instead".into())
+    );
+    // The action in progress may finish; the bar says what comes.
+    assert!(rig.guard.check(ticket).is_ok());
+    assert_eq!(rig.panel.now().2.as_deref(), Some(wording::CHANGING));
+    assert!(rig.guard.between_actions(ticket).is_err());
+    assert!(rig.guard.changed_course(ticket));
+    assert_eq!(rig.guard.state(), State::Ready);
+}

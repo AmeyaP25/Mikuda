@@ -1433,3 +1433,58 @@ fn a_refused_step_shows_why_and_a_waiting_check_says_so() {
         ]
     );
 }
+
+#[test]
+fn after_a_change_of_course_no_new_action_starts_and_the_done_ones_are_kept() {
+    let rig = rig();
+    let steps = json!({"action": "steps", "steps": [
+        {"action": "keys", "keys": "Ctrl+L"},
+        {"action": "keys", "keys": "Ctrl+C"},
+    ]});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("act", &steps))
+        .unwrap();
+    assert!(!answer.failed);
+    assert_eq!(rig.hands.done(), ["Pressed Ctrl+L", "Pressed Ctrl+C"]);
+    // The user changes course while the next action is about to start.
+    rig.guard.hands_off(rig.ticket).unwrap();
+    rig.guard.change_course();
+    let more = json!({"action": "keys", "keys": "Ctrl+V"});
+    assert!(
+        rig.hands
+            .run(rig.ticket, hands::read("act", &more))
+            .is_err()
+    );
+    assert_eq!(pressed(&rig.desk), ['l', 'c']);
+    assert!(rig.guard.changed_course(rig.ticket));
+}
+
+#[test]
+fn the_next_request_learns_what_the_cut_off_one_did() {
+    let cut = super::Unfinished {
+        request: "find 4 cat videos".into(),
+        how: "the user changed course",
+        done: vec!["Opened \"youtube.com\"".into(), "Typed \"cats\"".into()],
+        at: Duration::ZERO,
+    };
+    let words = cut.in_words();
+    assert!(
+        words.starts_with(
+            "Before this request you were doing \"find 4 cat videos\", and it was not finished: \
+             the user changed course. Already done for it, in order:\n- Opened \"youtube.com\"\n- \
+             Typed \"cats\"\nThe screen is as these left it."
+        ),
+        "{words}"
+    );
+    assert!(words.contains("do not start over"), "{words}");
+    let nothing = super::Unfinished {
+        done: Vec::new(),
+        ..cut
+    };
+    assert!(
+        nothing
+            .in_words()
+            .contains("Nothing was done on the screen")
+    );
+}
