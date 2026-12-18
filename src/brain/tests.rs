@@ -1465,7 +1465,7 @@ fn after_a_change_of_course_no_new_action_starts_and_the_done_ones_are_kept() {
 fn the_next_request_learns_what_the_cut_off_one_did() {
     let cut = super::Unfinished {
         request: "find 4 cat videos".into(),
-        how: "the user changed course",
+        how: "the user changed course".into(),
         done: vec!["Opened \"youtube.com\"".into(), "Typed \"cats\"".into()],
         at: Duration::ZERO,
     };
@@ -1563,4 +1563,52 @@ fn a_quick_model_that_keeps_failing_is_told_to_stop() {
         let _ = plain.run(rig.ticket, bad());
     }
     assert!(!plain.wants_step_up());
+}
+
+#[test]
+fn the_steps_that_worked_are_recorded_but_never_typed_text() {
+    let rig = rig();
+    rig.desk.world().things = vec![listed("button", "Export", 300)];
+    // The shortcut (6 inputs) opens a dialog: its title is what the step
+    // expects next time.
+    rig.desk.after_inputs(
+        6,
+        change(|world| {
+            let mut dialog = pretend::front("2", "notepad");
+            dialog.title = "Export As".into();
+            world.front = Some(dialog);
+        }),
+    );
+    let steps = json!({"action": "steps", "steps": [
+        {"action": "keys", "keys": "Ctrl+Shift+E", "expect": "Export As"},
+        {"action": "click", "name": "Export"},
+    ]});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("act", &steps))
+        .unwrap();
+    assert!(!answer.failed, "{}", answer.text);
+    let (app, kept) = rig.hands.recorded().unwrap();
+    assert_eq!(app, "notepad");
+    assert_eq!(
+        kept,
+        [
+            json!({"action": "keys", "keys": "Ctrl+Shift+E", "expect": "Export As"}),
+            json!({"action": "click", "name": "Export"}),
+        ]
+    );
+    // Typing anything makes the whole work one that is not saved.
+    let picture: u64 = answer
+        .text
+        .split("Picture ")
+        .nth(1)
+        .unwrap()
+        .split(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let typing = json!({"action": "type", "picture": picture, "text": "secret"});
+    let _ = rig.hands.run(rig.ticket, hands::read("act", &typing));
+    assert!(rig.hands.recorded().is_none());
 }

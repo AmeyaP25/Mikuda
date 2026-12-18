@@ -13,6 +13,7 @@ mod live;
 mod mcp;
 mod notes;
 mod risk;
+mod routines;
 mod screen;
 mod settings;
 mod system;

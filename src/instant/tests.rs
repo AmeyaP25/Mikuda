@@ -370,3 +370,97 @@ fn a_risky_name_still_asks_first_with_no_brain() {
             .any(|input| matches!(input, Input::ButtonDown(_)))
     );
 }
+
+fn listed(name: &str) -> crate::system::Thing {
+    crate::system::Thing {
+        kind: "button",
+        name: name.into(),
+        address: None,
+        keys: None,
+        area: crate::screen::Rect {
+            x: 300,
+            y: 200,
+            width: 100,
+            height: 30,
+        },
+    }
+}
+
+#[test]
+fn saved_steps_are_done_again_with_no_brain() {
+    use crate::routines::Routines;
+    let rig = setup();
+    rig.desk.world().things = vec![listed("Export")];
+    let steps = vec![
+        serde_json::json!({"action": "keys", "keys": "Ctrl+Shift+E"}),
+        serde_json::json!({"action": "click", "name": "Export"}),
+    ];
+    assert!(Routines::new(&*rig.desk).keep("notepad", "export the picture for the web", steps));
+    let story = worker(&rig, rig_instant(&rig), "Export the picture for the web.");
+    let pressed: Vec<Input> = rig.inputs();
+    assert!(
+        pressed.contains(&Input::KeyDown(Key::Char('e'))),
+        "{pressed:?}"
+    );
+    assert!(pressed.contains(&Input::MoveTo(350, 215)), "{pressed:?}");
+    let said = rig.screen.said.lock().unwrap().clone();
+    assert!(said.iter().any(|s| s.contains("with no brain")), "{said:?}");
+    assert!(
+        story
+            .since(0)
+            .iter()
+            .any(|line| line.text.contains("with no brain"))
+    );
+    assert_eq!(rig.guard.state(), State::Ready);
+}
+
+#[test]
+fn saved_steps_that_do_not_work_any_more_are_dropped_and_go_to_the_brain() {
+    use crate::routines::Routines;
+    let rig = setup();
+    let steps = vec![
+        serde_json::json!({"action": "keys", "keys": "Ctrl+Shift+E"}),
+        serde_json::json!({"action": "click", "name": "Export"}),
+    ];
+    assert!(Routines::new(&*rig.desk).keep("notepad", "export the picture for the web", steps));
+    // The app changed: no "Export" any more.
+    worker(&rig, rig_instant(&rig), "export the picture for the web");
+    assert!(
+        !rig.inputs()
+            .iter()
+            .any(|input| matches!(input, Input::ButtonDown(_)))
+    );
+    // This test asks no brain, so it says so.
+    assert!(
+        rig.screen
+            .problems
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p.contains("asks no brain"))
+    );
+    assert!(
+        Routines::new(&*rig.desk)
+            .find("notepad", "export the picture for the web")
+            .is_none()
+    );
+    // And "forget saved steps" says how many there were.
+    assert!(Routines::new(&*rig.desk).keep(
+        "notepad",
+        "a",
+        vec![serde_json::json!({"action": "keys", "keys": "Ctrl+S"})]
+    ));
+    worker(&rig, rig_instant(&rig), "forget the saved steps");
+    let said = rig.screen.said.lock().unwrap().clone();
+    assert!(said.iter().any(|s| s.contains("of 1 request")), "{said:?}");
+    assert!(Routines::new(&*rig.desk).find("notepad", "a").is_none());
+}
+
+fn rig_instant(rig: &Rig) -> Instant {
+    let system: Arc<dyn System> = rig.desk.clone();
+    Instant::new(
+        rig.guard.clone(),
+        system.clone(),
+        Arc::new(Timers::new(system)),
+    )
+}

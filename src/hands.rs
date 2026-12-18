@@ -18,6 +18,7 @@ use crate::{
     instant::direct,
     jpeg, live,
     notes::Notes,
+    routines,
     screen::Rect,
     system::Thing,
     system::{Launch, WindowAction},
@@ -124,7 +125,7 @@ const ACTIONS: [&str; 15] = [
     "minimize", "maximize", "close", "steps",
 ];
 /// Most actions in one "steps".
-const STEPS_AT_MOST: usize = 10;
+pub const STEPS_AT_MOST: usize = 10;
 /// Most characters of a step's check.
 const EXPECT_AT_MOST: usize = 120;
 /// How long a check waits for a page or window to show what it names.
@@ -785,6 +786,10 @@ pub struct Hands {
     links: Mutex<Vec<(String, String)>>,
     /// What this work did, in a few words each, for a change of course.
     done: Mutex<Vec<String>>,
+    /// The steps that did this work, to save them if it ends well, and the
+    /// app they began in. `None` once one cannot be saved.
+    recorded: Mutex<Option<Vec<Value>>>,
+    recorded_app: Mutex<Option<String>>,
 }
 
 impl Hands {
@@ -801,6 +806,8 @@ impl Hands {
             notes: None,
             links: Mutex::new(Vec::new()),
             done: Mutex::new(Vec::new()),
+            recorded: Mutex::new(Some(Vec::new())),
+            recorded_app: Mutex::new(None),
         }
     }
 
@@ -828,6 +835,81 @@ impl Hands {
             }
             Action::Type(text) | Action::Paste(text) => notes.typed(app.unwrap_or("?"), text),
             _ => {}
+        }
+    }
+
+    /// The steps that did this work, and the app they began in, if they may
+    /// be saved: only keys, clicks by name, opening and waiting.
+    pub fn recorded(&self) -> Option<(String, Vec<Value>)> {
+        let steps = self
+            .recorded
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()?;
+        let app = self
+            .recorded_app
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()?;
+        Some((app, steps))
+    }
+
+    /// Keep a done action as a step that can be replayed. Anything else makes
+    /// this work one that is not saved.
+    fn record(&self, action: &Action, app: Option<&str>, before: Option<&str>, done: &act::Done) {
+        let mut recorded = self.recorded.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(list) = recorded.as_mut() else {
+            return;
+        };
+        let mut step = match action {
+            Action::Look => return,
+            Action::Keys(keys) => json!({"action": "keys", "keys": keys}),
+            Action::Click {
+                name,
+                button,
+                times,
+                ..
+            } => {
+                let mut click = json!({"action": "click", "name": name});
+                match button {
+                    Button::Left => {}
+                    Button::Right => click["button"] = json!("right"),
+                    Button::Middle => click["button"] = json!("middle"),
+                }
+                if *times > 1 {
+                    click["times"] = json!(times);
+                }
+                click
+            }
+            Action::Open(Launch::Website(address)) => {
+                json!({"action": "website", "target": address})
+            }
+            Action::Open(Launch::App(name)) => json!({"action": "app", "target": name}),
+            Action::Wait(ms) => json!({"action": "wait", "ms": ms}),
+            // Typed text, places and window ids are never saved.
+            _ => {
+                *recorded = None;
+                return;
+            }
+        };
+        // A window that came up is what the step expects next time.
+        if let Some(seen) = done
+            && let Some(front) = &seen.shot.front
+            && before.is_some_and(|before| before != front.id)
+        {
+            let title: String = front.title.trim().chars().take(120).collect();
+            if !direct::plain_words(&title).is_empty() {
+                step["expect"] = json!(title);
+            }
+        }
+        list.push(step);
+        if list.len() > routines::STEPS_AT_MOST {
+            *recorded = None;
+            return;
+        }
+        let mut first = self.recorded_app.lock().unwrap_or_else(|e| e.into_inner());
+        if first.is_none() {
+            *first = app.map(str::to_lowercase);
         }
     }
 
@@ -1034,15 +1116,13 @@ impl Hands {
         let shot = match picture {
             Some(number) => self.guard.shot(ticket, number)?,
             None if waits => {
-                let done = act::run(
-                    &self.guard,
-                    ticket,
-                    &Request {
-                        action,
-                        shot: 0,
-                        reason,
-                    },
-                )?;
+                let request = Request {
+                    action,
+                    shot: 0,
+                    reason,
+                };
+                let done = act::run(&self.guard, ticket, &request)?;
+                self.record(&request.action, None, None, &done);
                 return Ok((done, None));
             }
             // Shortcuts, opening and switching do not depend on what was seen.
@@ -1057,6 +1137,7 @@ impl Hands {
         };
         let done = act::run(&self.guard, ticket, &request)?;
         self.note(&request.action, app.as_deref());
+        self.record(&request.action, app.as_deref(), front.as_deref(), &done);
         Ok((done, front))
     }
 

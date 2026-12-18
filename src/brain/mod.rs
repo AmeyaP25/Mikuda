@@ -21,11 +21,11 @@ use crate::{
     act::Action,
     door::Service,
     guard::{Guard, Ticket, Trouble},
-    hands::Call,
-    hands::Hands,
+    hands::{self, Call, Hands},
     input::Button,
     instant::{self, Instant, Order, direct},
     notes::Notes,
+    routines::{self, Routines},
     settings,
     system::System,
     window::story::{Story, Who},
@@ -47,6 +47,8 @@ const CLAUDE_CODE_PICTURE: u32 = 1568;
 const PAST_AT_MOST: usize = 10;
 /// A request this soon after an unfinished one learns what that one did.
 const UNFINISHED_FOR: Duration = Duration::from_secs(10 * 60);
+/// Work of at least this many steps is saved when it ends well.
+const SAVED_FROM: usize = 2;
 pub const NO_BRAIN: &str = "Choose a brain first: mikuda brain";
 
 /// What a program's file is called on this system.
@@ -241,6 +243,11 @@ fn about(acts: bool) -> String {
          a search address such as https://www.youtube.com/results?search_query=cats. Links in \
          the list say where they go: to open several, open each address as a website in one \
          act with steps; each opens in a new tab.\n\
+         - In an app you do not know, find its commands by name, never by guessing places: \
+         open a menu by its name with an expect, in one act with steps, and read the list that \
+         comes back; many apps also have a command search (such as Ctrl+Shift+P, Alt+Q or F1). \
+         Steps that work are saved and done again next time with no brain, so use keys and \
+         clicks by name where you can.\n\
          - Name what you click by its real label. If the open windows make clear what is meant, \
          use that.\n\
          - Do only what was asked, and nothing more.\n\
@@ -276,13 +283,15 @@ struct Kept {
     notes: Arc<Notes>,
     /// The last request, if it was cut off before it was finished.
     unfinished: Option<Unfinished>,
+    /// Steps that worked before, for the same request in the same app.
+    routines: Routines,
 }
 
 /// A request that was cut off before it was finished, and what it did.
 struct Unfinished {
     request: String,
     /// How it ended: "the user stopped it" and the like.
-    how: &'static str,
+    how: String,
     done: Vec<String>,
     at: Duration,
 }
@@ -327,6 +336,7 @@ impl Worker {
             llama: None,
             notes: Arc::default(),
             unfinished: None,
+            routines: Routines::new(&*self.system),
         };
         // Open Claude Code now, so the first message need not wait for it.
         if self.brains && Choice::saved(&*self.system) == Some(Choice::ClaudeCode) {
@@ -356,6 +366,10 @@ impl Worker {
             self.forget(kept);
             return;
         }
+        if routines::forget_all(request) {
+            self.forget_routines(kept);
+            return;
+        }
         if let Some(instant) = &self.instant
             && let Some(order) = instant.understand(request)
         {
@@ -367,6 +381,19 @@ impl Worker {
             && self.directly(kept, request, &query)
         {
             return;
+        }
+        // The same request in the same app worked before: do it again from
+        // the saved steps, with no brain. If they do not work any more, the
+        // brain goes on from what they did.
+        let mut unfinished = unfinished;
+        if self.guard.may_act()
+            && let Some(front) = self.system.front()
+            && let Some(routine) = kept.routines.find(&front.app, request)
+        {
+            match self.replay(kept, request, &routine) {
+                Some(cut) => unfinished = Some(cut),
+                None => return,
+            }
         }
         if !self.brains {
             display.problem("That is not a command I know, and this test asks no brain.");
@@ -430,12 +457,27 @@ impl Worker {
             asked += "\n\n";
             asked += &glance.text;
         }
-        let ending = self
+        let mut ending = self
             .ask(kept, &choice, ticket, acts.then_some(&hands), &asked, quick)
             .unwrap_or_else(|why| {
                 self.guard.give_up(ticket, &why);
                 Ending::default()
             });
+        // It worked: keep the steps for the next time, and say so.
+        if ending.finished
+            && acts
+            && unfinished.is_none()
+            && let Some((app, steps)) = hands.recorded()
+            && steps.len() >= SAVED_FROM
+            && kept.routines.keep(&app, request, steps)
+        {
+            let answer = if ending.answer.is_empty() {
+                "Done."
+            } else {
+                &ending.answer
+            };
+            ending.answer = format!("{answer} I saved the steps for next time.");
+        }
         if ending.finished {
             let took = self.system.now().saturating_sub(start);
             let said = if ending.answer.is_empty() {
@@ -476,7 +518,8 @@ impl Worker {
                     "taken over" => "the user took over",
                     "stopped" => "the user stopped it",
                     _ => "it ended with a problem",
-                },
+                }
+                .into(),
                 done,
                 at: self.system.now(),
             });
@@ -515,6 +558,125 @@ impl Worker {
                 first: hands.first_action().map(|at| at.saturating_sub(start)),
                 all: self.system.now().saturating_sub(start),
                 replies: ending.replies,
+                how,
+            },
+        );
+    }
+
+    /// Forget every saved step, and say how many there were.
+    fn forget_routines(&self, kept: &mut Kept) {
+        let count = kept.routines.clear();
+        let Ok(ticket) = self.guard.begin_words() else {
+            return;
+        };
+        let said = match count {
+            0 => "There were no saved steps.".to_string(),
+            1 => "I forgot the saved steps of 1 request.".to_string(),
+            n => format!("I forgot the saved steps of {n} requests."),
+        };
+        self.service.display().say(&said);
+        self.guard.finish(ticket);
+        self.story.add(Who::Mikuda, &said, None);
+    }
+
+    /// Do a request again from the steps that worked before, with no brain.
+    /// Every action is read and checked as a brain's would be. `None` when
+    /// it is over: done, stopped or taken over. Otherwise what the brain
+    /// needs to go on from where the steps stopped.
+    fn replay(
+        &self,
+        kept: &mut Kept,
+        request: &str,
+        routine: &routines::Routine,
+    ) -> Option<Unfinished> {
+        let display = self.service.display();
+        let ticket = self.guard.begin_talking().ok()?;
+        let start = self.system.now();
+        let hands = Hands::new(self.guard.clone(), display.clone(), Some(PICTURE))
+            .keeping(kept.notes.clone());
+        display.step("Doing it from saved steps…");
+        let mut failed = None;
+        for chunk in routine.steps.chunks(hands::STEPS_AT_MOST) {
+            let call = hands::read(
+                "act",
+                &serde_json::json!({"action": "steps", "steps": chunk}),
+            );
+            match hands.run(ticket, call) {
+                Ok(answer) if answer.failed => {
+                    failed = Some(answer.text);
+                    break;
+                }
+                Ok(_) => {}
+                // Stopped or taken over: that is the user's answer.
+                Err(_) => {
+                    self.replayed(kept, request, start, &hands, "stopped", None);
+                    return None;
+                }
+            }
+        }
+        let Some(why) = failed else {
+            let said = "Done, from the steps that worked before, with no brain.";
+            display.say(said);
+            self.guard.finish(ticket);
+            self.story.add(
+                Who::Mikuda,
+                said,
+                Some(self.system.now().saturating_sub(start)),
+            );
+            self.replayed(kept, request, start, &hands, "finished", Some(said));
+            return None;
+        };
+        // The app has changed: these steps are of no use any more.
+        self.guard.leave(ticket);
+        kept.routines.drop_one(&routine.app, request);
+        let why: String = why
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(300)
+            .collect();
+        self.story
+            .add(Who::Note, "The saved steps did not work any more.", None);
+        self.replayed(kept, request, start, &hands, "error", None);
+        Some(Unfinished {
+            request: request.into(),
+            how: format!(
+                "it was done from steps saved earlier, which stopped ({why}); the app may have \
+                 changed"
+            ),
+            done: hands.done(),
+            at: self.system.now(),
+        })
+    }
+
+    /// Note a replay in the past and the task times.
+    fn replayed(
+        &self,
+        kept: &mut Kept,
+        request: &str,
+        start: Duration,
+        hands: &Hands,
+        how: &str,
+        said: Option<&str>,
+    ) {
+        if let Some(said) = said {
+            kept.past.push(Past {
+                request: request.into(),
+                answer: said.into(),
+            });
+            if kept.past.len() > PAST_AT_MOST {
+                kept.past.remove(0);
+            }
+        }
+        times::add(
+            &*self.system,
+            &times::Task {
+                brain: "saved steps",
+                request,
+                first: hands.first_action().map(|at| at.saturating_sub(start)),
+                all: self.system.now().saturating_sub(start),
+                replies: 0,
                 how,
             },
         );
