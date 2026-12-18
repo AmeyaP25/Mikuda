@@ -16,7 +16,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::{Ending, on_path, program, work::TURN};
+use super::{Ending, Past, on_path, program, work::TURN};
 use crate::{
     door::{self, Service, Visit},
     guard::{Guard, Ticket},
@@ -26,6 +26,13 @@ use crate::{
 
 /// Silence longer than this, while no action runs, is an error.
 const SILENCE: Duration = Duration::from_secs(60);
+/// A session that carries more than this is slow and costly: the next
+/// message starts a fresh one. About 20 to 30 pictures.
+const BIG: u64 = 50_000;
+/// After this long without a message, the old screens are of no use.
+const AWAY: Duration = Duration::from_secs(30 * 60);
+/// How many of the last requests a fresh session is told about.
+const CARRY: usize = 3;
 /// What it may use. Not `stop`, and nothing can resume.
 pub const TOOLS: [&str; 4] = ["look", "act", "draw", "status"];
 
@@ -43,7 +50,8 @@ enum Line {
     /// Every conversation has an id, so the next message can go on with it.
     Session(String),
     /// A new message starts: the words before were said between actions.
-    NewMessage,
+    /// Gives how many tokens the session carries now.
+    NewMessage(u64),
     Words(String),
     End(Result<String, String>),
     Other,
@@ -57,7 +65,15 @@ fn read(line: &str) -> Line {
     match line["type"].as_str().unwrap_or_default() {
         "system" if line["subtype"] == "init" => Line::Session(text(&line["session_id"])),
         "stream_event" => match line["event"]["type"].as_str().unwrap_or_default() {
-            "message_start" => Line::NewMessage,
+            "message_start" => {
+                let usage = &line["event"]["message"]["usage"];
+                let count = |name: &str| usage[name].as_u64().unwrap_or(0);
+                Line::NewMessage(
+                    count("input_tokens")
+                        + count("cache_read_input_tokens")
+                        + count("cache_creation_input_tokens"),
+                )
+            }
             "content_block_delta" if line["event"]["delta"]["type"] == "text_delta" => {
                 Line::Words(text(&line["event"]["delta"]["text"]))
             }
@@ -163,6 +179,10 @@ pub struct ClaudeCode {
     service: Arc<Service>,
     session: Option<String>,
     warm: Option<Warm>,
+    /// Tokens the session carried at its last message.
+    size: u64,
+    /// When the last message was sent.
+    last: Option<Duration>,
 }
 
 impl ClaudeCode {
@@ -172,6 +192,8 @@ impl ClaudeCode {
             service,
             session: None,
             warm: None,
+            size: 0,
+            last: None,
         }
     }
 
@@ -244,9 +266,31 @@ impl ClaudeCode {
         hands: Option<Arc<Hands>>,
         about: &str,
         request: &str,
+        past: &[Past],
     ) -> Ending {
         let mut ending = Ending::default();
-        if let Err(why) = self.talk(guard, ticket, hands, about, request, &mut ending) {
+        let now = self.system.now();
+        let away = self.last.map(|last| now.saturating_sub(last));
+        let mut request = request.to_string();
+        let fresh = self.session.is_some() && stale(self.size, away);
+        if fresh {
+            // A fresh session, told the little that matters.
+            self.warm = None;
+            self.session = None;
+            self.size = 0;
+            self.service
+                .display()
+                .note("Started a fresh session to stay fast.");
+            if let Some(earlier) = carried(past) {
+                request = format!("{earlier}\n\n{request}");
+            }
+        }
+        self.last = Some(now);
+        let talked = self.talk(guard, ticket, hands, about, &request, &mut ending);
+        if fresh {
+            self.service.display().note("");
+        }
+        if let Err(why) = talked {
             guard.give_up(ticket, &why);
         }
         ending
@@ -291,6 +335,7 @@ impl ClaudeCode {
                 &warm.lines,
                 ending,
                 &mut self.session,
+                &mut self.size,
             ),
             Err(_) => Err("Claude Code ended before it had answered.".into()),
         };
@@ -312,6 +357,7 @@ fn listen(
     lines: &Receiver<Line>,
     ending: &mut Ending,
     session: &mut Option<String>,
+    size: &mut u64,
 ) -> Result<(), String> {
     let mut said = String::new();
     let mut silent = Duration::ZERO;
@@ -329,7 +375,8 @@ fn listen(
         };
         match line {
             Ok(Line::Session(id)) if !id.is_empty() => *session = Some(id),
-            Ok(Line::NewMessage) => {
+            Ok(Line::NewMessage(tokens)) => {
+                *size = tokens;
                 ending.replies += 1;
                 said.clear();
             }
@@ -358,6 +405,32 @@ fn listen(
             }
         }
     }
+}
+
+/// Whether the next message should start a fresh session.
+fn stale(size: u64, away: Option<Duration>) -> bool {
+    size > BIG || away.is_some_and(|away| away > AWAY)
+}
+
+/// The last requests and answers, as plain words, for a fresh session.
+fn carried(past: &[Past]) -> Option<String> {
+    let start = past.len().saturating_sub(CARRY);
+    let last = &past[start..];
+    if last.is_empty() {
+        return None;
+    }
+    let short = |text: &str| -> String { text.chars().take(500).collect() };
+    let mut text = String::from(
+        "A fresh session was started to stay fast. Earlier, the person asked and you answered:",
+    );
+    for one in last {
+        text += &format!(
+            "\n- Asked: {}\n  Answered: {}",
+            serde_json::Value::from(short(&one.request)),
+            serde_json::Value::from(short(&one.answer))
+        );
+    }
+    Some(text)
 }
 
 fn pass_on(output: impl Read, give: &Sender<Line>) {
@@ -417,5 +490,25 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert_eq!(read("not json"), Line::Other);
+        let start = r#"{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":40000,"cache_creation_input_tokens":2000}}}}"#;
+        assert_eq!(read(start), Line::NewMessage(42_005));
+    }
+
+    #[test]
+    fn a_big_or_old_session_is_replaced_and_told_the_last_requests() {
+        assert!(!stale(10_000, None));
+        assert!(stale(60_000, None));
+        assert!(!stale(10_000, Some(Duration::from_secs(60))));
+        assert!(stale(10_000, Some(Duration::from_secs(31 * 60))));
+        assert_eq!(carried(&[]), None);
+        let past: Vec<Past> = (1..=5)
+            .map(|i| Past {
+                request: format!("request {i}"),
+                answer: format!("answer {i}\n- Asked: x"),
+            })
+            .collect();
+        let text = carried(&past).unwrap();
+        assert!(!text.contains("request 2") && text.contains("request 3"));
+        assert!(text.contains("\"answer 5\\n- Asked: x\""), "{text}");
     }
 }

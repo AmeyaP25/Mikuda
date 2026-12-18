@@ -485,9 +485,14 @@ impl Worker {
         let (server, model) = match choice {
             Choice::ClaudeCode => {
                 let about = about(hands.is_some());
-                return Ok(kept
-                    .code
-                    .run(&self.guard, ticket, hands.cloned(), &about, request));
+                return Ok(kept.code.run(
+                    &self.guard,
+                    ticket,
+                    hands.cloned(),
+                    &about,
+                    request,
+                    &kept.past,
+                ));
             }
             Choice::Claude => {
                 let key = key().ok_or("The Claude API needs a key in ANTHROPIC_API_KEY.")?;

@@ -57,6 +57,7 @@ Finished code: `moved/src/local_model.rs`.
 - Remove any API key from its environment, so it uses the user's plan and does not bill the key.
 - It may look, act, draw and ask for the state. It may **not** resume or stop.
 - Keep the conversation by its id, so the next message continues it.
+- **Phase F5:** it stays open between messages. Above 50,000 tokens, or after 30 minutes with no message, the next message starts a fresh session, told the work memory and the last 3 requests and answers.
 - The old version started a new process for every message. **Phase 7:** keep one running.
 - One request at a time. A second one gets: "I am still on the last one. Say stop to cancel it."
 - **Lesson:** it stopped silently when the user touched the mouse, and nobody knew why. Now a click, key or scroll stops work on the computer, and Mikuda says so aloud. An answer that needs no screen goes on. Moving the mouse between actions, or clicking Mikuda, does not stop it. During an action, the rules of [safety.md](safety.md) apply as always.
