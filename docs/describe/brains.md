@@ -50,7 +50,7 @@ Finished code: `moved/src/local_model.rs`.
 
 ## 5. Claude API and Claude Code
 
-**Claude API:** model `claude-sonnet-5-5`, up to 4096 tokens a reply. The key comes from the environment or, from phase 9, Windows Credential Manager. Never follow a redirect with a key attached, never log the key or the request, and mark it as secret so it cannot be printed by accident.
+**Claude API:** model `claude-sonnet-5-5`, up to 4096 tokens a reply. **Phase F6:** a simple request starts on `claude-haiku-5-5`. The key comes from the environment or, from phase 9, Windows Credential Manager. Never follow a redirect with a key attached, never log the key or the request, and mark it as secret so it cannot be printed by accident.
 
 **Claude Code:**
 - Give it **only** our tools: none of its own, no plugins, no personal settings, no project files. Run it away from any project.
@@ -58,6 +58,7 @@ Finished code: `moved/src/local_model.rs`.
 - It may look, act, draw and ask for the state. It may **not** resume or stop.
 - Keep the conversation by its id, so the next message continues it.
 - **Phase F5:** it stays open between messages. Above 150,000 tokens, or after 30 minutes with no message, the next message starts a fresh session, told the work memory and the last 3 requests and answers.
+- **Phase F6, quick and clever:** it starts on Sonnet. A simple request (judged by its words, with no model: at most 14 words, one join such as "and", nothing about writing, sheets, many items or comparing) is sent to Haiku, switched in the same session (`set_model`, no message to Claude). Going on with work that was cut off is never simple. After 2 failed answers, Haiku is told to stop, and Sonnet goes on in the same session from where things are, told not to start over. The Claude API does the same with `claude-haiku-5-5` and `claude-sonnet-5-5`. Task times say `quick` or `quick>clever`.
 - The old version started a new process for every message. **Phase 7:** keep one running.
 - One request at a time. A second one gets: "I am still on the last one. Say stop to cancel it."
 - **Lesson:** it stopped silently when the user touched the mouse, and nobody knew why. Now a click, key or scroll stops work on the computer, and Mikuda says so aloud. An answer that needs no screen goes on. Moving the mouse between actions, or clicking Mikuda, does not stop it. During an action, the rules of [safety.md](safety.md) apply as always.

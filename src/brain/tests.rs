@@ -182,6 +182,7 @@ impl Rig {
             hands: Some(&self.hands),
             server: &server.server,
             model: "pretend",
+            quick: None,
             about: "You are Mikuda.",
             past,
         }
@@ -1487,4 +1488,79 @@ fn the_next_request_learns_what_the_cut_off_one_did() {
             .in_words()
             .contains("Nothing was done on the screen")
     );
+}
+
+#[test]
+fn a_quick_model_hands_over_to_the_clever_one_after_two_failures() {
+    let rig = rig();
+    let hands = Hands::new(rig.guard.clone(), rig.screen.clone(), Some(256)).quick();
+    let bad = json!({"action": "keys", "keys": "Ctrl+Nothing"});
+    let failing = |id: &str| play(&[call(id, "act", bad.clone()), end("tool_use")]);
+    let server = server(
+        true,
+        LONG,
+        vec![
+            failing("1"),
+            failing("2"),
+            play(&[words("Done with dogs."), end("end_turn")]),
+        ],
+    );
+    let ending = Talk {
+        guard: &rig.guard,
+        display: &*rig.screen,
+        hands: Some(&hands),
+        server: &server.server,
+        model: "clever-model",
+        quick: Some("quick-model"),
+        about: "You are Mikuda.",
+        past: &[],
+    }
+    .run(rig.ticket, "open dogs");
+    assert!(ending.finished);
+    assert_eq!(ending.answer, "Done with dogs.");
+    let heard = server.heard.lock().unwrap();
+    let models: Vec<&str> = heard
+        .iter()
+        .map(|(_, body)| body["model"].as_str().unwrap())
+        .collect();
+    assert_eq!(models, ["quick-model", "quick-model", "clever-model"]);
+    let last = heard[2].1["messages"].to_string();
+    assert!(last.contains("You are now the stronger model"), "{last}");
+    assert!(hands.stepped_up());
+    assert!(!hands.wants_quick());
+}
+
+#[test]
+fn a_quick_model_that_keeps_failing_is_told_to_stop() {
+    let rig = rig();
+    let hands = Hands::new(rig.guard.clone(), rig.screen.clone(), Some(256)).quick();
+    let bad = || hands::read("act", &json!({"action": "keys", "keys": "Ctrl+Nothing"}));
+    for _ in 0..hands::STEP_UP_AFTER {
+        let answer = hands.run(rig.ticket, bad()).unwrap();
+        assert!(answer.text.contains("Step 1") || answer.text.starts_with("Not done"));
+        assert!(!answer.text.contains("Handing over"));
+    }
+    assert!(hands.wants_step_up());
+    let good = hands::read("act", &json!({"action": "keys", "keys": "Ctrl+L"}));
+    let answer = hands.run(rig.ticket, good).unwrap();
+    assert!(
+        answer.failed && answer.text.contains("Handing over"),
+        "{}",
+        answer.text
+    );
+    assert!(pressed(&rig.desk).is_empty());
+    // The clever model starts with a clean count and is never told to stop.
+    hands.step_up();
+    let good = hands::read("act", &json!({"action": "keys", "keys": "Ctrl+L"}));
+    assert!(!hands.run(rig.ticket, good).unwrap().failed);
+    for _ in 0..3 {
+        let _ = hands.run(rig.ticket, bad());
+    }
+    assert!(!hands.wants_step_up());
+    // Work that was never quick is never told to stop.
+    let plain = Hands::new(rig.guard.clone(), rig.screen.clone(), Some(256));
+    for _ in 0..2 {
+        let _ = plain.run(rig.ticket, bad());
+    }
+    assert!(!plain.wants_step_up());
 }

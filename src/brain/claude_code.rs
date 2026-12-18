@@ -16,7 +16,11 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::{Ending, Past, on_path, program, work::TURN};
+use super::{
+    Ending, Past, on_path, program,
+    quick::{CLEVER_CODE, QUICK_CODE},
+    work::{self, TURN},
+};
 use crate::{
     door::{self, Service, Visit},
     guard::{Guard, Ticket},
@@ -36,6 +40,8 @@ const AWAY: Duration = Duration::from_secs(30 * 60);
 const CARRY: usize = 3;
 /// After this many failed tries, stop and say why instead of waiting.
 const TRIES: u32 = 3;
+/// How long a change of model may take. It needs no message to Claude.
+const MODEL_WAIT: Duration = Duration::from_secs(5);
 /// What it may use. Not `stop`, and nothing can resume.
 pub const TOOLS: [&str; 4] = ["look", "act", "draw", "status"];
 
@@ -59,6 +65,8 @@ enum Line {
     /// It could not reach Claude and tries again. Says why, in our words.
     Retry(String),
     End(Result<String, String>),
+    /// The answer to a change of model: whether it worked.
+    Model(bool),
     Other,
 }
 
@@ -107,6 +115,7 @@ fn read(line: &str) -> Line {
             }
             _ => Line::Other,
         },
+        "control_response" => Line::Model(line["response"]["subtype"] == "success"),
         "result" => {
             let said = text(&line["result"]);
             Line::End(
@@ -169,7 +178,7 @@ fn command(file: &Path, about: &str, session: Option<&str>, tools: Option<&Path>
         // Messages arrive one by one, while it stays open.
         .args(["--input-format", "stream-json"])
         .arg("--include-partial-messages")
-        .args(["--model", "sonnet", "--effort", "low"])
+        .args(["--model", CLEVER_CODE, "--effort", "low"])
         // None of its own tools, no plugins, no personal or project settings.
         .args(["--tools", "", "--setting-sources", ""])
         .args(["--strict-mcp-config", "--disable-slash-commands"])
@@ -199,6 +208,8 @@ struct Warm {
     /// What it was started with. Anything else needs a new start.
     about: String,
     acts: bool,
+    /// The model it uses now. It starts with the clever one.
+    model: &'static str,
     _inside: Option<(Visit, Note)>,
 }
 
@@ -282,6 +293,7 @@ impl ClaudeCode {
             lines,
             about: about.into(),
             acts,
+            model: CLEVER_CODE,
             _inside: inside,
         });
         Ok(())
@@ -332,6 +344,10 @@ impl ClaudeCode {
             request += "\n\n";
             request += &hands::open_windows(guard);
         }
+        // A simple request goes to the quick model, the rest to the clever one.
+        // If the switch fails, the model it has does the work.
+        let quick = hands.as_ref().is_some_and(|hands| hands.wants_quick());
+        self.switch(if quick { QUICK_CODE } else { CLEVER_CODE });
         let Some(warm) = self.warm.as_mut() else {
             return Err("Claude Code could not be started.".into());
         };
@@ -343,12 +359,49 @@ impl ClaudeCode {
                 self.session = Some(id);
             }
         }
-        if let Some(hands) = hands {
-            self.service.sit(ticket, hands);
+        if let Some(hands) = &hands {
+            self.service.sit(ticket, hands.clone());
         }
-        let message = json!({"type": "user", "message": {"role": "user", "content": request}});
-        let sent = writeln!(warm.input, "{message}").and_then(|()| warm.input.flush());
-        let result = match sent {
+        let mut result = self.say(guard, ticket, &request, ending);
+        // The quick model failed too often: the clever one goes on in the
+        // same session, so it sees everything that happened.
+        if let Some(hands) = &hands
+            && result.is_ok()
+            && ending.finished
+            && hands.wants_step_up()
+        {
+            hands.step_up();
+            self.switch(CLEVER_CODE);
+            ending.finished = false;
+            let mut again = format!("{}\n\nThe request: {request}", work::TAKE_OVER);
+            if let Ok(glance) = hands.glance(ticket) {
+                again += "\n\n";
+                again += &glance.text;
+            }
+            result = self.say(guard, ticket, &again, ending);
+        }
+        self.service.stand();
+        // Stopped, taken over or broken: end it at once, so it does nothing
+        // more. The next message starts it again, in the same conversation.
+        if result.is_err() || !ending.finished {
+            self.warm = None;
+        }
+        result
+    }
+
+    /// Send one message and read until it is answered.
+    fn say(
+        &mut self,
+        guard: &Guard,
+        ticket: Ticket,
+        message: &str,
+        ending: &mut Ending,
+    ) -> Result<(), String> {
+        let Some(warm) = self.warm.as_mut() else {
+            return Err("Claude Code could not be started.".into());
+        };
+        let message = json!({"type": "user", "message": {"role": "user", "content": message}});
+        match writeln!(warm.input, "{message}").and_then(|()| warm.input.flush()) {
             Ok(()) => listen(
                 &self.service,
                 guard,
@@ -359,14 +412,44 @@ impl ClaudeCode {
                 &mut self.size,
             ),
             Err(_) => Err("Claude Code ended before it had answered.".into()),
-        };
-        self.service.stand();
-        // Stopped, taken over or broken: end it at once, so it does nothing
-        // more. The next message starts it again, in the same conversation.
-        if result.is_err() || !ending.finished {
-            self.warm = None;
         }
-        result
+    }
+
+    /// Use this model from the next message on, in the same session. False
+    /// if it did not change.
+    fn switch(&mut self, model: &'static str) -> bool {
+        let Some(warm) = self.warm.as_mut() else {
+            return false;
+        };
+        if warm.model == model {
+            return true;
+        }
+        let ask = json!({
+            "type": "control_request",
+            "request_id": format!("model-{model}"),
+            "request": {"subtype": "set_model", "model": model},
+        });
+        if writeln!(warm.input, "{ask}")
+            .and_then(|()| warm.input.flush())
+            .is_err()
+        {
+            return false;
+        }
+        let until = Instant::now() + MODEL_WAIT;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            match warm.lines.recv_timeout(left) {
+                Ok(Line::Model(ok)) => {
+                    if ok {
+                        warm.model = model;
+                    }
+                    return ok;
+                }
+                Ok(Line::Session(id)) if !id.is_empty() => self.session = Some(id),
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+        }
     }
 }
 
@@ -499,6 +582,8 @@ mod tests {
         assert_eq!(after("--tools"), "");
         assert_eq!(after("--setting-sources"), "");
         assert_eq!(after("--resume"), "12");
+        // It starts on the clever model; simple requests switch to the quick one.
+        assert_eq!(after("--model"), CLEVER_CODE);
         assert!(words.contains(&"--strict-mcp-config".into()));
         let allowed = after("--allowedTools");
         assert!(!allowed.contains("stop") && !allowed.contains("resume"));
@@ -536,6 +621,10 @@ mod tests {
         );
         let start = r#"{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":40000,"cache_creation_input_tokens":2000}}}}"#;
         assert_eq!(read(start), Line::NewMessage(42_005));
+        let model = r#"{"type":"control_response","response":{"subtype":"success","request_id":"model-haiku","response":{"model":"claude-haiku-5-5"}}}"#;
+        assert_eq!(read(model), Line::Model(true));
+        let refused = r#"{"type":"control_response","response":{"subtype":"error","request_id":"model-x","error":"no such model"}}"#;
+        assert_eq!(read(refused), Line::Model(false));
     }
 
     #[test]

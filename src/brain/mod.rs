@@ -4,6 +4,7 @@
 pub mod claude_code;
 pub mod local_model;
 pub mod messages;
+pub mod quick;
 pub mod times;
 pub mod work;
 
@@ -398,14 +399,20 @@ impl Worker {
         };
         let start = self.system.now();
         let full = choice == Choice::ClaudeCode;
-        let hands = Arc::new(
-            Hands::new(
-                self.guard.clone(),
-                display.clone(),
-                Some(if full { CLAUDE_CODE_PICTURE } else { PICTURE }),
-            )
-            .keeping(kept.notes.clone()),
-        );
+        // A simple request starts on the quick model. Going on with work that
+        // was cut off is never simple.
+        let quick =
+            !matches!(choice, Choice::Local(_)) && unfinished.is_none() && quick::simple(request);
+        let mut hands = Hands::new(
+            self.guard.clone(),
+            display.clone(),
+            Some(if full { CLAUDE_CODE_PICTURE } else { PICTURE }),
+        )
+        .keeping(kept.notes.clone());
+        if quick {
+            hands = hands.quick();
+        }
+        let hands = Arc::new(hands);
         // The brain gets what this conversation did; the past keeps only the
         // request.
         let mut asked = request.to_string();
@@ -424,7 +431,7 @@ impl Worker {
             asked += &glance.text;
         }
         let ending = self
-            .ask(kept, &choice, ticket, acts.then_some(&hands), &asked)
+            .ask(kept, &choice, ticket, acts.then_some(&hands), &asked, quick)
             .unwrap_or_else(|why| {
                 self.guard.give_up(ticket, &why);
                 Ending::default()
@@ -491,11 +498,19 @@ impl Worker {
         times::add(
             &*self.system,
             &times::Task {
-                brain: match choice {
-                    Choice::ClaudeCode => "claude-code",
-                    Choice::Claude => "claude",
-                    Choice::Local(_) => "local",
-                },
+                brain: &format!(
+                    "{}{}",
+                    match choice {
+                        Choice::ClaudeCode => "claude-code",
+                        Choice::Claude => "claude",
+                        Choice::Local(_) => "local",
+                    },
+                    match (quick, hands.stepped_up()) {
+                        (true, true) => " quick>clever",
+                        (true, false) => " quick",
+                        _ => "",
+                    }
+                ),
                 request,
                 first: hands.first_action().map(|at| at.saturating_sub(start)),
                 all: self.system.now().saturating_sub(start),
@@ -656,6 +671,7 @@ impl Worker {
         ticket: Ticket,
         mut hands: Option<&Arc<Hands>>,
         request: &str,
+        quick: bool,
     ) -> Result<Ending, String> {
         let (server, model) = match choice {
             Choice::ClaudeCode => {
@@ -692,6 +708,7 @@ impl Worker {
             hands: hands.map(|hands| &**hands),
             server: &server,
             model,
+            quick: (quick && choice == &Choice::Claude).then_some(quick::QUICK_API),
             about: &about(hands.is_some()),
             past: &kept.past,
         };

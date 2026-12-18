@@ -4,7 +4,7 @@
 use std::{
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::Duration,
 };
@@ -25,6 +25,11 @@ use crate::{
 
 /// This many wrong requests in a row end the work.
 const BAD_AT_MOST: u32 = 3;
+/// After this many failed answers a quick model hands over to the clever one.
+pub const STEP_UP_AFTER: u32 = 2;
+/// What a quick model hears once it should hand over.
+const HAND_OVER: &str = "Not done. This is too hard for the quick model, so a stronger model \
+                         takes over now. Do nothing more: answer only \"Handing over.\"";
 const FULL_SIZE: u32 = 16_384;
 /// Most characters of the list of things, so a busy page cannot flood a model.
 const LIST_AT_MOST: usize = 9_000;
@@ -767,6 +772,11 @@ pub struct Hands {
     /// Longest side of the pictures that are sent.
     size: AtomicU32,
     bad: AtomicU32,
+    /// A quick model does this work; it hands over after `STEP_UP_AFTER`
+    /// failed answers.
+    quick: AtomicBool,
+    failures: AtomicU32,
+    stepped: AtomicBool,
     /// When the first real action started.
     first: Mutex<Option<Duration>>,
     /// What this conversation did, if it is kept.
@@ -784,6 +794,9 @@ impl Hands {
             display,
             size: AtomicU32::new(size.unwrap_or(FULL_SIZE)),
             bad: AtomicU32::new(0),
+            quick: AtomicBool::new(false),
+            failures: AtomicU32::new(0),
+            stepped: AtomicBool::new(false),
             first: Mutex::new(None),
             notes: None,
             links: Mutex::new(Vec::new()),
@@ -818,6 +831,35 @@ impl Hands {
         }
     }
 
+    /// A quick model does this work.
+    #[must_use]
+    pub fn quick(self) -> Self {
+        self.quick.store(true, Ordering::Relaxed);
+        self
+    }
+
+    /// A quick model should do this work: it was asked for, and it has not
+    /// handed over.
+    pub fn wants_quick(&self) -> bool {
+        self.quick.load(Ordering::Relaxed) && !self.stepped_up()
+    }
+
+    /// The quick model failed too often: the clever one should take over.
+    pub fn wants_step_up(&self) -> bool {
+        self.quick.load(Ordering::Relaxed) && self.failures.load(Ordering::Relaxed) >= STEP_UP_AFTER
+    }
+
+    /// The clever model takes over from here, with a clean count.
+    pub fn step_up(&self) {
+        self.quick.store(false, Ordering::Relaxed);
+        self.failures.store(0, Ordering::Relaxed);
+        self.stepped.store(true, Ordering::Relaxed);
+    }
+
+    pub fn stepped_up(&self) -> bool {
+        self.stepped.load(Ordering::Relaxed)
+    }
+
     /// What this work did, in a few words each.
     pub fn done(&self) -> Vec<String> {
         self.done.lock().unwrap_or_else(|e| e.into_inner()).clone()
@@ -830,6 +872,17 @@ impl Hands {
     /// Do what was asked. `Err` means the work is over.
     pub fn run(&self, ticket: Ticket, call: Result<Call, String>) -> Result<Answer, Trouble> {
         self.guard.check(ticket)?;
+        if self.wants_step_up() {
+            return Ok(Answer::failed(HAND_OVER));
+        }
+        let answer = self.run_one(ticket, call)?;
+        if answer.failed {
+            self.failures.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(answer)
+    }
+
+    fn run_one(&self, ticket: Ticket, call: Result<Call, String>) -> Result<Answer, Trouble> {
         let call = match call {
             Ok(call) => call,
             Err(why) => {

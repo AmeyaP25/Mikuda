@@ -35,6 +35,8 @@ pub struct Talk<'a> {
     pub hands: Option<&'a Hands>,
     pub server: &'a Arc<Server>,
     pub model: &'a str,
+    /// A quicker model that starts the work, if the request is simple.
+    pub quick: Option<&'a str>,
     /// Who it is and how to behave.
     pub about: &'a str,
     pub past: &'a [Past],
@@ -59,10 +61,15 @@ fn picture(file: &[u8]) -> Value {
     })
 }
 
+/// For the clever model when the quick one hands over.
+pub const TAKE_OVER: &str = "You are now the stronger model. The quick model had trouble with this \
+                         request and stopped. Take over and go on from where things are now: do \
+                         not start over, and undo nothing unless asked.";
+
 impl Talk<'_> {
-    fn body(&self, messages: &[Value]) -> Value {
+    fn body(&self, messages: &[Value], model: &str) -> Value {
         let mut body = json!({
-            "model": self.model,
+            "model": model,
             "max_tokens": LONGEST_REPLY,
             "stream": true,
             "system": self.about,
@@ -100,7 +107,19 @@ impl Talk<'_> {
         let mut ending = Ending::default();
         while ending.replies < REPLIES_AT_MOST {
             ending.replies += 1;
-            let Ok(reply) = self.one_reply(ticket, &messages) else {
+            // The quick model works until it fails too often; then the
+            // clever one goes on with everything that happened.
+            let model = match (self.quick, self.hands) {
+                (Some(_), Some(hands)) if hands.wants_step_up() => {
+                    hands.step_up();
+                    messages.push(json!({"role": "user", "content": TAKE_OVER}));
+                    self.model
+                }
+                (Some(quick), Some(hands)) if !hands.stepped_up() => quick,
+                (Some(quick), None) => quick,
+                _ => self.model,
+            };
+            let Ok(reply) = self.one_reply(ticket, &messages, model) else {
                 return ending;
             };
             if !reply.said.is_empty() {
@@ -147,8 +166,8 @@ impl Talk<'_> {
     }
 
     /// Each action runs as soon as it has fully arrived.
-    fn one_reply(&self, ticket: Ticket, messages: &[Value]) -> Result<Reply, Trouble> {
-        let pieces = ask(self.server, self.body(messages));
+    fn one_reply(&self, ticket: Ticket, messages: &[Value], model: &str) -> Result<Reply, Trouble> {
+        let pieces = ask(self.server, self.body(messages, model));
         let mut said = String::new();
         let mut results: Vec<(String, Answer)> = Vec::new();
         // Only waiting counts, not the time an action or a question takes.
