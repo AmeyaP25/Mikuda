@@ -62,6 +62,8 @@ button.plain:hover:not(:disabled) { background: var(--hover); border-color: tran
 button.danger { color: var(--red); }
 button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.pointed { outline: 3px solid var(--blue); outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) { .pointed { transition: outline-offset 200ms; } }
 .icon { width: 36px; height: 36px; padding: 0; display: inline-grid; place-items: center; border-radius: 10px; }
 
 /* Pill switches. */
@@ -544,6 +546,7 @@ const tellWindow = (word) => { if (native) { native.postMessage(word); } };
 let after = 0, mood = "", seeing = false, shots = 0, closed = false;
 let tasks = [], saved = [], pastCount = -1, savedCount = -1, place = "chats", shownTask = -1;
 let running = null, state = "", lastWho = "", lastAt = 0;
+let lastTheme = null, opened = null;
 const STATES = {
   ready: "Ready", listening: "Listening", running: "Working", asking: "Waiting for your yes",
   paused: "Paused", typing: "You are typing", stopped: "Stopped",
@@ -858,6 +861,21 @@ function closeTask() { shownTask = -1; showTasks(); view("chatview"); }
 /* What Mikuda is doing. */
 function show(now) {
   scrolled((chat) => { for (const line of now.lines) { add(line, chat); after = Math.max(after, line.number); } });
+  // A look chosen by words. A click here already shows its own.
+  if (now.theme !== lastTheme) {
+    if (lastTheme !== null && now.theme !== document.documentElement.dataset.theme) {
+      document.documentElement.dataset.theme = now.theme;
+      themed();
+    }
+    lastTheme = now.theme;
+  }
+  // A setting asked for by words that needs a click: show where. Only asks
+  // made after this page opened count, and the quick panel leaves it to the
+  // main window.
+  if (now.open) {
+    if (opened !== null && now.open.number > opened && !quick) { openPlace(now.open.place); }
+    opened = now.open.number;
+  }
   if (now.mood !== mood) {
     mood = now.mood;
     for (const id of ["face", "headface", "chatface", "logo"]) { $(id).src = base + "face/" + mood; }
@@ -1025,6 +1043,19 @@ function openSettings(name) {
   fillSettings();
   $("prefs").classList.add("shown");
   $("prefsheet").focus();
+}
+function openPlace(name) {
+  tellWindow("open");
+  if (name === "picker" || name === "way") {
+    if ($("prefs").classList.contains("shown")) { closeSettings(); }
+    go("chats");
+    const target = $(name === "picker" ? "brain" : "doit");
+    target.focus();
+    target.classList.add("pointed");
+    setTimeout(() => target.classList.remove("pointed"), 2500);
+  } else {
+    openSettings(name);
+  }
 }
 function closeSettings() {
   $("prefs").classList.remove("shown");

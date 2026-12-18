@@ -251,6 +251,7 @@ fn worker_showing(
         answer_only: Arc::new(AtomicBool::new(answer_only)),
         showing,
         routines: Arc::new(crate::routines::Routines::new(&*rig.desk)),
+        controls: None,
     };
     // One at a time, as the user would: queued ones count only the newest.
     for request in requests {

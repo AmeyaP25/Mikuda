@@ -34,8 +34,9 @@ use crate::{
     keys::{self, Key},
     notes::Notes,
     routines::{self, Routines},
-    settings,
+    setting_words, settings,
     system::System,
+    voice::Controls,
     window::story::{Story, Who},
 };
 use claude_code::ClaudeCode;
@@ -367,6 +368,8 @@ pub struct Worker {
     pub showing: Arc<Showing>,
     /// Steps that worked before, for the same request in the same app.
     pub routines: Arc<Routines>,
+    /// The voice switches, when the voice runs.
+    pub controls: Option<Arc<Controls>>,
 }
 
 /// "Show only": the brain says what it would do on the screen, and nothing
@@ -506,6 +509,10 @@ impl Worker {
         }
         if routines::forget_all(request) {
             self.forget_routines();
+            return;
+        }
+        if let Some(change) = setting_words::read(request) {
+            self.change_setting(kept, change, request);
             return;
         }
         if let Some(instant) = &self.instant
@@ -716,6 +723,50 @@ impl Worker {
     }
 
     /// Forget every saved step, and say how many there were.
+    /// A setting changed by words. Only safer changes are made; for the
+    /// others the window opens the place to click.
+    fn change_setting(&self, kept: &mut Kept, change: setting_words::Change, request: &str) {
+        let start = self.system.now();
+        let done = setting_words::apply(
+            change,
+            &setting_words::Here {
+                system: &*self.system,
+                controls: self.controls.as_deref(),
+                answer_only: &self.answer_only,
+                showing: &self.showing,
+                story: &self.story,
+            },
+        );
+        if done.private_now {
+            // A cloud brain kept open is ended now, not at the next request.
+            kept.code = ClaudeCode::new(self.system.clone(), self.service.clone());
+            kept.codex = Codex::new(self.system.clone(), self.service.clone());
+        }
+        let Ok(ticket) = self.guard.begin_words() else {
+            return;
+        };
+        self.service.display().say(&done.said);
+        self.guard.finish(ticket);
+        let took = self.system.now().saturating_sub(start);
+        self.story.add(Who::Mikuda, &done.said, Some(took));
+        self.record(
+            &times::Task {
+                brain: "settings",
+                request,
+                first: None,
+                all: took,
+                replies: 0,
+                how: if change.needs_click().is_some() {
+                    "needs a click"
+                } else {
+                    "finished"
+                },
+            },
+            &done.said,
+            Vec::new(),
+        );
+    }
+
     fn forget_routines(&self) {
         let count = self.routines.clear();
         let Ok(ticket) = self.guard.begin_words() else {

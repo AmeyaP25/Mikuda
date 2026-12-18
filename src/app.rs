@@ -218,6 +218,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             answer_only: answer_only.clone(),
             showing: showing.clone(),
             routines: routines.clone(),
+            controls: voice.as_ref().map(|voice| voice.controls().clone()),
         };
         let requests = requests.take();
         brain = Some(thread::spawn(move || {

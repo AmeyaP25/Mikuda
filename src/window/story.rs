@@ -25,8 +25,10 @@ pub struct Line {
     pub took: Option<Duration>,
 }
 
+/// The lines, and the last place the window was asked to open, with its
+/// number, so each ask opens it once.
 #[derive(Default)]
-pub struct Story(Mutex<(VecDeque<Line>, u64)>);
+pub struct Story(Mutex<(VecDeque<Line>, u64)>, Mutex<(u64, &'static str)>);
 
 impl Story {
     fn lock(&self) -> MutexGuard<'_, (VecDeque<Line>, u64)> {
@@ -58,6 +60,17 @@ impl Story {
         if story.0.len() > LINES {
             story.0.pop_front();
         }
+    }
+
+    /// Ask the window to open a place: a part of Settings, `picker` or `way`.
+    pub fn open(&self, place: &'static str) {
+        let mut asked = self.1.lock().unwrap_or_else(|e| e.into_inner());
+        *asked = (asked.0 + 1, place);
+    }
+
+    /// The last place asked for, and how many were asked.
+    pub fn opened(&self) -> (u64, &'static str) {
+        *self.1.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The lines after this number.

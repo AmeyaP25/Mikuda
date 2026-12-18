@@ -123,6 +123,17 @@ pub struct Controls {
 }
 
 impl Controls {
+    /// Switches with no microphone behind them.
+    #[cfg(test)]
+    pub fn for_tests(wake: bool, speak: bool) -> Self {
+        Self {
+            wake: AtomicBool::new(wake),
+            speak: AtomicBool::new(speak),
+            talk: Mutex::new(None),
+            can_speak: true,
+        }
+    }
+
     /// The microphone button of the app window: like holding the talk key.
     pub fn talk(&self, down: bool) {
         if let Some(talk) = &*self.talk.lock().unwrap_or_else(|e| e.into_inner()) {

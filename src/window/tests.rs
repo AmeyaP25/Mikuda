@@ -180,6 +180,12 @@ fn the_state_tells_the_page_what_happened() {
     assert_eq!(state(1)["lines"].as_array().unwrap().len(), 1);
     assert_eq!(now["acts"], true, "the pretend desktop may act");
     assert_eq!(now["voice"]["ready"], false);
+    assert_eq!(now["theme"], "system");
+    assert_eq!(now["open"]["number"], 0);
+    // A setting asked for by words that needs a click.
+    window.story.open("privacy");
+    assert_eq!(state(2)["open"]["number"], 1);
+    assert_eq!(state(2)["open"]["place"], "privacy");
 }
 
 #[test]
@@ -510,5 +516,12 @@ fn every_place_and_settings_section_has_its_own_part() {
     assert_eq!(parts.len(), 5);
     for part in parts {
         assert!(PAGE.contains(&format!("id=\"part-{part}\"")), "{part}");
+    }
+    // The places that settings said in words may open.
+    for place in ["privacy", "voice"] {
+        assert!(PAGE.contains(&format!("id=\"part-{place}\"")), "{place}");
+    }
+    for id in ["brain", "doit"] {
+        assert!(PAGE.contains(&format!("id=\"{id}\"")), "{id}");
     }
 }

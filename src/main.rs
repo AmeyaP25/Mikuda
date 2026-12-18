@@ -17,6 +17,7 @@ mod notes;
 mod risk;
 mod routines;
 mod screen;
+mod setting_words;
 mod settings;
 mod system;
 mod trial;

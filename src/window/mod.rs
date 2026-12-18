@@ -592,6 +592,10 @@ impl Window {
             "setupDone": settings::get(&**system, "setup").as_deref() == Some("done"),
             "history": self.parts.history.count(),
             "routines": self.parts.routines.count(),
+            "theme": settings::get(&**system, "theme")
+                .filter(|theme| THEMES.contains(&theme.as_str()))
+                .unwrap_or_else(|| "system".into()),
+            "open": {"number": self.story.opened().0, "place": self.story.opened().1},
         }))
     }
 
