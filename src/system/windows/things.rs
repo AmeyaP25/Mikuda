@@ -12,13 +12,15 @@ use windows::Win32::{
     Foundation::HWND,
     System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
     UI::Accessibility::{
-        AutomationElementMode_None, CUIAutomation, IUIAutomation, TreeScope_Descendants,
-        UIA_BoundingRectanglePropertyId, UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId,
-        UIA_ComboBoxControlTypeId, UIA_ControlTypePropertyId, UIA_DataItemControlTypeId,
-        UIA_EditControlTypeId, UIA_HyperlinkControlTypeId, UIA_IsOffscreenPropertyId,
-        UIA_ListItemControlTypeId, UIA_MenuItemControlTypeId, UIA_NamePropertyId,
-        UIA_RadioButtonControlTypeId, UIA_SliderControlTypeId, UIA_SplitButtonControlTypeId,
-        UIA_TabItemControlTypeId, UIA_TextControlTypeId, UIA_TreeItemControlTypeId,
+        AutomationElementMode_None, CUIAutomation, IUIAutomation, IUIAutomationElement,
+        IUIAutomationValuePattern, TreeScope_Descendants, UIA_BoundingRectanglePropertyId,
+        UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId,
+        UIA_ControlTypePropertyId, UIA_DataItemControlTypeId, UIA_EditControlTypeId,
+        UIA_HyperlinkControlTypeId, UIA_IsOffscreenPropertyId, UIA_ListItemControlTypeId,
+        UIA_MenuItemControlTypeId, UIA_NamePropertyId, UIA_RadioButtonControlTypeId,
+        UIA_SliderControlTypeId, UIA_SplitButtonControlTypeId, UIA_TabItemControlTypeId,
+        UIA_TextControlTypeId, UIA_TreeItemControlTypeId, UIA_ValuePatternId,
+        UIA_ValueValuePropertyId,
     },
 };
 
@@ -58,6 +60,25 @@ fn kind(id: i32) -> Option<&'static str> {
         .map(|(_, word)| *word)
 }
 
+/// Where a link goes, or the page a browser shows. Never what is in any other
+/// field: that may be private.
+fn address(element: &IUIAutomationElement, kind: &str, name: &str) -> Option<String> {
+    let bar = kind == "field" && name.to_lowercase().contains("address");
+    if kind != "link" && !bar {
+        return None;
+    }
+    // SAFETY: plain reads of cached values.
+    let value = unsafe {
+        element
+            .GetCachedPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            .ok()?
+            .CachedValue()
+            .ok()?
+    };
+    let value = String::from_utf16_lossy(&value).trim().to_string();
+    (!value.is_empty()).then_some(value)
+}
+
 fn list(automation: &IUIAutomation, window: usize) -> Option<Vec<Thing>> {
     // SAFETY: plain calls on live COM objects; the window id came from
     // Windows and is only read.
@@ -69,9 +90,11 @@ fn list(automation: &IUIAutomation, window: usize) -> Option<Vec<Thing>> {
             UIA_ControlTypePropertyId,
             UIA_BoundingRectanglePropertyId,
             UIA_IsOffscreenPropertyId,
+            UIA_ValueValuePropertyId,
         ] {
             cache.AddProperty(property).ok()?;
         }
+        cache.AddPattern(UIA_ValuePatternId).ok()?;
         // Only the values, not live links back into the app: faster.
         cache
             .SetAutomationElementMode(AutomationElementMode_None)
@@ -104,9 +127,11 @@ fn list(automation: &IUIAutomation, window: usize) -> Option<Vec<Thing>> {
             let Ok(area) = element.CachedBoundingRectangle() else {
                 continue;
             };
+            let address = address(&element, kind, &name);
             things.push(Thing {
                 kind,
                 name,
+                address,
                 area: Rect {
                     x: area.left,
                     y: area.top,

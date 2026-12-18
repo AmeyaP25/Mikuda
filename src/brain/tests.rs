@@ -1088,3 +1088,95 @@ fn a_risky_shortcut_still_asks_without_a_picture() {
         "{asked:?}"
     );
 }
+
+#[test]
+fn the_work_memory_keeps_pages_seen_opened_and_text_typed() {
+    use crate::{notes::Notes, screen::Rect, system::Thing};
+    let (desk, screen, guard) = pretend::rig();
+    let ticket = guard.begin_talking().unwrap();
+    let notes = Arc::new(Notes::default());
+    let hands = Hands::new(guard.clone(), screen, Some(256)).keeping(notes.clone());
+    let thing = |kind, name: &str, address: &str, x| Thing {
+        kind,
+        name: name.into(),
+        address: Some(address.into()),
+        area: Rect {
+            x,
+            y: 200,
+            width: 100,
+            height: 30,
+        },
+    };
+    desk.world().front.as_mut().unwrap().title = "Cats - YouTube".into();
+    desk.world().things = vec![
+        thing(
+            "field",
+            "Address and search bar",
+            "youtube.com/results?q=cats",
+            150,
+        ),
+        thing(
+            "link",
+            "Funny cats",
+            "https://www.youtube.com/watch?v=1",
+            300,
+        ),
+    ];
+    let look = hands.run(ticket, hands::read("look", &json!({}))).unwrap();
+    assert!(
+        look.text
+            .contains("- field \"Address and search bar\" = \"youtube.com/results?q=cats\" 0.156,"),
+        "{}",
+        look.text
+    );
+    assert!(
+        look.text
+            .contains("- link \"Funny cats\" to \"https://www.youtube.com/watch?v=1\""),
+        "{}",
+        look.text
+    );
+    let open = json!({"action": "steps", "picture": 1, "steps": [
+        {"action": "website", "target": "https://www.youtube.com/watch?v=1"},
+        {"action": "website", "target": "https://www.youtube.com/watch?v=2"},
+        {"action": "type", "text": "hello"},
+    ]});
+    let answer = hands.run(ticket, hands::read("act", &open)).unwrap();
+    assert!(
+        answer.text.starts_with("All 3 steps done"),
+        "{}",
+        answer.text
+    );
+    let words = notes.in_words().unwrap();
+    assert!(
+        words.contains("1. \"Cats - YouTube\" \"youtube.com/results?q=cats\""),
+        "{words}"
+    );
+    assert!(
+        words.contains("2. \"Funny cats\" \"https://www.youtube.com/watch?v=1\""),
+        "{words}"
+    );
+    assert!(
+        words.contains("3. (title not seen) \"https://www.youtube.com/watch?v=2\""),
+        "{words}"
+    );
+    assert!(words.contains("- into \"notepad\": \"hello\""), "{words}");
+}
+
+#[test]
+fn only_a_whole_forget_request_forgets() {
+    for yes in [
+        "Forget that.",
+        "forget it",
+        "Mikuda, forget everything!",
+        "FORGET",
+    ] {
+        assert!(super::forget(yes), "{yes}");
+    }
+    for no in [
+        "forget that video and open another",
+        "don't forget",
+        "for get",
+    ] {
+        assert!(!super::forget(no), "{no}");
+    }
+}

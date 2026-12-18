@@ -10,6 +10,7 @@ mod input;
 mod instant;
 mod jpeg;
 mod mcp;
+mod notes;
 mod risk;
 mod screen;
 mod settings;

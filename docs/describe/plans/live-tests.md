@@ -85,3 +85,4 @@ Each one switches on only after its steps pass. All three were switched on on 20
 |---|---|---|---|
 | 36 | `target\release\mikuda.exe try screen-text`, then click a window within 3 s. Try Notepad, File Explorer, YouTube search results in the browser, a Google Sheet, and one Adobe or design app | The buttons, links and fields with names that make sense, and the time in ms. Note which apps give few or none | ⬜ |
 | 37 | `try app` with Claude Code: "open youtube and click the first cat video" | It clicks the right video. Note the time and the number of model replies, against live test 16 | ⬜ |
+| 38 | `try app` with Claude Code: "search cats on youtube", "open the first 4 videos in new tabs", then "put the 4 videos you opened into a new Google Sheet, title and link", then "forget that" | 4 tabs open in one go; the sheet gets 4 rows in one paste, without visiting the tabs; "I forgot what we did." Note the times | ⬜ |

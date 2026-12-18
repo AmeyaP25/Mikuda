@@ -131,6 +131,9 @@ pub struct Thing {
     /// In a model's words: "button", "link", "field" and so on.
     pub kind: &'static str,
     pub name: String,
+    /// Where a link goes, or the page in a browser's address bar. Nothing
+    /// else: other fields may hold private text.
+    pub address: Option<String>,
     pub area: Rect,
 }
 

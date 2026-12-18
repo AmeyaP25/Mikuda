@@ -21,6 +21,7 @@ use crate::{
     guard::{Guard, Ticket, Trouble},
     hands::Hands,
     instant::{self, Instant, Order},
+    notes::Notes,
     settings,
     system::System,
     window::story::{Story, Who},
@@ -220,6 +221,10 @@ fn about(acts: bool) -> String {
          - Each picture comes with a list of the things in the front window from Windows, with \
          their exact places. Click at those places when the thing is listed; use the picture for \
          the rest. When the job is about how something looks, look with size 1568.\n\
+         - Short ways: open an address directly, such as https://sheets.new for a new Google Sheet, or \
+         a search address such as https://www.youtube.com/results?search_query=cats. Links in \
+         the list say where they go: to open several, open each address as a website in one \
+         act with steps; each opens in a new tab.\n\
          - Name what you click by its real label. If the open windows make clear what is meant, \
          use that.\n\
          - Do only what was asked, and nothing more.\n\
@@ -251,6 +256,8 @@ struct Kept {
     past: Vec<Past>,
     code: ClaudeCode,
     llama: Option<Llama>,
+    /// What this conversation did.
+    notes: Arc<Notes>,
 }
 
 impl Worker {
@@ -261,6 +268,7 @@ impl Worker {
             past: Vec::new(),
             code: ClaudeCode::new(self.system.clone(), self.service.clone()),
             llama: None,
+            notes: Arc::default(),
         };
         while let Ok(mut request) = requests.recv() {
             // Only the newest counts.
@@ -274,6 +282,10 @@ impl Worker {
     fn one(&self, kept: &mut Kept, request: &str) {
         let display = self.service.display();
         self.story.add(Who::You, request, None);
+        if forget(request) {
+            self.forget(kept);
+            return;
+        }
         if let Some(instant) = &self.instant
             && let Some(order) = instant.understand(request)
         {
@@ -292,6 +304,7 @@ impl Worker {
             // Another brain starts a new conversation.
             kept.choice = Some(choice.clone());
             kept.past.clear();
+            kept.notes.clear();
             kept.llama = None;
             kept.code = ClaudeCode::new(self.system.clone(), self.service.clone());
         }
@@ -310,13 +323,22 @@ impl Worker {
         };
         let start = self.system.now();
         let full = choice == Choice::ClaudeCode;
-        let hands = Arc::new(Hands::new(
-            self.guard.clone(),
-            display.clone(),
-            Some(if full { CLAUDE_CODE_PICTURE } else { PICTURE }),
-        ));
+        let hands = Arc::new(
+            Hands::new(
+                self.guard.clone(),
+                display.clone(),
+                Some(if full { CLAUDE_CODE_PICTURE } else { PICTURE }),
+            )
+            .keeping(kept.notes.clone()),
+        );
+        // The brain gets what this conversation did; the past keeps only the
+        // request.
+        let asked = match kept.notes.in_words() {
+            Some(notes) => format!("{request}\n\n{notes}"),
+            None => request.to_string(),
+        };
         let ending = self
-            .ask(kept, &choice, ticket, acts.then_some(&hands), request)
+            .ask(kept, &choice, ticket, acts.then_some(&hands), &asked)
             .unwrap_or_else(|why| {
                 self.guard.give_up(ticket, &why);
                 Ending::default()
@@ -370,6 +392,20 @@ impl Worker {
                 how,
             },
         );
+    }
+
+    /// Forget the conversation: its notes, its past, and the Claude Code session.
+    fn forget(&self, kept: &mut Kept) {
+        kept.notes.clear();
+        kept.past.clear();
+        kept.code = ClaudeCode::new(self.system.clone(), self.service.clone());
+        let Ok(ticket) = self.guard.begin_words() else {
+            return;
+        };
+        let said = "I forgot what we did.";
+        self.service.display().say(said);
+        self.guard.finish(ticket);
+        self.story.add(Who::Mikuda, said, None);
     }
 
     /// A clear command, done at once with no brain.
@@ -509,6 +545,27 @@ impl Worker {
         // The guard has already said why.
         Err(String::new())
     }
+}
+
+/// "Forget that" and the like: the whole request, nothing more.
+fn forget(request: &str) -> bool {
+    let words: String = request
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect();
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = words.strip_prefix("mikuda ").unwrap_or(&words);
+    matches!(
+        words,
+        "forget"
+            | "forget that"
+            | "forget it"
+            | "forget everything"
+            | "forget all that"
+            | "forget what we did"
+            | "forget what you did"
+    )
 }
 
 /// The brains that can be chosen in the app window: how each is written,

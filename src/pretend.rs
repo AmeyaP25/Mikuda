@@ -40,6 +40,8 @@ pub fn change(what: impl FnOnce(&mut World) + Send + 'static) -> Happens {
 }
 
 pub struct World {
+    /// What Windows names in the front window, after the named places.
+    pub things: Vec<Thing>,
     pub clock: Duration,
     pub monitors: Vec<Monitor>,
     pub shade: u8,
@@ -158,6 +160,7 @@ impl Pretend {
             copied: Vec::new(),
             window_acts: Vec::new(),
             names: Vec::new(),
+            things: Vec::new(),
             watch_fails: false,
             watching: false,
             hands_down: false,
@@ -369,8 +372,10 @@ impl System for Pretend {
                 .map(|(area, name)| Thing {
                     kind: "button",
                     name: name.clone(),
+                    address: None,
                     area: *area,
                 })
+                .chain(world.things.iter().cloned())
                 .collect(),
         )
     }
