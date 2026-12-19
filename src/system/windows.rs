@@ -18,6 +18,7 @@ mod sound;
 mod stage;
 mod talk_key;
 mod things;
+mod unpack;
 mod voice_process;
 mod watch;
 mod who_process;
@@ -216,6 +217,10 @@ impl System for Windows {
         Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("Mikuda"))
     }
 
+    fn unpack(&self, archive: &Path, names: &[String], into: &Path) -> Result<(), String> {
+        unpack::unpack(archive, names, into)
+    }
+
     fn data_folder(&self) -> Option<PathBuf> {
         Some(PathBuf::from(env::var_os("APPDATA")?).join("Mikuda"))
     }
@@ -269,6 +274,10 @@ impl System for Windows {
 
     fn only_one(&self, close: bool) -> Option<CloseAsked> {
         single::claim(close)
+    }
+
+    fn show_running(&self) -> bool {
+        native_window::show_running()
     }
 
     fn app_window(&self, first: &str, quick: &str, shell: Sender<Shell>) -> Result<bool, String> {

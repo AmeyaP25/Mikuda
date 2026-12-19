@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mikuda docs</title>
+<meta name="description" content="How to install Mikuda, talk to it, choose a brain, and stop it.">
+<link rel="canonical" href="https://mikuda.ferdousmikdad.com/docs">
+<meta property="og:title" content="Mikuda docs">
+<meta property="og:description" content="How to install Mikuda, talk to it, choose a brain, and stop it.">
+<meta property="og:url" content="https://mikuda.ferdousmikdad.com/docs">
+{{head}}
+<div class="docs">
+<aside aria-label="On this page"><a href="#install">Install</a><a href="#setup">First setup</a><a href="#voice">Voice</a><a href="#commands">Commands</a><a href="#brains">Brains</a><a href="#ways">Ways of working</a><a href="#stop">Stop and confirm</a><a href="#background">Background</a><a href="#more">Memory, jobs, skills</a><a href="#privacy">Privacy</a><a href="#problems">Problems</a><a href="#remove">Remove</a></aside>
+<main id="main">
+<h1>Mikuda docs</h1>
+<p>How to use the Windows beta. Parts marked <span class="tag">Early</span> are built, but not tested enough yet.</p>
+
+<h2 id="install">Install</h2>
+<p>You need Windows 10 or 11, 64-bit.</p>
+<ol>
+  <li>Download <a href="/download/Mikuda-Setup.exe" download>Mikuda-Setup.exe</a> and open it.</li>
+  <li>The beta is not signed, so Windows may say it protected your PC. If you got the file from this site, choose <b>More info</b>, then <b>Run anyway</b>.</li>
+  <li>Open Mikuda from the Start menu. Opening it again shows its window.</li>
+</ol>
+<p>To check the file first, run this in PowerShell in your Downloads folder, and compare the result with the SHA-256 on the <a href="/#download">download page</a>:</p>
+<p class="note"><code>Get-FileHash .\Mikuda-Setup.exe</code></p>
+
+<h2 id="setup">First setup</h2>
+<p>A short setup opens by itself. You choose a brain, see what is sent, allow the microphone, get the voice, and choose how Mikuda works with you. You can change every answer later in Settings (<kbd>Ctrl</kbd> + <kbd>,</kbd>).</p>
+
+<h2 id="voice">Voice</h2>
+<p>In the voice step, or in Settings, Voice, press <b>Download</b> under “Get the voice”. It is 564 MB: the Whisper speech model, the Kokoro voice and a Voice ID model. Every file is checked. Then quit Mikuda from its icon near the clock and open it again.</p>
+<ul>
+  <li><b>Talk key:</b> hold <kbd>Ctrl</kbd> + <kbd>Space</kbd>, speak, and let go. You can change the key.</li>
+  <li><b>By name:</b> turn on the wake word and say “Hey Mikuda”.</li>
+  <li><b>While it works:</b> say “Hey Mikuda, no, dogs instead” to change course.</li>
+  <li><b>Bangla:</b> <span class="tag">Early</span> get the Bangla model in Settings, or use Sarvam with your own key. Sarvam is a cloud service, so your voice goes to it. Spoken Bangla answers also need Sarvam.</li>
+  <li><b>Voice ID:</b> <span class="tag">Early</span> read a few sentences, and spoken requests work only in your voice. It is a filter, not a lock.</li>
+</ul>
+
+<h2 id="commands">Commands that need no brain</h2>
+<table class="stack">
+<thead><tr><th>For</th><th>Say or type</th></tr></thead>
+<tbody>
+<tr><td>Apps</td><td>“open calculator”, “switch to Chrome”, “minimize it”</td></tr>
+<tr><td>Web</td><td>“open wikipedia.org”, “search cats on YouTube”</td></tr>
+<tr><td>Keys</td><td>“copy”, “paste”, “new tab”, “scroll down”, “press ctrl+s”, “type hello”</td></tr>
+<tr><td>Files</td><td>Select files in File Explorer, then “zip these”, “rename these to trip”, “delete this”, “undo”</td></tr>
+<tr><td>Pictures</td><td>“compress these”, “make a PDF”</td></tr>
+<tr><td>Time</td><td>“set a timer for 10 minutes”, “remind me at 5 pm to call mom”</td></tr>
+<tr><td>Bangla</td><td lang="bn">“ক্রোম খোলো”, “নিচে স্ক্রল করো”, “৫ মিনিটের টাইমার দাও”</td></tr>
+</tbody>
+</table>
+
+<h2 id="brains">Brains</h2>
+<p>Anything else goes to the brain you choose in the message box.</p>
+<ul>
+  <li><b>Claude Code:</b> install it, sign in once with <code>claude</code>, then choose it. It uses your Claude plan. This brain is tested most.</li>
+  <li><b>Claude API:</b> <span class="tag">Early</span> paste your key in Settings, Brain. The use is billed to you.</li>
+  <li><b>Codex:</b> <span class="tag">Early</span> uses your ChatGPT plan. It needs its own sign-in for Mikuda, which Mikuda explains.</li>
+  <li><b>Gemini Live:</b> <span class="tag">Early</span> uses your own key. Your screen goes to Google while a task runs.</li>
+  <li><b>Local model:</b> <span class="tag">Early</span> for advanced users. You add llama.cpp and a model yourself.</li>
+</ul>
+<p>Keys are kept in Windows Credential Manager.</p>
+
+<h2 id="ways">Ways of working</h2>
+<ul>
+  <li><b>Do it:</b> it uses your mouse and keyboard while you watch.</li>
+  <li><b>Show only:</b> it points and changes nothing.</li>
+  <li><b>Guide:</b> it points at each step and waits for you.</li>
+  <li><b>Background:</b> web pages in its own Chrome window.</li>
+  <li><b>Answer only:</b> words only.</li>
+</ul>
+
+<h2 id="stop">Stop and confirm</h2>
+<ul>
+  <li>Touch the mouse or keyboard: Mikuda pauses.</li>
+  <li>Press <kbd>Esc</kbd> twice, or Stop: everything ends.</li>
+  <li>Before a risky step, such as deleting, paying or sending, Mikuda shows a box and waits for you. If you do nothing, nothing happens.</li>
+</ul>
+
+<h2 id="background">Background <span class="tag">Early</span></h2>
+<p>Mikuda works on web pages behind your own work, with a small add-on for Chrome. Settings, Background shows how to add it: open <code>chrome://extensions</code>, turn on Developer mode, press Load unpacked and choose the folder Mikuda shows you.</p>
+
+<h2 id="more">Memory, jobs and skills <span class="tag">Early</span></h2>
+<ul>
+  <li><b>Memory:</b> “remember that my work folder is D:\Work”, “what do you remember”, “forget my work folder”.</li>
+  <li><b>Jobs:</b> Claude Code or Codex works on the files in one folder, after your click. History has the undo.</li>
+  <li><b>Saved steps:</b> when a task worked, press Keep. Next time it can run with no brain.</li>
+  <li><b>Skills:</b> short guides for apps such as Figma and Photoshop. Turn them on in Settings, Skills.</li>
+</ul>
+
+<h2 id="privacy">Privacy</h2>
+<ul>
+  <li>Mikuda has no account and no server of its own.</li>
+  <li>With a cloud brain, your request, and text and pictures of your screen, go to that company.</li>
+  <li>Speech is turned into text on your PC, unless you choose Sarvam.</li>
+  <li>The voice files come from GitHub and Hugging Face, when you press Download.</li>
+  <li><b>Private mode</b> blocks all cloud services.</li>
+  <li>History, memory and settings are plain files in <code>%APPDATA%\Mikuda</code>. Voice files are in <code>%LOCALAPPDATA%\Mikuda</code>.</li>
+</ul>
+<p>This website has no tracking scripts. Its font comes from Google Fonts, and Cloudflare delivers the pages.</p>
+
+<h2 id="problems">Problems</h2>
+<h3>It does not hear me</h3>
+<p>Open Settings, Voice, and check that the voice files are there. Check the microphone in Windows Settings, Privacy and security, Microphone. Then quit Mikuda and open it again.</p>
+<h3>The voice files are there, but it does not speak</h3>
+<p>It may need Microsoft's free <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Visual C++ files</a>. Install them and open Mikuda again.</p>
+<h3>It cannot use a window</h3>
+<p>Windows does not let Mikuda control a window that runs as administrator, or the lock screen.</p>
+<h3>See what is missing</h3>
+<p>Run this in PowerShell:</p>
+<p class="note"><code>&amp; "$env:LOCALAPPDATA\Programs\Mikuda\mikuda.exe" doctor</code></p>
+
+<h2 id="remove">Remove</h2>
+<p>Windows Settings, Apps, Installed apps, Mikuda, Uninstall. It asks if you also want to delete the voice files, settings and history.</p>
+</main>
+</div>
+{{foot}}

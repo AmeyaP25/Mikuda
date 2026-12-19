@@ -124,6 +124,20 @@ pub fn start(first: &str, quick: &str, shell: Sender<Shell>, data: PathBuf) -> R
         .unwrap_or_else(|_| Err("WebView2 took too long to start.".into()))
 }
 
+/// Ask the Mikuda that runs in another process to show its window.
+pub fn show_running() -> bool {
+    // SAFETY: a zero-ended class name. This process was just started by the
+    // user, so it may hand on the right to come to the front.
+    unsafe {
+        let other = FindWindowW(wide("MikudaWindow").as_ptr(), std::ptr::null());
+        if other.is_null() {
+            return false;
+        }
+        AllowSetForegroundWindow(ASFW_ANY);
+        PostMessageW(other, SHOW, 2, 0) != 0
+    }
+}
+
 /// Show a window, or end them all. From any thread.
 pub fn show(which: Shown) {
     let main = MAIN_WINDOW.load(Ordering::Acquire);
@@ -769,6 +783,7 @@ unsafe extern "system" fn window_proc(
         SHOW if window == main => {
             match wparam {
                 0 => toggle_quick(),
+                2 => show_main(),
                 _ => end(),
             }
             return 0;

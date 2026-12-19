@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mikuda, a desktop voice assistant</title>
+<meta name="description" content="Say it or type it, and Mikuda does it on your own Windows computer, while you watch. Free beta.">
+<link rel="canonical" href="https://mikuda.ferdousmikdad.com/">
+<meta property="og:title" content="Mikuda, a desktop voice assistant">
+<meta property="og:description" content="Say it or type it, and Mikuda does it on your own Windows computer, while you watch. Free beta.">
+<meta property="og:url" content="https://mikuda.ferdousmikdad.com/">
+{{head}}
+<main id="main">
+<section class="hero">
+  <h1>Talk to your computer, and it does the work</h1>
+  <p>Mikuda floats on your desktop. Ask in your own words, and it clicks, types and opens things in the apps you already use, while you watch.</p>
+  <div class="btns"><a class="btn" href="/download/Mikuda-Setup.exe" download>{{windows}}Download for Windows</a><a class="btn alt" href="/docs">Read the docs</a></div>
+  <p class="small">Free beta for Windows 10 and 11. Mac: coming soon.</p>
+</section>
+<div class="stage">
+  <img class="window" src="/img/app-chatdark.png" width="2480" height="1600" alt="Mikuda's window with an example request: find 4 YouTube videos about cats and list them in a Google Sheet. Below it are the steps done so far.">
+  <div class="float"><img src="/img/mikuda-idle.png" width="600" height="600" alt="Mikuda, a small cream face on a blue cloud"><div class="bar">Filling the sheet<i></i></div></div>
+</div>
+
+<section class="band">
+  <div class="head"><h2>Say it the way you would say it</h2><p>Hold <kbd>Ctrl</kbd> + <kbd>Space</kbd> and talk, say “Hey Mikuda”, or type.</p></div>
+  <div class="say">
+    <div>
+      <h3>Done at once, with no AI brain</h3><p>Everyday commands are understood on your own PC.</p>
+      <ul><li>“Open calculator”</li><li>“Search lo-fi music on YouTube”</li><li>“Zip these”</li><li>“Rename these to Dhaka trip”</li><li>“Remind me at 5 pm to call mom”</li><li lang="bn">“ক্রোম খোলো”</li></ul>
+    </div>
+    <div>
+      <h3>Worked out by a brain you choose</h3><p>For the rest, an AI model looks at your screen and plans the steps.</p>
+      <ul><li>“Put these 4 videos in a Google Sheet”</li><li>“Write a polite reply to this email”</li><li>“Make a 1080 by 1080 frame in Figma”</li><li>“What does this error mean?”</li><li>“Show me how to turn on dark mode”</li><li>“No, dogs instead”</li></ul>
+    </div>
+  </div>
+</section>
+
+<section class="band safe" id="safety">
+  <div class="head"><h2>You are always in charge</h2><p>A program that uses your mouse must be easy to stop. In Mikuda, safety comes before speed.</p></div>
+  <div class="moods">
+    <div><img src="/img/mikuda-paused.png" width="600" height="600" loading="lazy" alt="Mikuda in amber, eyes half closed"><h3>Touch the mouse, it pauses</h3><p>Your own key, click or scroll takes over at once. It goes on only when you say so.</p></div>
+    <div><img src="/img/mikuda-asking.png" width="600" height="600" loading="lazy" alt="Mikuda in amber, eyes wide"><h3>Risky steps wait for you</h3><p>Deleting, paying and sending wait for your own click or key. No voice, website or AI can say yes for you.</p></div>
+    <div><img src="/img/mikuda-stopped.png" width="600" height="600" loading="lazy" alt="Mikuda in grey"><h3><kbd>Esc</kbd> <kbd>Esc</kbd> stops everything</h3><p>It works from any app, at any moment.</p></div>
+    <div><img src="/img/mikuda-done.png" width="600" height="600" loading="lazy" alt="Mikuda in green, smiling"><h3>Files can come back</h3><p>Its file commands delete only to the Recycle Bin and never write over a file. Say “undo” to take one back.</p></div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="ways">
+    <div>
+      <div class="head"><h2>Choose how much it does</h2></div>
+      <dl>
+        <div><dt>Do it</dt><dd>Mikuda moves the pointer and types while you watch.</dd></div>
+        <div><dt>Show only</dt><dd>It points at what it would do, and changes nothing.</dd></div>
+        <div><dt>Guide</dt><dd>It points at each step and waits while you do it.</dd></div>
+        <div><dt>Background<span class="tag">Early</span></dt><dd>It works on web pages in its own Chrome window, while your mouse stays yours.</dd></div>
+        <div><dt>Answer only</dt><dd>It answers in words and never touches the computer.</dd></div>
+      </dl>
+    </div>
+    <img src="/img/app-homelight.png" width="2480" height="1600" loading="lazy" alt="Mikuda's window in the light look, with suggestions and a message box">
+  </div>
+</section>
+
+<section class="band" style="padding-top:0">
+  <div class="head"><h2>Bring your own brain</h2><p>Use a plan or key you already have. Mikuda itself is free and has no account.</p></div>
+  <table class="stack">
+    <thead><tr><th>Brain</th><th>What you need</th><th>Where your request and screen go</th></tr></thead>
+    <tbody>
+      <tr><td>Claude Code</td><td data-l="Needs">Your Claude plan</td><td data-l="Goes to">Anthropic</td></tr>
+      <tr><td>Claude API<span class="tag">Early</span></td><td data-l="Needs">Your own key</td><td data-l="Goes to">Anthropic</td></tr>
+      <tr><td>Codex<span class="tag">Early</span></td><td data-l="Needs">Your ChatGPT plan</td><td data-l="Goes to">OpenAI</td></tr>
+      <tr><td>Gemini Live<span class="tag">Early</span></td><td data-l="Needs">Your own key</td><td data-l="Goes to">Google, as a live picture while a task runs</td></tr>
+      <tr><td>Local model<span class="tag">Early</span></td><td data-l="Needs">A model file and llama.cpp</td><td data-l="Goes to">Nowhere. It stays on your PC</td></tr>
+      <tr><td>No brain</td><td data-l="Needs">Nothing</td><td data-l="Goes to">Nowhere. Everyday commands still work</td></tr>
+    </tbody>
+  </table>
+  <p class="small quiet" style="margin-top:18px">Early means built, but not yet tested enough on real computers. Claude Code is the one tested most.</p>
+</section>
+
+<section class="band get" id="download">
+  <div class="head"><h2>Download Mikuda</h2><p>This is a beta. Expect mistakes, and check its work.</p></div>
+  <div class="os">
+    <div><h3>Windows</h3><p>Windows 10 or 11, 64-bit. The installer is {{size}} MB and needs no administrator. The voice is a separate 564 MB download, if you want it.</p><a class="btn" href="/download/Mikuda-Setup.exe" download>{{windows}}Download for Windows</a><p class="small quiet">Version {{version}}. SHA-256: <code>{{hash}}</code></p></div>
+    <div class="off"><h3>Mac</h3><p>Coming soon. It does not work on Mac yet, so there is no file to download.</p></div>
+    <div class="off"><h3>Linux</h3><p>Planned, after Mac.</p></div>
+  </div>
+  <ol class="steps">
+    <li><h3>Run the installer</h3><p class="quiet">The beta is not signed, so Windows may say it does not know this app. If you got it from this page, choose More info, then Run anyway.</p></li>
+    <li><h3>Follow the short setup</h3><p class="quiet">Choose a brain, read what is sent, and press Download to get the voice.</p></li>
+    <li><h3>Try something small</h3><p class="quiet">Type “open calculator”. When the voice is there, quit Mikuda, open it again, hold Ctrl + Space and say it.</p></li>
+  </ol>
+</section>
+
+<section class="band faq" id="questions">
+  <h2>Questions</h2>
+  <div>
+    <details open><summary>Does Mikuda listen all the time?</summary><p>No. The microphone opens while you hold the talk key. If you turn on “Hey Mikuda”, it also listens for its name, and that happens on your PC.</p></details>
+    <details><summary>Is my voice sent anywhere?</summary><p>Speech is turned into text on your PC. The exception is Sarvam, a cloud service for Bangla that you can choose yourself with your own key. Private mode blocks every cloud service.</p></details>
+    <details><summary>What does the brain see?</summary><p>With a cloud brain, your request goes to its maker, with the text and pictures of your screen that the task needs. With a local model nothing leaves your PC. You see this before you choose.</p></details>
+    <details><summary>Does it speak Bangla?</summary><p>Everyday commands work in Bangla, with a Bangla speech model on your PC or with Sarvam. Spoken Bangla answers need a Sarvam key. This part is new and needs more testing.</p></details>
+    <details><summary>Is it open source?</summary><p>Mikuda has the MIT license, and the code will be opened on GitHub later. It is not public yet.</p></details>
+    <details><summary>How do I remove it?</summary><p>Windows Settings, Apps, Mikuda, Uninstall. It asks if you also want to delete its voice files, settings and history.</p></details>
+  </div>
+</section>
+
+<section class="band last">
+  <img src="/img/mikuda-idle.png" width="600" height="600" loading="lazy" alt="">
+  <h2>Meet Mikuda</h2>
+  <a class="btn" href="/download/Mikuda-Setup.exe" download>{{windows}}Download for Windows</a>
+</section>
+</main>
+{{foot}}

@@ -639,6 +639,7 @@ body.quick .ways button svg { display: none; }
 
       <section class="part" id="part-voice">
         <h2>Voice</h2>
+        <div class="filesbox" id="setfiles"></div>
         <div class="card">
           <div class="switch"><span>Wake word<br><span class="quiet small">Say "Mikuda" to start talking.</span></span><button id="wake" type="button" role="switch" aria-checked="false" aria-label="Wake word"></button></div>
           <div class="switch"><span>Speak answers<br><span class="quiet small">Replies are read out loud.</span></span><button id="speak" type="button" role="switch" aria-checked="false" aria-label="Speak answers"></button></div>
@@ -1840,6 +1841,41 @@ function voiceRows(card, withSpeak) {
   card.append(pick);
 }
 
+/* Whisper, the voice and the Voice ID model: one click fetches them all. */
+function filesBox() {
+  const box = el("div", "filesbox");
+  drawFiles(box);
+  return box;
+}
+function drawFiles(box) {
+  box.replaceChildren();
+  if (!setup) { return; }
+  const files = setup.voiceFiles;
+  if (!files && (setup.voice.ready || setup.system !== "Windows")) { return; }
+  const card = el("div", "card");
+  const row = el("div", "switch");
+  const words = el("span", "grow");
+  const right = el("div", "row");
+  if (!files) {
+    words.append(el("b", null, "The voice files are here"), el("br"), el("span", "quiet small", "Quit Mikuda from its tray icon and open it again to talk with it."));
+    right.append(stateMark("ok", "Ready"));
+  } else {
+    words.append(el("b", null, "Get the voice"), " ", el("span", "quiet small", files.size), el("br"),
+      el("span", "quiet small", "Mikuda needs these free files to hear and speak on this PC. They come from GitHub and Hugging Face, and each one is checked. Without them you can type."));
+    const down = files.download;
+    if (down && !down.problem) {
+      const part = down.total ? Math.floor(down.got * 100 / down.total) : 0;
+      right.append(el("span", "quiet small", "Downloading " + part + "%"), smallButton("Stop", () => change("voice-files", "stop")));
+    } else {
+      if (down) { words.append(el("br"), el("span", "state no", down.problem)); }
+      right.append(smallButton("Download", async () => { if (await change("voice-files", "start") != null) { pollHearing(); } }, "main"));
+    }
+  }
+  row.append(words, right);
+  card.append(row);
+  box.append(card);
+}
+
 /* Speech to text: which model hears you. Nothing downloads until asked. */
 let hearPoll = null;
 function smallButton(label, then, className) {
@@ -1891,12 +1927,15 @@ function drawHearing(box) {
       if (setup.keys.sarvam && model.problem) { box.append(el("p", "small", model.problem)); }
     }
   }
+  const pack = setup.voiceFiles && setup.voiceFiles.download;
+  if (pack && !pack.problem) { going = true; }
   clearTimeout(hearPoll);
   if (going) { hearPoll = setTimeout(pollHearing, 1000); }
 }
 async function pollHearing() {
   const got = await get("setup");
   if (got) { setup = got; }
+  document.querySelectorAll(".filesbox").forEach(drawFiles);
   document.querySelectorAll(".hearbox").forEach(drawHearing);
 }
 function addModelBox() {
@@ -1931,7 +1970,7 @@ function voiceStep() {
   const box = el("div");
   const card = el("div", "card");
   voiceRows(card, true);
-  box.append(card, el("h3", null, "Speech to text"), hearingBox(), el("p", "quiet small", "A new talk key or voice is used from the next start. With a model on this PC, your sound never leaves it. You can add your own model later in Settings, Voice."));
+  box.append(filesBox(), card, el("h3", null, "Speech to text"), hearingBox(), el("p", "quiet small", "A new talk key or voice is used from the next start. With a model on this PC, your sound never leaves it. You can add your own model later in Settings, Voice."));
   return box;
 }
 
@@ -2073,6 +2112,7 @@ function fillSettings() {
   const voice = $("setvoice");
   voice.replaceChildren();
   voiceRows(voice);
+  drawFiles($("setfiles"));
   drawHearing($("setears"));
   $("setearsadd").replaceChildren(addModelBox());
   const privacy = $("setprivate");

@@ -82,6 +82,8 @@ pub struct World {
     pub folder: Option<PathBuf>,
     /// Whether Voice ID is built here. Its model is then in the folder too.
     pub knows_voices: bool,
+    /// Unpack with the real system, into a temporary folder.
+    pub real_unpack: bool,
     /// Seconds since 1970.
     pub calendar: u64,
     /// Seconds since midnight.
@@ -195,6 +197,7 @@ impl Pretend {
             opened_microphone: 0,
             folder: None,
             knows_voices: false,
+            real_unpack: false,
             calendar: 1_800_000_000,
             local_time: 10 * 3600,
             open: Vec::new(),
@@ -460,6 +463,18 @@ impl System for Pretend {
     fn big_folder(&self) -> Option<PathBuf> {
         let world = self.world();
         world.folder.clone().filter(|_| world.knows_voices)
+    }
+
+    fn unpack(&self, archive: &Path, names: &[String], into: &Path) -> Result<(), String> {
+        if self.world().real_unpack {
+            return crate::system::current().unpack(archive, names, into);
+        }
+        for name in names {
+            let file = into.join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "unpacked").unwrap();
+        }
+        Ok(())
     }
 
     fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, String> {

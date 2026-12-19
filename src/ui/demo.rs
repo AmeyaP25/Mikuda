@@ -393,5 +393,26 @@ pub fn pictures(system: &dyn System, folder: &str) -> Result<(), String> {
         .save_png(&file)
         .map_err(|_| failed())?;
     println!("Wrote {}", file.display());
+    // The character alone, large and see-through, for the website.
+    for mood in STATES {
+        let name = format!("mikuda-{mood:?}.png").to_lowercase();
+        let file = Path::new(folder).join(name);
+        large(mood)
+            .ok_or_else(failed)?
+            .save_png(&file)
+            .map_err(|_| failed())?;
+        println!("Wrote {}", file.display());
+    }
     Ok(())
+}
+
+fn large(mood: Mood) -> Option<Pixmap> {
+    let s = 5.0;
+    let mut pixels = Pixmap::new(600, 600)?;
+    let face = Face {
+        beat: 130,
+        ..Face::default()
+    };
+    character(&mut pixels, (300.0, 300.0), 90.0 * s, mood, face, s);
+    Some(pixels)
 }

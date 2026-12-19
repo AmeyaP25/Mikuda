@@ -4,6 +4,20 @@ Mikuda is built with the libraries below. Each keeps its own license. Where a li
 
 Made from `cargo metadata` for Windows, Mac and Linux together. Make it again when a library is added.
 
+## The installer, and the voice files
+
+The Windows installer is made with NSIS 3.13 (zlib/libpng license, https://nsis.sourceforge.io).
+
+These are not in the installer. Mikuda gets them from their makers when the user presses Download:
+
+| What | License | Source |
+|---|---|---|
+| whisper.cpp | MIT | https://github.com/ggml-org/whisper.cpp |
+| Whisper base.en model | MIT | https://huggingface.co/ggerganov/whisper.cpp |
+| sherpa-onnx 2.0.4 | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
+| Kokoro voice (kokoro-multi-lang-v1_0), without its `espeak-ng-data` | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models |
+| 3D-Speaker CAM++ voice model | Apache-2.0 | https://github.com/modelscope/3D-Speaker |
+
 ## Libraries in the program
 
 | Library | Version | License | Source |

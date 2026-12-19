@@ -387,6 +387,11 @@ pub fn stop(id: &str) {
     }
 }
 
+/// Whether it is downloading now.
+pub fn is_going(id: &str) -> bool {
+    progress(id).is_some_and(|progress| progress.problem.is_none())
+}
+
 /// Start downloading one of ours, beside everything else.
 pub fn download(system: Arc<dyn System>, id: &str) -> Result<(), String> {
     let model = find(&*system, id).ok_or("I do not know that model.")?;
@@ -397,6 +402,21 @@ pub fn download(system: Arc<dyn System>, id: &str) -> Result<(), String> {
     if to.is_file() {
         return Err("It is downloaded already.".into());
     }
+    // The voice files bring the English model too.
+    if id == FIRST && is_going(super::pack::PACK) {
+        return Err("It is coming with the voice files already.".into());
+    }
+    begin(id, model.size, move |stop, tell| {
+        grab(url, &to, model.size, sha256, stop, tell)
+    })
+}
+
+/// Run a download beside everything else, with its progress under this name.
+pub(super) fn begin(
+    id: &str,
+    total: u64,
+    work: impl FnOnce(&AtomicBool, &dyn Fn(u64)) -> Result<(), String> + Send + 'static,
+) -> Result<(), String> {
     let stop = Arc::new(AtomicBool::new(false));
     {
         let mut going = going();
@@ -407,7 +427,7 @@ pub fn download(system: Arc<dyn System>, id: &str) -> Result<(), String> {
             return Err("It is downloading already.".into());
         }
         let progress = Progress {
-            total: model.size,
+            total,
             ..Progress::default()
         };
         let entry = Going {
@@ -423,9 +443,7 @@ pub fn download(system: Arc<dyn System>, id: &str) -> Result<(), String> {
                 going.progress.got = got;
             }
         };
-        let done = fetch(url, &mut |reader| {
-            save(reader, &to, model.size, sha256, &stop, &tell)
-        });
+        let done = work(&stop, &tell);
         let mut going = going();
         match done {
             // Done: the file itself now says it is there.
@@ -438,6 +456,20 @@ pub fn download(system: Arc<dyn System>, id: &str) -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+/// Fetch a file, check it and put it in its place.
+pub(super) fn grab(
+    url: &str,
+    to: &Path,
+    size: u64,
+    sha256: &str,
+    stop: &AtomicBool,
+    tell: &dyn Fn(u64),
+) -> Result<(), String> {
+    fetch(url, &mut |reader| {
+        save(reader, to, size, sha256, stop, tell)
+    })
 }
 
 /// Ask for the file and hand its bytes on.
@@ -458,7 +490,7 @@ fn fetch(
 }
 
 /// Write it beside its place, check it, and only then put it in its place.
-fn save(
+pub(super) fn save(
     from: &mut dyn Read,
     to: &Path,
     size: u64,

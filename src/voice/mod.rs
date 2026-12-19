@@ -7,6 +7,7 @@
 pub mod heard;
 pub mod models;
 pub mod mouth;
+pub mod pack;
 mod sarvam;
 pub mod settings;
 mod sounds;

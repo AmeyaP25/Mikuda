@@ -24,6 +24,8 @@ Two Mikudas would fight over the mouse. A second start either says "Mikuda is ru
 - In N6 it may open in Microsoft Edge without an address bar, on the second monitor if there is one.
 - **Phase 8, Windows:** Mikuda's own window with WebView2, a tray icon and a quick panel. Closing it hides it; Quit in the tray or the page closes Mikuda. Without `WebView2Loader.dll` beside the program, or without the WebView2 runtime, it is Edge as in N6.
 - **Phase 9, settings by words:** said or typed, the same rule. Words may only make Mikuda safer or more private: private mode on, spoken replies on or off, wake word off, the voice, the look, start with Windows, show only, answer only, the local brain, and Voice ID on once the voice is learned (11d). Voice ID off, learning or deleting the voice, private mode off, a cloud brain, "use my mouse", wake word on and a new talk key need a click: nothing changes, and the window opens the place to click. Only whole, clear sentences count; the rest goes on as a request.
+- **Starting Mikuda again** while it runs shows the window that is there. There is only ever one.
+- **The installer** (`installer/`) puts Mikuda in `%LOCALAPPDATA%\Programs\Mikuda` for this user only. Uninstalling keeps settings, history and voice files unless the user says Yes to deleting them.
 - Show the state, each request, each reply, what it is doing, and how long it took. Keep the last 200 lines.
 - **It cannot say yes to a risky action.** It says "Look at Mikuda to confirm".
 - Use our own colours, **not the orange of the old page**.

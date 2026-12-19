@@ -40,6 +40,7 @@ use crate::{
     voice::{
         self, Controls,
         models::{self, Kind},
+        pack,
         settings::TalkKey,
     },
     web::{self, Web},
@@ -677,6 +678,7 @@ impl Window {
                 "sarvam": found(Key::Sarvam),
             },
             "hearing": hearing(system),
+            "voiceFiles": voice_files(system),
             "shared": settings::get(system, "shared").as_deref() == Some("screen"),
             "microphone": system.microphone_allowed(),
             "voice": {
@@ -1171,6 +1173,11 @@ impl Window {
                 Err(why) => Answer::text(409, &why),
             },
             ("hearing-download", id) => answered(models::download(system.clone(), id)),
+            ("voice-files", "stop") => {
+                models::stop(pack::PACK);
+                Answer::text(200, "")
+            }
+            ("voice-files", _) => answered(pack::download(system.clone())),
             ("hearing-stop", id) => {
                 models::stop(id);
                 Answer::text(200, "")
@@ -1229,6 +1236,17 @@ impl Window {
             _ => Answer::text(404, "Not here."),
         }
     }
+}
+
+/// What hearing and speaking still need. Null when all of it is there.
+fn voice_files(system: &dyn System) -> Value {
+    let size = pack::size(system);
+    if size == 0 {
+        return Value::Null;
+    }
+    let download = models::progress(pack::PACK)
+        .map(|going| json!({"got": going.got, "total": going.total, "problem": going.problem}));
+    json!({"size": models::size_in_words(size), "download": download})
 }
 
 /// The speech models, for the settings and the first setup.

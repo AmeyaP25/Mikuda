@@ -131,6 +131,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
         match system.only_one(toggle) {
             Some(close_asked) => close_asked,
             None if toggle => return Ok(()),
+            None if mode == Mode::App && system.show_running() => return Ok(()),
             None => return Err("Mikuda is running already.".into()),
         }
     };

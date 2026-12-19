@@ -118,7 +118,11 @@ pub(super) fn text_value(key: &str, name: &str) -> Option<String> {
 /// What starts Mikuda when the user signs in.
 fn run_line() -> Option<String> {
     let program = env::current_exe().ok()?;
-    Some(format!("\"{}\" app", program.display()))
+    // With no terminal window, as run.bat does.
+    Some(format!(
+        "conhost.exe --headless \"{}\" app",
+        program.display()
+    ))
 }
 
 /// Whether Windows starts this very program when the user signs in.

@@ -362,6 +362,10 @@ pub trait System: Send + Sync {
     fn big_folder(&self) -> Option<PathBuf> {
         None
     }
+    /// Take these files, by their names inside it, out of an archive.
+    fn unpack(&self, _archive: &Path, _names: &[String], _into: &Path) -> Result<(), String> {
+        Err("Unpacking is not built on this system yet.".into())
+    }
     /// Where Mikuda keeps its own small files.
     fn data_folder(&self) -> Option<PathBuf> {
         None
@@ -404,6 +408,11 @@ pub trait System: Send + Sync {
     /// asked to close.
     fn only_one(&self, _close: bool) -> Option<CloseAsked> {
         Some(Box::new(|| false))
+    }
+    /// Bring the window of the Mikuda that runs already to the front. False
+    /// if it has none.
+    fn show_running(&self) -> bool {
+        false
     }
     /// Open the app window at the first address; `quick` is the quick
     /// panel's. True when it is Mikuda's own window with a tray icon,

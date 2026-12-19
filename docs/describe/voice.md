@@ -18,6 +18,8 @@ Phase N5. Everything runs on this PC, unless the user chooses Sarvam for Bangla 
 
 Switches: wake word on or off, speak replies on or off, girl or boy voice, only answer to my voice (section 9). Follow-ups need the wake word switched on.
 
+**Get the voice** (`src/voice/pack.rs`): one click in the setup or Settings > Voice gets every missing file from GitHub and Hugging Face, 564 MB in all. Each has a fixed size and SHA-256 in the program, and only the files named there are unpacked, never `espeak-ng-data` (GPL). Nothing is downloaded without the click.
+
 ## 2. Microphone
 
 - 16,000 samples a second, one channel, in pieces of 20 ms. Change the sound from whatever the device gives.
