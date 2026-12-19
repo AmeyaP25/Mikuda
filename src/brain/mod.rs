@@ -433,8 +433,10 @@ fn about(acts: bool) -> String {
          - For a drawing or a design, plan the whole of it from one look at the reference and \
          the canvas: work out every place yourself (such as the 12 numbers around a clock \
          face, every tick and both hands) and send it all in one act with steps, up to 50, \
-         each click or drag at its place on that same picture. Look again only to check the \
-         result, then fix what is wrong in one more act.\n\
+         each click or drag at its place on that same picture. Name a click or drag on an \
+         empty place of a canvas \"canvas\". Look again only to check the result, then fix \
+         what is wrong in one more act. Do not click through layers one by one: select what \
+         you need in one act.\n\
          - Each picture comes with a list of the things in the front window from Windows, with \
          their exact places. Click at those places when the thing is listed; use the picture for \
          the rest. When the job is about how something looks, look with size 1568.\n\

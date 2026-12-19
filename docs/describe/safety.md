@@ -122,7 +122,7 @@ Models normally click by **position**, and a position has no name. So a click on
 1. Every click must say what it clicks, in a few words. Refuse a click with no name.
 2. Before clicking, ask Windows (UI Automation) for the real name of what is at that point. Wait at most about 100 ms.
 3. Ask for Confirm if **either** name is risky.
-4. If Windows knows no name, use the model's. If the two clearly disagree, take a new screenshot and let the model look again.
+4. If Windows knows no name, use the model's. If the two clearly disagree, take a new screenshot and let the model look again. **[new, 2026-12-19, for speed]** Except a click the model names "canvas" (or artboard, drawing area, frame area, empty area): on a drawing surface Windows names the layer under the point, so another name is no sign of a wrong place. Rule 3 still holds: a risky name from Windows there still asks for Confirm.
 
 Never trust only the model's name: a page could trick it into calling "Pay" something else.
 

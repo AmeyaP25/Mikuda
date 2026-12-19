@@ -297,6 +297,20 @@ fn targets(shot: &Shot, action: &Action) -> Result<Vec<(i32, i32)>, Trouble> {
         .collect()
 }
 
+/// An empty place on a drawing surface, such as Figma's canvas. What
+/// Windows names there is a layer or the page under it, so another name is no
+/// sign of a wrong place. A risky name there still asks for Confirm.
+fn surface(name: &str) -> bool {
+    const SURFACES: [&str; 5] = [
+        "canvas",
+        "artboard",
+        "drawing area",
+        "frame area",
+        "empty area",
+    ];
+    SURFACES.contains(&name.trim().to_lowercase().as_str())
+}
+
 /// Whether two names for one thing have no word in common.
 pub fn disagree(model: &str, windows: &str) -> bool {
     let words = |name: &str| -> Vec<String> {
@@ -356,6 +370,7 @@ fn needs_confirm(
             } else if reason || risk::risky_name(name) {
                 Some(format!("Click \"{}\"", short(name)))
             } else if matches!(request.action, Action::Click { .. })
+                && !surface(name)
                 && real.first().is_some_and(|real| disagree(name, real))
             {
                 return refused(format!(

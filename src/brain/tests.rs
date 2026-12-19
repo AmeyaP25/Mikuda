@@ -1809,3 +1809,40 @@ fn show_only_still_looks_again_before_a_later_place() {
     };
     assert!(crate::hands::later_points(&steps));
 }
+
+#[test]
+fn a_click_on_a_canvas_is_not_refused_for_the_layer_under_it() {
+    use crate::screen::Rect;
+    let rig = rig();
+    // The middle of the picture: a layer of the design, as Figma names it.
+    rig.desk.world().names = vec![(
+        Rect {
+            x: 590,
+            y: 340,
+            width: 100,
+            height: 40,
+        },
+        "Label1".into(),
+    )];
+    let look = hands::read("look", &json!({}));
+    rig.hands.run(rig.ticket, look).unwrap();
+    let canvas = json!({"action": "click", "picture": 1, "x": 0.5, "y": 0.5, "name": "canvas"});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("act", &canvas))
+        .unwrap();
+    assert!(answer.text.starts_with("Done"), "{}", answer.text);
+    assert_eq!(clicks(&rig.desk), 1);
+    // A button by another name is still refused.
+    let button = json!({"action": "click", "picture": 2, "x": 0.5, "y": 0.5, "name": "Save"});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("act", &button))
+        .unwrap();
+    assert!(
+        answer.text.contains("Windows calls that"),
+        "{}",
+        answer.text
+    );
+    assert_eq!(clicks(&rig.desk), 1);
+}
