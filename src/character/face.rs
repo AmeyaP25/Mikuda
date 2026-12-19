@@ -96,15 +96,14 @@ pub fn character(pixels: &mut Pixmap, at: (f32, f32), width: f32, mood: Mood, fa
         props::headphones(pixels, head, k);
     }
     let shown = match fun {
-        Some(Fun::Music) => Look::Closed,
-        Some(Fun::Happy | Fun::Dance) => Look::Smiling,
+        Some(Fun::Music | Fun::Happy | Fun::Dance) => Look::Smiling,
         Some(Fun::Sleepy) => Look::Sleepy,
         _ => Look::Mood(mood, face.blink),
     };
     eyes(pixels, between, shown, k);
     let middle = (between.0, between.1 - 20. * k);
     match fun {
-        Some(Fun::Happy | Fun::Dance) => props::cheeks(pixels, middle, k),
+        Some(Fun::Music | Fun::Happy | Fun::Dance) => props::cheeks(pixels, middle, k),
         Some(Fun::Cool) => props::sunglasses(pixels, middle, k),
         _ => {}
     }
@@ -119,8 +118,6 @@ pub fn character(pixels: &mut Pixmap, at: (f32, f32), width: f32, mood: Mood, fa
 #[derive(Clone, Copy)]
 enum Look {
     Mood(Mood, bool),
-    /// Shut and content, listening to music.
-    Closed,
     /// Smiling arcs.
     Smiling,
     /// Nearly shut.
@@ -175,10 +172,6 @@ fn eyes(pixels: &mut Pixmap, head: (f32, f32), look: Look, k: f32) {
         };
         let (mood, blink) = match look {
             Look::Mood(mood, blink) => (mood, blink),
-            Look::Closed => {
-                arc(pixels, -2., 3.);
-                continue;
-            }
             Look::Smiling => {
                 arc(pixels, 3., -5.);
                 continue;

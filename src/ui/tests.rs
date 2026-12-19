@@ -721,3 +721,43 @@ fn the_notch_stays_at_the_top_and_its_stop_and_face_work() {
             .contains(&Piece::Character)
     );
 }
+
+#[test]
+fn a_song_shows_on_the_bar_while_mikuda_dances_and_work_comes_first() {
+    let mut rig = rig();
+    {
+        let mut world = rig.desk.world();
+        world.others_playing = true;
+        world.now_playing = Some(crate::system::Playing {
+            title: "Paper Lanterns".into(),
+            artist: "Band".into(),
+            cover: None,
+            paused: false,
+        });
+    }
+    // The sound is looked at beside the window thread, every 2 s.
+    let mut shown = None;
+    for _ in 0..200 {
+        rig.pass(Duration::from_secs(2));
+        thread::sleep(ms(5));
+        shown = rig.ui.drawn_bar.as_ref().map(|(words, _)| words.clone());
+        if shown
+            .as_ref()
+            .is_some_and(|words| words.kind == Kind::Music)
+        {
+            break;
+        }
+    }
+    let words = shown.expect("the song is on the bar");
+    assert_eq!(words.kind, Kind::Music);
+    assert_eq!(words.main, "Paper Lanterns");
+    assert!(matches!(rig.ui.fun, Some(Fun::Music | Fun::Dance)));
+    let (_, bar) = rig.ui.drawn_bar.as_ref().unwrap();
+    assert!(bar.buttons.is_empty(), "a song has nothing to stop");
+
+    // Work hides the song and the dance at once.
+    let _ticket = rig.work();
+    let (words, _) = rig.ui.drawn_bar.as_ref().unwrap();
+    assert_ne!(words.kind, Kind::Music);
+    assert_eq!(rig.ui.fun, None);
+}

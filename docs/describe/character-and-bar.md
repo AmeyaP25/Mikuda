@@ -35,7 +35,7 @@ Only while idle, and only the look changes. Any other mood hides them at once. S
 
 | Face | Looks like | When | Bar, once |
 |---|---|---|---|
-| Music | Headphones, closed eyes, nodding, notes | Another app plays sound for 4 s; off 8 s after it stops | "Vibing to your song 🎶" |
+| Music | Headphones, happy eyes and cheeks, a little dance (nod and swing), notes. The bar shows the song: its cover, its name and moving sound bars, under the cloud or in the notch, and only while idle | Another app plays sound for 4 s; off 8 s after it stops | "Vibing to your song 🎶", only when Windows does not say which song |
 | Dance | Smiling eyes, cheeks, swinging and hopping, notes (headphones if music plays) | "dance", "নাচো": 12 s. Music for over a minute: 15 s each minute | The answer |
 | Happy | Smiling eyes, pink cheeks, little jumps | 5 s after work went well; "thank you", "ধন্যবাদ": 6 s | "You're welcome! 😊" |
 | Sleepy | Nearly shut eyes, Z's, slow breathing | 10 minutes unused; "go to sleep". Wakes on mouse over it, listening or typing | "Zzz… call me when you need me" |

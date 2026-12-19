@@ -35,6 +35,10 @@ windows = { version = "0.101", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Variant",
     "Win32_UI_Accessibility",
+    # What is playing, for the music faces.
+    "Foundation",
+    "Media_Control",
+    "Storage_Streams",
 ] }
 # Our own window (phase 8): WebView2 through webview2-com, MIT. It brings an
 # older `windows`, named here for its types.

@@ -6,7 +6,7 @@ use std::time::Duration;
 /// A fun face, shown only while Mikuda is idle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fun {
-    /// Headphones on, eyes closed, nodding to the beat.
+    /// Headphones on, happy eyes, a little dance to the beat.
     Music,
     /// Smiling eyes and pink cheeks.
     Happy,

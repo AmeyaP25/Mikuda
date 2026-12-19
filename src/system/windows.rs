@@ -8,6 +8,7 @@ mod files;
 mod input;
 mod job;
 mod library;
+mod media;
 mod names;
 mod native_window;
 mod open;
@@ -197,6 +198,10 @@ impl System for Windows {
 
     fn others_playing(&self) -> bool {
         sound::others_playing()
+    }
+
+    fn now_playing(&self, cover: bool) -> Option<crate::system::Playing> {
+        media::now_playing(cover)
     }
 
     fn can_hear_playing(&self) -> bool {

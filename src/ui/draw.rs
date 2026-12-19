@@ -5,11 +5,15 @@ use std::f32::consts::TAU;
 use cosmic_text::{
     Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, Wrap,
 };
-use tiny_skia::{Path, PathBuilder, Pixmap, PremultipliedColorU8, Transform};
+use tiny_skia::{
+    FillRule, FilterQuality, Paint, Path, PathBuilder, Pattern, Pixmap, PremultipliedColorU8,
+    SpreadMode, Transform,
+};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{
     layout::{self, Button, Kind},
+    song::Cover,
     wording,
 };
 use crate::{
@@ -198,8 +202,10 @@ pub struct Words {
     pub typed: String,
     /// Whether Resume is offered.
     pub resume: bool,
-    /// Where the jumping dots are, in thousandths.
+    /// Where the jumping dots or the sound bars are, in thousandths.
     pub beat: u16,
+    /// A song's cover, for music.
+    pub cover: Option<Cover>,
 }
 
 impl Words {
@@ -208,6 +214,7 @@ impl Words {
         match self.kind {
             Kind::Busy if self.mood == Mood::Thinking => layout::DOTS,
             Kind::Asking => layout::RING,
+            Kind::Music => layout::COVER,
             _ => 0.0,
         }
     }
@@ -242,6 +249,18 @@ pub fn bar(
         ring(&mut pixels, (left + 8.0 * s, row), words.ring, AMBER, s);
         left += layout::RING * s;
     }
+    if words.kind == Kind::Music {
+        let radius = 14.0 * s;
+        cover(
+            &mut pixels,
+            words.cover.as_ref(),
+            (left + radius - 4.0 * s, row),
+            radius,
+        );
+        left += layout::COVER * s - 4.0 * s;
+        let end = w - layout::EDGE * s + 4.0 * s;
+        sound_bars(&mut pixels, (end, row), words.beat, s);
+    }
     let dots = words.kind == Kind::Busy && words.mood == Mood::Thinking;
     // Words stop before the first button.
     let right = bar
@@ -249,6 +268,12 @@ pub fn bar(
         .iter()
         .map(|(_, r)| (r.x - bar.area.x) as f32)
         .fold(w - 8.0 * s, f32::min);
+    // A song's name stops before its sound bars.
+    let right = if words.kind == Kind::Music {
+        right.min(w - (layout::SOUND_BARS + 18.0) * s)
+    } else {
+        right
+    };
     let after = if dots { layout::DOTS + 8.0 } else { 8.0 };
     let room = right - left - after * s;
 
@@ -381,6 +406,73 @@ pub fn notch_face(pixels: &mut Pixmap, bar: &layout::Bar, mood: Mood, face: Face
     let cloud = place.width.min(place.height) as f32 * 0.86;
     let small = s * cloud / (layout::CLOUD * s);
     character(pixels, centre, cloud, mood, face, small);
+}
+
+/// A song's cover in a circle, or a note on blue when there is none.
+fn cover(pixels: &mut Pixmap, cover: Option<&Cover>, middle: (f32, f32), radius: f32) {
+    let circle = PathBuilder::from_circle(middle.0, middle.1, radius);
+    let Some(Cover(picture)) = cover else {
+        fill(pixels, circle, BLUE);
+        let mut note = PathBuilder::new();
+        let r = radius;
+        note.move_to(middle.0 - 0.15 * r, middle.1 + 0.3 * r);
+        note.line_to(middle.0 - 0.15 * r, middle.1 - 0.45 * r);
+        note.line_to(middle.0 + 0.35 * r, middle.1 - 0.3 * r);
+        line(pixels, note.finish(), WHITE, 0.14 * r);
+        let head = PathBuilder::from_circle(middle.0 - 0.3 * r, middle.1 + 0.32 * r, 0.2 * r);
+        fill(pixels, head, WHITE);
+        return;
+    };
+    let Some(circle) = circle else {
+        return;
+    };
+    let side = picture.width().max(1) as f32;
+    let k = 2.0 * radius / side;
+    let transform =
+        Transform::from_scale(k, k).post_translate(middle.0 - radius, middle.1 - radius);
+    let paint = Paint {
+        shader: Pattern::new(
+            (**picture).as_ref(),
+            SpreadMode::Pad,
+            FilterQuality::Bilinear,
+            1.0,
+            transform,
+        ),
+        anti_alias: true,
+        ..Paint::default()
+    };
+    pixels.fill_path(
+        &circle,
+        &paint,
+        FillRule::Winding,
+        Transform::identity(),
+        None,
+    );
+    line(
+        pixels,
+        PathBuilder::from_circle(middle.0, middle.1, radius),
+        Color::rgba(255, 255, 255, 40),
+        1.0,
+    );
+}
+
+/// Five bars that move like music, their right end at `end`.
+fn sound_bars(pixels: &mut Pixmap, end: (f32, f32), beat: u16, s: f32) {
+    let turn = f32::from(beat) / 1000.0 * TAU;
+    let (width, gap) = (3.0 * s, 3.4 * s);
+    for bar in 0..5_u8 {
+        let n = f32::from(bar);
+        // Each bar its own speed, so they never move together.
+        let wave = ((turn * (1.0 + n * 0.37) + n * 1.9).sin() + 1.0) / 2.0;
+        let height = (5.0 + 13.0 * wave) * s;
+        let x = end.0 - (5.0 - n) * (width + gap);
+        let light = Color::rgba(130, 214, 255, 230);
+        fill(
+            pixels,
+            round(x, end.1 - height / 2.0, width, height, width / 2.0),
+            light,
+        );
+    }
 }
 
 /// The time that is left, as a ring that runs down from the top.

@@ -25,6 +25,11 @@ const GAP: f32 = 10.0;
 /// Room for the jumping dots or the ring, with the space to the words.
 pub const DOTS: f32 = 28.0;
 pub const RING: f32 = 26.0;
+/// Room for a song's cover before its name, and for the sound bars after it.
+pub const COVER: f32 = 36.0;
+pub const SOUND_BARS: f32 = 34.0;
+/// A song's bar is never narrower than this, so it looks like a player.
+const MUSIC_LEAST: f32 = 250.0;
 /// The first place is in the middle at the top, where a notch would be, this
 /// far down.
 const FIRST_DOWN: f32 = 12.0;
@@ -60,6 +65,8 @@ pub enum Kind {
     Asking,
     /// What the brain says.
     Reply,
+    /// The song another app plays: its cover, its name and moving bars.
+    Music,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -135,6 +142,7 @@ pub fn bar(
         Kind::Stopped => EDGE,
         Kind::Asking => 224.0 + GAP,
         Kind::Paused | Kind::Message if resume => 124.0 + GAP,
+        Kind::Music => SOUND_BARS + 22.0,
         _ => 38.0 + GAP,
     };
     let widest = px(widest, scale).min(free.width);
@@ -142,6 +150,11 @@ pub fn bar(
         widest
     } else {
         (text.ceil() as i32 + 2 + px(EDGE + after, scale)).min(widest)
+    };
+    let width = if kind == Kind::Music {
+        width.max(px(MUSIC_LEAST, scale).min(widest))
+    } else {
+        width
     };
     let middle = at.0 + px(CENTRE.0, scale);
     let left = match held {
@@ -223,7 +236,8 @@ fn buttons(kind: Kind, resume: bool, area: Rect, scale: f32) -> Vec<(Button, Rec
         height: p(32.0),
     };
     let mut buttons = Vec::new();
-    if kind != Kind::Stopped {
+    // A song is only shown: nothing to stop.
+    if !matches!(kind, Kind::Stopped | Kind::Music) {
         buttons.push((Button::Stop, place(6.0, 32.0)));
     }
     match kind {
@@ -319,7 +333,7 @@ pub fn on_cloud(at: (i32, i32), scale: f32, x: i32, y: i32) -> bool {
 mod tests {
     use super::*;
 
-    const KINDS: [Kind; 7] = [
+    const KINDS: [Kind; 8] = [
         Kind::Stopped,
         Kind::Busy,
         Kind::Paused,
@@ -327,6 +341,7 @@ mod tests {
         Kind::Message,
         Kind::Asking,
         Kind::Reply,
+        Kind::Music,
     ];
     /// How wide the words are: none, short, and far too long.
     const TEXTS: [f32; 3] = [0.0, 70.0, 5000.0];
@@ -399,7 +414,8 @@ mod tests {
         let at = (800, 300);
         let first = bar(Kind::Busy, 60.0, false, at, screen(), 1.5, None);
         let held = first.area.x + first.area.width;
-        for (kind, text) in KINDS[1..].iter().flat_map(|k| TEXTS.map(|t| (*k, t))) {
+        let stops = KINDS[1..].iter().filter(|k| **k != Kind::Music);
+        for (kind, text) in stops.flat_map(|k| TEXTS.map(|t| (*k, t))) {
             let now = bar(kind, text, true, at, screen(), 1.5, Some(held));
             assert_eq!(now.buttons[0], first.buttons[0], "{kind:?} {text}");
         }

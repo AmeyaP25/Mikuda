@@ -7,6 +7,7 @@
 pub mod demo;
 pub mod draw;
 pub mod layout;
+pub mod song;
 pub mod wording;
 
 #[cfg(test)]
@@ -40,6 +41,7 @@ use crate::{
 };
 use draw::{Arrow, Words, Writer};
 use layout::{Button, Kind};
+use song::Song;
 
 /// Working turns back into thinking this long after the last click or key.
 const WORKING: Duration = Duration::from_millis(700);
@@ -1066,6 +1068,9 @@ impl Ui {
             State::Ready => Mood::Idle,
         };
         let fun = self.choose_fun(mood, now, said.is_some() || self.note.is_some());
+        let song = fun
+            .filter(|fun| matches!(fun, Fun::Music | Fun::Dance))
+            .and_then(|_| self.sound.song());
 
         let mut words = Words {
             kind: Kind::Busy,
@@ -1075,6 +1080,7 @@ impl Ui {
             typed: String::new(),
             resume: false,
             beat: (now.as_millis() % 1100 * 1000 / 1100) as u16,
+            cover: None,
         };
         let at_work = matches!(snapshot.state, State::Running);
         // Where a small box goes, and the one that is there.
@@ -1138,7 +1144,21 @@ impl Ui {
                     words.main = wording::JOB.into();
                     true
                 }
-                Mood::Idle => false,
+                Mood::Idle => match song {
+                    // The song another app plays, while Mikuda dances to it.
+                    Some(song) => {
+                        words.kind = Kind::Music;
+                        words.main = song.title;
+                        words.cover = song.cover;
+                        words.beat = if song.paused {
+                            250
+                        } else {
+                            (now.as_millis() % 1600 * 1000 / 1600) as u16
+                        };
+                        true
+                    }
+                    None => false,
+                },
                 Mood::Error => {
                     words.kind = Kind::Message;
                     words.main = problem.unwrap_or_default();
@@ -1203,7 +1223,7 @@ impl Ui {
             }
         };
         // Only thinking moves the dots, so nothing else is redrawn for them.
-        if mood != Mood::Thinking || words.kind != Kind::Busy {
+        if words.kind != Kind::Music && (mood != Mood::Thinking || words.kind != Kind::Busy) {
             words.beat = 0;
         }
         // In Background the bar always says where Mikuda is, and no cursor of
@@ -1426,6 +1446,7 @@ impl Ui {
                 typed: String::new(),
                 resume: false,
                 beat: 0,
+                cover: None,
             };
             let words = view.words.as_ref().unwrap_or(&empty);
             self.notch_drawn = draw::bar(self.writer.as_mut(), words, &place, s)
@@ -1616,7 +1637,8 @@ impl Ui {
         if let Some(started @ (Fun::Music | Fun::Sleepy)) = fun
             && self.noted != Some(started)
         {
-            if !busy_bar {
+            // With a song's name, the bar shows it instead.
+            if !busy_bar && (started != Fun::Music || self.sound.song().is_none()) {
                 self.say(started.note());
             }
             self.noted = Some(started);
@@ -1645,9 +1667,7 @@ impl Ui {
         let looked = std::thread::Builder::new()
             .name("sound".into())
             .spawn(move || {
-                sound
-                    .playing
-                    .store(system.others_playing(), Ordering::Relaxed);
+                sound.look(&*system);
                 sound.looking.store(false, Ordering::Relaxed);
             });
         if looked.is_err() {
@@ -1722,4 +1742,35 @@ const SOUND_LOOK: Duration = Duration::from_secs(2);
 struct Sound {
     playing: AtomicBool,
     looking: AtomicBool,
+    /// The song another app plays, as the system says.
+    song: Mutex<Option<Song>>,
+}
+
+impl Sound {
+    fn song(&self) -> Option<Song> {
+        self.song.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Look whether other apps play sound, and which song. The cover is read
+    /// only for a new song.
+    fn look(&self, system: &dyn System) {
+        let loud = system.others_playing();
+        self.playing.store(loud, Ordering::Relaxed);
+        let before = self.song();
+        let song = (loud || before.is_some())
+            .then(|| system.now_playing(false))
+            .flatten()
+            .map(|playing| {
+                let same = before
+                    .as_ref()
+                    .is_some_and(|b| b.same(&playing.title, &playing.artist));
+                let playing = if same {
+                    playing
+                } else {
+                    system.now_playing(true).unwrap_or(playing)
+                };
+                Song::new(playing, before.as_ref())
+            });
+        *self.song.lock().unwrap_or_else(|e| e.into_inner()) = song;
+    }
 }

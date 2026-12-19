@@ -47,6 +47,7 @@ fn view(mood: Mood, at: (i32, i32), s: f32, time: Duration) -> View {
         typed: String::new(),
         resume: false,
         beat: 0,
+        cover: None,
     };
     match mood {
         Mood::Idle => {}
@@ -245,6 +246,84 @@ fn cell(writer: &mut Writer, mood: Mood, shade: (u8, u8, u8), s: f32) -> Option<
     Some(cell)
 }
 
+/// A song playing: floating, then in the notch, on a dark and a light screen.
+fn music_sheet(writer: &mut Writer) -> Option<Pixmap> {
+    let s = 1.5;
+    let px = |points: f32| (points * s) as i32;
+    // A made-up cover: lanterns at dusk.
+    let mut art = Pixmap::new(96, 96)?;
+    art.fill(Color::from_rgba8(70, 60, 130, 255));
+    for (x, y, r) in [
+        (30.0, 40.0, 9.0),
+        (62.0, 28.0, 7.0),
+        (70.0, 64.0, 10.0),
+        (40.0, 72.0, 6.0),
+    ] {
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color_rgba8(255, 170, 80, 255);
+        if let Some(circle) = tiny_skia::PathBuilder::from_circle(x, y, r) {
+            art.fill_path(
+                &circle,
+                &paint,
+                tiny_skia::FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
+        }
+    }
+    let cover = Some(super::song::Cover(std::sync::Arc::new(art)));
+    let words = Words {
+        kind: Kind::Music,
+        mood: Mood::Idle,
+        main: "Paper Lanterns".into(),
+        ring: 0,
+        typed: String::new(),
+        resume: false,
+        beat: 300,
+        cover,
+    };
+    let (width, height) = (px(520.0), px(190.0));
+    let mut sheet = Pixmap::new(width as u32 * 2, height as u32 * 2)?;
+    for (column, shade) in [(14, 15, 18), (236, 238, 242)].into_iter().enumerate() {
+        for row in 0..2 {
+            let free = Rect {
+                x: column as i32 * width,
+                y: row * height,
+                width,
+                height,
+            };
+            let mut cell = Pixmap::new(width as u32, height as u32)?;
+            cell.fill(Color::from_rgba8(shade.0, shade.1, shade.2, 255));
+            put(&mut sheet, &cell, (free.x, free.y));
+            let wide = writer.width(&words.main, draw::BAR_WORDS * s, true) + words.more() * s;
+            let face = Face {
+                beat: 300,
+                fun: Some(Fun::Music),
+                headphones: true,
+                sway: 4,
+                ..Face::default()
+            };
+            if row == 0 {
+                let at = (free.x + (width - px(layout::ROOM.0)) / 2, free.y + px(20.0));
+                let place = layout::bar(Kind::Music, wide, false, at, free, s, None);
+                let bar = draw::bar(Some(writer), &words, &place, s)?;
+                put(&mut sheet, &bar, (place.area.x, place.area.y));
+                let room = layout::room(at, s);
+                let mut body = Pixmap::new(room.width as u32, room.height as u32)?;
+                let centre = (layout::CENTRE.0 * s, layout::CENTRE.1 * s);
+                character(&mut body, centre, layout::CLOUD * s, Mood::Idle, face, s);
+                put(&mut sheet, &body, at);
+            } else {
+                let place = layout::notch(Some(Kind::Music), wide, false, free, s, None);
+                let mut bar = draw::bar(Some(writer), &words, &place, s)?;
+                draw::notch_face(&mut bar, &place, Mood::Idle, face, s);
+                put(&mut sheet, &bar, (place.area.x, place.area.y));
+            }
+        }
+    }
+    Some(sheet)
+}
+
 /// The notch in every state, at the top of a dark and a light screen, and
 /// idle with each fun face.
 fn notch_sheet(writer: &mut Writer) -> Option<Pixmap> {
@@ -282,6 +361,7 @@ fn notch_sheet(writer: &mut Writer) -> Option<Pixmap> {
                 typed: String::new(),
                 resume: false,
                 beat: 0,
+                cover: None,
             };
             let mut bar = draw::bar(Some(writer), words.as_ref().unwrap_or(&empty), &place, s)?;
             let face = Face {
@@ -458,6 +538,12 @@ pub fn pictures(system: &dyn System, folder: &str) -> Result<(), String> {
             .map_err(|_| failed())?;
         println!("Wrote {}", file.display());
     }
+    let file = Path::new(folder).join("mikuda-music.png");
+    music_sheet(&mut writer)
+        .ok_or_else(failed)?
+        .save_png(&file)
+        .map_err(|_| failed())?;
+    println!("Wrote {}", file.display());
     let file = Path::new(folder).join("mikuda-notch.png");
     notch_sheet(&mut writer)
         .ok_or_else(failed)?

@@ -162,6 +162,16 @@ pub enum Piece {
     Pill,
 }
 
+/// What another app plays now. Only shown, never sent anywhere.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Playing {
+    pub title: String,
+    pub artist: String,
+    /// Its cover as the app gives it, PNG or JPEG.
+    pub cover: Option<Vec<u8>>,
+    pub paused: bool,
+}
+
 /// What the user did in the text box.
 #[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -366,6 +376,12 @@ pub trait System: Send + Sync {
     /// cannot be told.
     fn others_playing(&self) -> bool {
         false
+    }
+    /// The song another app plays, as the system tells it, with its cover
+    /// when `cover`. Only shown, never sent anywhere. `None` where it cannot
+    /// be told.
+    fn now_playing(&self, _cover: bool) -> Option<Playing> {
+        None
     }
     /// Whether `hear_playing` is built here.
     fn can_hear_playing(&self) -> bool {

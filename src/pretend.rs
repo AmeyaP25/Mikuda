@@ -119,6 +119,8 @@ pub struct World {
     pub opened_microphone_settings: u32,
     /// Another app plays sound.
     pub others_playing: bool,
+    /// The song it plays, as the system tells it.
+    pub now_playing: Option<crate::system::Playing>,
     /// What the PC plays, in pieces, given when it is heard.
     pub played: Vec<Vec<f32>>,
     /// How often the PC's sound was heard.
@@ -245,6 +247,7 @@ impl Pretend {
             microphone_allowed: Some(true),
             opened_microphone_settings: 0,
             others_playing: false,
+            now_playing: None,
             played: Vec::new(),
             heard_playing: 0,
             checking: false,
@@ -505,6 +508,14 @@ impl System for Pretend {
 
     fn others_playing(&self) -> bool {
         self.world().others_playing
+    }
+
+    fn now_playing(&self, cover: bool) -> Option<crate::system::Playing> {
+        let mut playing = self.world().now_playing.clone()?;
+        if !cover {
+            playing.cover = None;
+        }
+        Some(playing)
     }
 
     /// Gives what the PC plays at once, as far as there is room.

@@ -36,8 +36,9 @@ pub fn fun_motion(fun: Fun, millis: u64) -> (i8, i8, u16) {
     let round = |length: u64| (millis % length * 1000 / length) as u16;
     let beat = |length: f32| (time / length * std::f32::consts::PI).sin();
     let (bob, sway, round) = match fun {
-        // A nod on each beat of a song at 100 a minute.
-        Fun::Music => (5. * beat(600.).abs(), 0., round(2400)),
+        // A little dance: a nod on each beat of a song at 100 a minute, and
+        // a slow swing.
+        Fun::Music => (4. * beat(600.).abs(), 5. * beat(1200.), round(2400)),
         // Side to side, with a hop at each end.
         Fun::Dance => (-6. * beat(500.).abs(), 9. * beat(1000.), round(2000)),
         // Slow breathing.
