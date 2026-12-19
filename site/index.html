@@ -16,8 +16,11 @@
   <a class="badge" href="#download"><img src="/img/mikuda-idle.png" alt="">Meet Mikuda, free beta</a>
   <h1><span>Say it once.</span> <span>Watch it get done.</span></h1>
   <p class="lede">Mikuda floats on your desktop, listens, and works in the apps you already use. It clicks and types for you, and you can stop it any time.</p>
-  <div class="btns"><a class="pill blue" href="/download/Mikuda-Setup.exe?v={{stamp}}" download><svg><use href="#i-windows"/></svg>Download for Windows</a><a class="pill white" href="/docs">Read the docs</a></div>
-  <p class="small">Free for Windows 10 and 11 · {{size}} MB · Mac (early) below</p>
+  <div class="btns"><div class="dl">
+    <a class="pill blue dl-main" id="dl-main" href="/download/Mikuda-Setup.exe?v={{stamp}}" download><svg><use href="#i-windows"/></svg><span>Download for Windows</span></a>
+    <details class="dl-more"><summary class="pill blue" aria-label="Other downloads"><svg><use href="#i-more"/></svg></summary><div class="dl-menu">{{dlmenu}}</div></details>
+  </div><a class="pill white" href="/docs">Read the docs</a></div>
+  <p class="small" id="dl-note">Free for Windows 10 and 11 · {{size}} MB · Mac and the zip are in the menu</p>
   <div class="shot">
     <img class="win" src="/img/app-chatlight.png" width="2480" height="1600" alt="Mikuda's window. It was asked to find 4 YouTube videos about cats and list them in a Google Sheet, and shows the steps done so far.">
     <div class="float"><img src="/img/mikuda-idle.png" alt="Mikuda, a small cream face on a blue cloud"><span>Filling the sheet<i></i></span></div>
