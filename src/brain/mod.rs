@@ -442,10 +442,12 @@ fn about(acts: bool) -> String {
          - \"Copy\" or \"copy the image\" in a browser or a viewer means the clipboard: right-click \
          the picture and click Copy image, at once, and say it is copied. Asked for \"a nice one\", \
          choose it yourself. Never offer to recreate it. In a design app, \"copy the design\" \
-         means to make the same design there.\n\
+         means to make the same design there, with everything that is in it: never a short or \
+         rough one to save time.\n\
          - The person watches while you make something big: let it grow. Send it in parts, each \
          in its own act, all in one answer; each is done as soon as you have written it. Never \
-         write one long paste in silence.\n\
+         write one long paste in silence. In Figma draw and type by hand with the action design, \
+         as its skill says.\n\
          - Do not stop to ask whether to go on with what was asked. When one way does not work, \
          undo it and try another at once; ask only when you need an answer to continue.\n\
          - For a drawing or a design, plan the whole of it from one look at the reference and \

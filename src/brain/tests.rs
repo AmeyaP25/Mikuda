@@ -1033,6 +1033,114 @@ fn shortcuts_need_no_look_and_steps_come_back_as_one_answer() {
     assert_eq!(pressed(&rig.desk), ['l', 'c', 't']);
 }
 
+/// Figma's panel with a text layer selected, as Windows lists it.
+fn figma(rig: &Rig) {
+    let thing = |kind: &'static str, name: &str, x: i32, y: i32| crate::system::Thing {
+        kind,
+        name: name.into(),
+        address: None,
+        keys: None,
+        area: crate::screen::Rect {
+            x: x - 10,
+            y: y - 8,
+            width: 20,
+            height: 16,
+        },
+    };
+    let mut world = rig.desk.world();
+    world.front = Some(pretend::front("1", "Figma"));
+    world.things = vec![
+        thing("text", "Position", 840, 200),
+        thing("text", "Rotation", 840, 230),
+        thing("button", "Rotate 90 right", 860, 246),
+        thing("field", "Width", 850, 300),
+        thing("field", "Corner radius", 870, 330),
+        thing("choice", "Color", 850, 360),
+        thing("choice", "Font size: 12 px", 870, 390),
+    ];
+    // A page of 1440 by 900, a third of its size, in the middle of the window.
+    world.paint = vec![(
+        crate::screen::Rect {
+            x: 260,
+            y: 200,
+            width: 480,
+            height: 300,
+        },
+        [0xF4, 0xF6, 0xFA],
+    )];
+}
+
+#[test]
+fn a_design_is_drawn_and_typed_by_hand() {
+    let rig = rig();
+    figma(&rig);
+    let design = json!({"action": "design", "name": "Sidebar", "steps": [
+        "page 3000 0 1440 900 #F4F6FA",
+        "box 30 60 300 600 #FFFFFF 16",
+        "text 60 120 20 #1B1F2E Home",
+    ]});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("act", &design))
+        .unwrap();
+    assert!(!answer.failed, "{}", answer.text);
+    assert!(
+        answer.text.starts_with("All 3 parts done"),
+        "{}",
+        answer.text
+    );
+    let world = rig.desk.world();
+    assert!(world.copied[0].contains("width=\"1440\" height=\"900\""));
+    let inputs = world.inputs();
+    // The box is dragged on the page, from its one corner to the other.
+    let down = |at| {
+        inputs.windows(2).any(|pair| {
+            pair[0] == Input::MoveTo(at, 220)
+                && pair[1] == Input::ButtonDown(crate::input::Button::Left)
+        })
+    };
+    assert!(down(270), "{inputs:?}");
+    assert!(inputs.contains(&Input::MoveTo(370, 420)));
+    let typed: String = inputs
+        .iter()
+        .filter_map(|input| match input {
+            Input::Text(letter) => Some(*letter),
+            _ => None,
+        })
+        .collect();
+    // Place, size, colour and corners are typed exactly.
+    assert!(typed.starts_with("30000300600FFFFFF163060"), "{typed}");
+    assert!(typed.contains("Home201B1F2E60107.9"), "{typed}");
+}
+
+#[test]
+fn a_design_needs_figma_and_a_page_first() {
+    let run = |rig: &Rig, line: &str| {
+        let design = json!({"action": "design", "steps": [line]});
+        rig.hands
+            .run(rig.ticket, hands::read("act", &design))
+            .unwrap()
+    };
+    let notepad = rig();
+    let answer = run(&notepad, "page 0 0 1440 900 #F4F6FA");
+    assert!(answer.failed && answer.text.contains("only works in Figma"));
+    assert!(notepad.desk.world().sent.is_empty());
+    let rig = rig();
+    figma(&rig);
+    let answer = run(&rig, "box 1 1 10 10 #FFFFFF");
+    assert!(answer.failed && answer.text.contains("Begin with a page"));
+    assert!(rig.desk.world().sent.is_empty());
+    // A page whose place is not seen is never drawn on.
+    rig.desk.world().paint.clear();
+    let answer = run(&rig, "page 0 0 1440 900 #F4F6FA");
+    assert!(answer.failed, "{}", answer.text);
+    assert!(
+        answer.text.contains("could not be found"),
+        "{}",
+        answer.text
+    );
+}
+
 #[test]
 fn steps_are_checked_before_any_is_done() {
     let key = |keys: &str| json!({"action": "keys", "keys": keys});

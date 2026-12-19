@@ -2,6 +2,7 @@ mod act;
 mod app;
 mod brain;
 mod character;
+mod craft;
 mod doctor;
 mod door;
 mod guard;

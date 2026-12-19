@@ -452,6 +452,7 @@ impl Hands {
         let size = self.picture_size();
         match call {
             Call::Measure { .. } => refused("Measuring does not work in Background."),
+            Call::Design { .. } => refused("design does not work in Background."),
             Call::Look { size: wanted, .. } => {
                 if let Some(wanted) = wanted {
                     self.size

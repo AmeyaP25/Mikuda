@@ -1,20 +1,28 @@
 Figma, the design app, on Windows: the desktop app or a browser tab whose title ends in "Figma".
 
 ## Always
-- Fastest way to make anything with more than 3 shapes: write it as SVG code and use the action paste on the canvas (press Escape twice first, so no text is being edited). Figma turns pasted SVG code into normal layers: exact places, colours, stroke widths and text. For anything big, paste it in parts of the same svg size, one act for each part, all in one answer, so the person sees it grow. Give the svg tag xmlns, width, height and viewBox; use rect, circle, line, path, g with an id as the layer's name, and text with font-family Inter. No script, no CSS, no outside pictures. If the code shows up as plain text, undo it and draw with the tools. If only its texts are missing, add them with T.
-- Tools: V move, F frame, R rectangle, O ellipse, L line, P pen, T text, H hand. There is no key E. Esc ends a tool. After each shape the tool is V again, so press its key before every drag, or the drag moves what is there.
+- Make a design by hand with the action design: {"action":"design","name":"Sidebar","steps":[lines]}. Mikuda then drags each shape, types each text and types its exact place, size and colour, while the person watches. Up to 40 lines an act. All numbers are the page's own pixels, from its top left:
+  - page 3000 0 1440 900 #F4F6FA: a new page, its X and Y on the canvas, width, height, colour. Always the first line of a new design. Use X 3000 for the first one and 2000 more for each later one.
+  - colours #F4F6FA #1B1F2E #3B82F6: a colour sheet above the page.
+  - box 24 96 220 640 #FFFFFF 16: left, top, width, height, colour, round corners. A thin line is a box 1 high. oval is the same for circles.
+  - text 48 120 22 #1B1F2E bold Sales report: left, middle of the line, size, colour, bold if thick, the words. One line of text each.
+  - svg 270 96 <svg xmlns="http://www.w3.org/2000/svg" width="560" height="240" viewBox="0 0 560 240"><g id="Sales chart">...</g></svg>: left, top, then SVG code of exactly that size, for what hands are slow at: icons, gradients, charts, shadows, small texts. Its viewBox is always 0 0 width height. rect, circle, line, path, linearGradient and text with font-family Inter work. No script, CSS or outside pictures.
+- Boxes, circles and texts by hand first, from back to front; svg lines after them, as they lie on top and would cover them.
+- Tools: V move, F frame, R rectangle, O ellipse, L line, P pen, T text, H hand. There is no key E. Esc ends a tool. After each shape the tool is V again, so press its key before every drag.
 - Many at once: shift+click more layers, or Ctrl+A inside a frame, then set the fill, stroke or size one time for all.
-- Shift+1 fits everything; Shift+2 fits the selection. Ctrl+/ finds any command by name. Ctrl+Z undoes.
+- Shift+1 fits everything; Shift+2 fits the selection. Ctrl+Z undoes.
 - Work on a copy when changing the user's own design: Ctrl+D. Never delete the user's frames unless asked to.
-- End with one large picture, and fix what does not match in one act.
 
 ## Copy or recreate a reference, screenshot, image, dashboard, page or app, same as it is, or make a new design based on it
-The person watches, so something new must show every few seconds. Do all of this, in this order, in 4 answers:
-1. Look with size 1568, with the whole reference in view.
-2. In one answer, two calls. First measure: an area for each main part (its colours), points on lines and borders (thick or thin), a small area around one text of each size (its height and how thick its letters are). Then one act with steps: Escape twice; paste the empty page, an SVG with one rect in the main background colour, 1440 wide for a website or Windows app, 1512 for a Mac app, 390 for a phone, in the shape of the reference; click X-position by name, keys End, type +1800, Enter, so it stands beside the reference; keys shift+2.
-3. In one answer, 6 to 10 acts, one for each part, from back to front: colour sheet, sidebar, top bar, then each card, chart, table or list. Each act has the steps Escape, Escape, paste of one SVG. Do not move the view between them. Every part's svg has exactly the same width, height and viewBox as the page, so it lands in its place; inside is one <g id="Sidebar"> with the part's plain name and only that part's shapes. Keep each under 2500 letters. The colour sheet is a small SVG of its own, a 96 by 96 square for each colour with its hex below it; after its paste: click Y-position by name, keys End, type - and the page's height, Enter.
-4. Look with size 1568 and fix what differs in one act.
-- Scale: the page's width divided by the reference's width on the screen; multiply every measured size by it. Letters such as H are about 0.72 of the font size; thick letters need font-weight 600 or 700, thin ones 400.
+A copy is done only when everything is in it: every icon, word, line, gradient, shadow, badge, avatar, chart and button. Never say it is a rough copy; finish it.
+1. Click the reference, keys shift+2, then look with size 1568, so it fills the picture and small things can be read.
+2. Measure, in one look: an area for each main part (its colours), points on lines and borders, a small area around one text of each size (its height and how thick its letters are).
+3. In one answer, 5 to 9 design acts, sent one after the other:
+   - First: page (1440 wide for a website or Windows app, 1512 for a Mac app, 390 for a phone, in the shape of the reference), colours, then the large areas: sidebar, top bar, cards.
+   - Then the main texts by hand: name, titles, big numbers; about 6 to 12.
+   - Then one act for each area with its svg: all its icons drawn as paths, its gradients and shadows, its charts, and all its small texts, each word of a menu as a text of its own. Write as much code as the area needs. A card with a gradient comes whole as one svg, with its texts inside, and not by hand.
+4. Keys shift+1, then look with size 1568. Compare area by area with the reference, and fix all that is missing or off in one answer. Then look once more.
+- Scale: the page's width divided by the reference's width in real pixels; multiply every size and place by it. Letters such as H are about 0.72 of the font size; thick letters need font-weight 600 or 700, thin ones 300 or 400.
 - Based on it, not a copy: keep its layout, spacing and colours, and change what the person asked for.
 
 ## Frame and size

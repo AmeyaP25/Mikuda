@@ -45,6 +45,8 @@ pub struct World {
     pub clock: Duration,
     pub monitors: Vec<Monitor>,
     pub shade: u8,
+    /// Flat areas of one colour (red, green, blue) on the screen.
+    pub paint: Vec<(Rect, [u8; 3])>,
     pub front: Option<Front>,
     pub pointer: (i32, i32),
     /// Every input, in order.
@@ -167,6 +169,7 @@ impl Pretend {
             clock: ms(10_000),
             monitors: vec![monitor("one", 0, 0, 1280, 720, 96)],
             shade: 100,
+            paint: Vec::new(),
             front: Some(front("1", "notepad")),
             pointer: (10, 10),
             sent: Vec::new(),
@@ -322,11 +325,16 @@ impl System for Pretend {
         if world.capture_fails {
             return Err("The screen could not be captured.".into());
         }
-        Ok(Picture::plain(
-            monitor.area.width,
-            monitor.area.height,
-            world.shade,
-        ))
+        let mut picture = Picture::plain(monitor.area.width, monitor.area.height, world.shade);
+        for (area, [red, green, blue]) in &world.paint {
+            for y in area.y.max(0)..(area.y + area.height).min(picture.height) {
+                for x in area.x.max(0)..(area.x + area.width).min(picture.width) {
+                    let at = (y as usize * picture.width as usize + x as usize) * 4;
+                    picture.pixels[at..at + 3].copy_from_slice(&[*blue, *green, *red]);
+                }
+            }
+        }
+        Ok(picture)
     }
 
     fn front(&self) -> Option<Front> {

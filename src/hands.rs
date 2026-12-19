@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     act::{self, Action, Point, Request, Seen},
+    craft,
     guard::{Display, Drawing, Guard, Shape, Shot, State, Ticket, Trouble},
     input::{Button, Key, combination},
     instant::direct,
@@ -26,6 +27,7 @@ use crate::{
 };
 
 mod behind;
+mod design;
 mod point;
 
 pub use point::Pointing;
@@ -115,6 +117,11 @@ pub enum Call {
         steps: Vec<Step>,
         picture: Option<u64>,
     },
+    /// A design made by hand in Figma.
+    Design {
+        name: String,
+        parts: Vec<craft::Part>,
+    },
     Draw {
         picture: u64,
         shape: Shape,
@@ -177,9 +184,9 @@ impl Answer {
     }
 }
 
-const ACTIONS: [&str; 15] = [
+const ACTIONS: [&str; 16] = [
     "move", "click", "drag", "scroll", "keys", "type", "paste", "wait", "website", "app", "show",
-    "minimize", "maximize", "close", "steps",
+    "minimize", "maximize", "close", "steps", "design",
 ];
 /// Most actions in one "steps".
 pub const STEPS_AT_MOST: usize = 50;
@@ -238,7 +245,8 @@ pub fn tools(names: &[&str]) -> Vec<(&'static str, &'static str, Value)> {
              if the window changes or moves, Mikuda stops and tells you. Each step waits for the \
              app to finish drawing; there is a new picture only at the end, or where a step has \
              expect. Write steps with no expect as short lines (see steps), which is much \
-             quicker. A click in steps may give only its name, no x, y: Mikuda finds it in the \
+             quicker. design: name and steps, to make a design by hand in Figma (its skill \
+             says how). A click in steps may give only its name, no x, y: Mikuda finds it in the \
              newest list. Each step may have expect: words that must \
              then be in the window title, the page address or a name in the list; Mikuda checks \
              them itself and stops if they do not show. When the last step's check holds, the \
@@ -474,6 +482,9 @@ fn read_act(parts: &Parts) -> Result<Call, String> {
     if what == "steps" {
         return read_steps(parts);
     }
+    if what == "design" {
+        return read_design(parts);
+    }
     // The short names of steps are understood here too.
     let mut whole = parts.0.clone();
     if let Some((key, value)) = match what.as_str() {
@@ -569,6 +580,33 @@ fn read_steps(parts: &Parts) -> Result<Call, String> {
         return Err("Say which picture these were decided on. Look first if you have none.".into());
     }
     Ok(Call::Steps { steps, picture })
+}
+
+fn read_design(parts: &Parts) -> Result<Call, String> {
+    const MOST: usize = craft::PARTS_AT_MOST;
+    parts.only(
+        "\"design\"",
+        &["action", "name", "steps", "picture", "reason"],
+    )?;
+    let list = parts
+        .get("steps")
+        .and_then(Value::as_array)
+        .filter(|list| (1..=MOST).contains(&list.len()))
+        .ok_or_else(|| format!("Give \"steps\" as a list of 1 to {MOST} short lines."))?;
+    let read = list
+        .iter()
+        .enumerate()
+        .map(|(i, line)| {
+            line.as_str()
+                .ok_or_else(|| "it is not a short line.".to_string())
+                .and_then(craft::Part::read)
+                .map_err(|why| format!("Part {}: {why}", i + 1))
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(Call::Design {
+        name: parts.maybe_text("name")?.unwrap_or_default().trim().into(),
+        parts: read,
+    })
 }
 
 /// A step written short, as one line: "keys l", "type 12", "click 0.5 0.3
@@ -1035,6 +1073,8 @@ pub struct Hands {
     recorded_app: Mutex<Option<String>>,
     /// How long Windows took for the lists of things, and how many.
     listing: Mutex<(Duration, u32)>,
+    /// The page a design is being made on.
+    page: Mutex<Option<craft::Page>>,
     /// Show only or Guide: actions are pointed at, never done.
     pointing: Option<Pointing>,
     /// Background: everything happens in Mikuda's own Chrome window.
@@ -1051,6 +1091,7 @@ impl Hands {
             display,
             size: AtomicU32::new(size.unwrap_or(FULL_SIZE)),
             told: AtomicU64::new(0),
+            page: Mutex::new(None),
             bad: AtomicU32::new(0),
             quick: AtomicBool::new(false),
             failures: AtomicU32::new(0),
@@ -1341,6 +1382,10 @@ impl Hands {
                 reason,
             } => self.act(ticket, action, picture, reason),
             Call::Steps { steps, picture } => self.steps(ticket, steps, picture),
+            Call::Design { .. } if self.pointing.is_some() => Ok(Answer::failed(
+                "Not done. Show only or Guide is on, so nothing can be drawn. Point at the steps.",
+            )),
+            Call::Design { name, parts } => self.design(ticket, &name, &parts),
             Call::Draw {
                 picture,
                 shape,
