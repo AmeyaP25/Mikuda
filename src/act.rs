@@ -363,7 +363,17 @@ fn needs_confirm(
         .front
         .as_ref()
         .is_some_and(|front| risk::chat_or_mail(&front.app, &front.title));
-    let reason = risk::risky_name(&request.reason);
+    // In a design or video app, removing a shape, layer or clip is undone
+    // with Ctrl+Z, so it asks nothing. Anything else risky still asks.
+    let design = shot
+        .front
+        .as_ref()
+        .is_some_and(|front| risk::design_app(&front.app, &front.title));
+    let reason = if design {
+        risk::risky_in_design(&request.reason)
+    } else {
+        risk::risky_name(&request.reason)
+    };
     let question = match &request.action {
         Action::Click { name, .. } | Action::Drag { name, .. } => {
             // Ask Windows what is really there. Never trust only the model.
@@ -405,6 +415,9 @@ fn needs_confirm(
         }
         Action::Keys(keys) => {
             let pressed = combination(keys).or_else(refused)?;
+            if design && !reason && risk::only_removes(&pressed) {
+                return Ok(None);
+            }
             (reason || risk::risky_keys(&pressed, in_chat, reason)).then(|| format!("Press {keys}"))
         }
         Action::Type(text) | Action::Paste(text) => {

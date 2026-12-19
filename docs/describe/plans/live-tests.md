@@ -236,3 +236,4 @@ Use `target\release\mikuda.exe app` with Claude Code chosen. Chrome must be inst
 | 125 | Say "নিচে স্ক্রল করো", "কপি করো", "নতুন ট্যাব খোলো", "ইউটিউবে বাংলা গান সার্চ করো" | Each is done at once; the search opens YouTube | ⬜ |
 | 126 | Say "৫ মিনিটের টাইমার দাও", then "কত সময় বাকি", then "একটা চিঠি লিখে দাও" | The timer is set and told in Bangla; the letter goes to the brain, and nothing is typed by itself | ⬜ |
 | 127 | Figma open with a reference picture: "draw a clock like the reference" | The brain plans it from one look; the numbers, ticks and hands go in with few answers (task-times.csv: replies about 3 to 5, all well under the 100.5 s and 23 replies before). Move the Figma window while it works: it stops and looks again | ⬜ |
+| 128 | In Figma: "remove the clock", then "undo" | It is removed with no Confirm box, and comes back with undo. In Notepad, Delete still asks | ⬜ |

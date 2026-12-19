@@ -99,6 +99,8 @@ A newer request said while an action runs (changing course) lets that one action
 | A job **[new, phase 11c]** | Always, once, before it starts. After that it may move and rename more than 10 things inside its folder, as all of it can be undone. Recycling still asks |
 | Screen-changing work handed to another assistant | Always, once, before it starts |
 
+**[new, 2026-12-19, asked for by the user]** In a design or video app (Figma, Photoshop, Illustrator, InDesign, After Effects, Premiere Pro, Animate, Inkscape, GIMP, Krita, Blender, DaVinci Resolve, CorelDRAW, CapCut, Clipchamp, Canva, Kdenlive, Shotcut, Paint.NET, Paint, or a browser tab whose title ends in Figma, Canva or Photopea), Delete or Backspace **alone** asks nothing, and a reason with delete, erase, remove or trash does not make an action risky: removing a shape, layer or clip there is undone with Ctrl+Z. Delete with another key, clicks whose name is risky (such as a menu item Delete), and money, sending and access still ask. Files are never part of this.
+
 **Risky names**, grouped by what can go wrong. Words with a star are **[new]**:
 
 - Something is lost: delete, erase, remove, trash, reset*, format*, uninstall*

@@ -944,3 +944,36 @@ fn in_background_tab_is_the_users_own() {
     assert_eq!(done, Err(Trouble::Ended), "the time ran out");
     assert!(!*screen.tab.lock().unwrap());
 }
+
+#[test]
+fn in_a_design_app_removing_asks_nothing_but_the_rest_still_asks() {
+    let (desk, screen, guard, ticket) = working();
+    // A question would be refused here, so what is done asked nothing.
+    *screen.no_button.lock().unwrap() = true;
+    desk.world().front = Some(crate::pretend::front("1", "Figma"));
+    let with = |action: Action, reason: &str| {
+        let shot = look(&guard, ticket).unwrap().shot.id;
+        let request = Request {
+            action,
+            shot,
+            reason: reason.into(),
+        };
+        run(&guard, ticket, &request).map(|_| ())
+    };
+    assert_eq!(
+        with(Action::Keys("Delete".into()), "remove the circle"),
+        Ok(())
+    );
+    assert_eq!(with(Action::Keys("Backspace".into()), ""), Ok(()));
+    assert!(with(Action::Keys("Shift+Delete".into()), "").is_err());
+    assert!(with(Action::Keys("Delete".into()), "pay for the plan").is_err());
+    // A web page called Figma is not Figma; a browser tab of Figma is.
+    desk.world().front = Some(crate::pretend::front("2", "chrome"));
+    desk.world().front.as_mut().unwrap().title = "How to use Figma - Google Search".into();
+    assert!(with(Action::Keys("Delete".into()), "").is_err());
+    desk.world().front.as_mut().unwrap().title = "Clock \u{2013} Figma".into();
+    assert_eq!(with(Action::Keys("Delete".into()), ""), Ok(()));
+    // Anywhere else, Delete still asks.
+    desk.world().front = Some(crate::pretend::front("3", "notepad"));
+    assert!(with(Action::Keys("Delete".into()), "").is_err());
+}

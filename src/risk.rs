@@ -266,6 +266,61 @@ pub fn risky_keys(keys: &[Key], in_chat: bool, risky_reason: bool) -> bool {
     deletes || (enter && (keys.len() > 1 || in_chat || risky_reason))
 }
 
+/// Design and video apps, by their program's name. Removing a shape, layer or
+/// clip there is undone with Ctrl+Z, so it asks nothing: see section 7.
+const DESIGN_APPS: &[&str] = &[
+    "figma",
+    "photoshop",
+    "illustrator",
+    "indesign",
+    "afterfx",
+    "adobe premiere pro",
+    "animate",
+    "inkscape",
+    "krita",
+    "blender",
+    "resolve",
+    "coreldrw",
+    "capcut",
+    "clipchamp",
+    "canva",
+    "kdenlive",
+    "shotcut",
+    "paintdotnet",
+    "mspaint",
+];
+
+/// The same apps in a browser, by the end of the window's title.
+const DESIGN_TITLES: &[&str] = &["figma", "canva", "photopea"];
+
+/// The part of `NAMES` where something is lost.
+const LOST: &[&str] = &["delete", "erase", "remove", "trash"];
+
+pub fn design_app(app: &str, title: &str) -> bool {
+    let app = app.to_lowercase();
+    let title = title.trim().to_lowercase();
+    DESIGN_APPS.contains(&app.as_str())
+        || app.starts_with("gimp")
+        || DESIGN_TITLES.iter().any(|end| {
+            title.ends_with(&format!("- {end}")) || title.ends_with(&format!("\u{2013} {end}"))
+        })
+}
+
+/// A risky name in a design app: removing is not, everything else is.
+pub fn risky_in_design(name: &str) -> bool {
+    let rest: Vec<&str> = NAMES
+        .iter()
+        .filter(|word| !LOST.contains(word))
+        .copied()
+        .collect();
+    has(name, &rest)
+}
+
+/// Delete or Backspace alone, with no other key.
+pub fn only_removes(keys: &[Key]) -> bool {
+    matches!(keys, [Key::Delete | Key::Backspace])
+}
+
 /// Every delete, and moving or renaming many things. Used when file actions
 /// arrive in N6.
 #[allow(dead_code)]

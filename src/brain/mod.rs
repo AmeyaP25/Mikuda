@@ -435,7 +435,8 @@ fn about(acts: bool) -> String {
          face, every tick and both hands) and send it all in one act with steps, up to 50, \
          each click or drag at its place on that same picture, written as short lines such as \
          \"drag 0.430 0.281 0.430 0.309 canvas\", with 3 decimals. Name a click or drag on an \
-         empty place of a canvas \"canvas\". Look again only to check the result, then fix \
+         empty place of a canvas \"canvas\". To remove something in a design or video app, select it and press Delete \
+         (Ctrl+Z brings it back): that asks the person nothing. Look again only to check the result, then fix \
          what is wrong in one more act. Do not click through layers one by one: select what \
          you need in one act.\n\
          - Each picture comes with a list of the things in the front window from Windows, with \
