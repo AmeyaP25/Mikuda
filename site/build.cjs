@@ -19,6 +19,7 @@ const values = {
   stamp: sha(setup).slice(0, 8),
   look: sha(fs.readFileSync(path.join(__dirname, 'style.css'))).slice(0, 8),
   count: sha(fs.readFileSync(path.join(__dirname, 'count.js'))).slice(0, 8),
+  stars: sha(fs.readFileSync(path.join(__dirname, 'stars.js'))).slice(0, 8),
 };
 // The Mac file, once installer/mac/build.sh made it on a Mac.
 const dmgFile = at('target', 'installer', 'Mikuda.dmg');
@@ -57,7 +58,7 @@ for (const page of ['index', 'docs', '404']) {
   const text = fs.readFileSync(path.join(__dirname, page + '.html'), 'utf8');
   fs.writeFileSync(path.join(out, page + '.html'), fill(text));
 }
-for (const name of ['style.css', 'count.js', '_headers', 'img']) {
+for (const name of ['style.css', 'count.js', 'stars.js', '_headers', 'img']) {
   fs.cpSync(path.join(__dirname, name), path.join(out, name), { recursive: true });
 }
 fs.copyFileSync(at('assets', 'mikuda.ico'), path.join(out, 'favicon.ico'));

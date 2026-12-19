@@ -56,6 +56,9 @@ a.ghost:hover{background:#1b222b}
 .help b{display:block;font-size:14px;font-weight:600;color:var(--ink)}
 .help>div svg{width:32px;height:32px;padding:7px;border-radius:8px;background:#edf5fe;color:var(--blue)}
 .soon{display:flex;align-items:center;gap:7px;color:#ffffffa8}
+.stars{margin-left:2px;padding:1px 9px;border:1px solid #ffffff2e;border-radius:99px;font-size:13px;line-height:20px;color:#ffffffd6}
+.stars::before{content:"\2605 ";color:#f5c542}
+.stars[hidden]{display:none}
 .nav .pill{min-height:36px;padding:0 16px;font-size:14px}
 .burger{display:none}
 .burger summary{display:grid;gap:4px;place-content:center;width:44px;height:44px;border:1px solid #ffffff2e;border-radius:10px}
