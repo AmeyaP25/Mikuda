@@ -47,7 +47,6 @@ fn lock<T>(what: &'static Mutex<T>) -> MutexGuard<'static, T> {
     what.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-#[allow(dead_code)] // Set by Mikuda's windows, which come next.
 pub fn set_ours(places: Vec<Rect>) {
     *lock(&OURS) = places;
 }

@@ -3,6 +3,7 @@
 
 mod input;
 mod screen;
+mod stage;
 mod watch;
 
 use std::{
@@ -11,7 +12,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{Abilities, Front, Launch, OpenWindow, System, Touch, WindowAction};
+use super::{
+    Abilities, CloseAsked, Front, Launch, OpenWindow, Stage, System, Touch, WindowAction,
+    single_file,
+};
 use crate::{
     guard::Inbox,
     input::Input,
@@ -136,6 +140,40 @@ impl System for Mac {
             Ok(status) if status.success() => Ok(()),
             _ => Err(format!("I could not open \"{}\".", launch.target())),
         }
+    }
+
+    fn stage(&self, hidden: bool) -> Result<Box<dyn Stage>, String> {
+        stage::make(hidden)
+    }
+
+    fn copy(&self, text: &str) -> Result<(), String> {
+        stage::copy(text)
+    }
+
+    fn data_folder(&self) -> Option<PathBuf> {
+        Some(std::env::home_dir()?.join("Library/Application Support/Mikuda"))
+    }
+
+    fn big_folder(&self) -> Option<PathBuf> {
+        self.data_folder()
+    }
+
+    fn only_one(&self, close: bool) -> Option<CloseAsked> {
+        single_file::claim_in(&self.data_folder()?, close)
+    }
+
+    fn local_time(&self) -> Option<u32> {
+        let offset = objc2_foundation::NSTimeZone::localTimeZone().secondsFromGMT();
+        let here = i64::try_from(self.calendar()).ok()? + i64::try_from(offset).ok()?;
+        u32::try_from(here.rem_euclid(86_400)).ok()
+    }
+
+    fn beep(&self) {
+        objc2_app_kit::NSBeep();
+    }
+
+    fn font(&self) -> Option<&'static str> {
+        Some("Helvetica Neue")
     }
 
     fn main_key(&self) -> &'static str {

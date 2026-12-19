@@ -28,6 +28,7 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
 mod mac_keys;
+mod single_file;
 #[cfg(windows)]
 mod windows;
 
