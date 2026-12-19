@@ -349,7 +349,9 @@ button:disabled { opacity: .45; cursor: default; }
 .keyrow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; font-size: 12px; color: var(--quiet); }
 .keyrow input { flex: 1; min-width: 140px; font-size: 12px; padding: 5px 8px; }
 .keyrow button { font-size: 12px; padding: 4px 10px; }
-.hearbox .keyrow { margin: 0 0 12px; }
+.hearbox .keyrow, #depown .keyrow, #depcloud .keyrow { margin: 0 0 12px; }
+#depnote { position: sticky; top: 0; z-index: 1; background: var(--card); color: var(--red); border: 1px solid var(--red); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+#depnote:empty { display: none; }
 .addmodel .keyrow { margin: 0 0 12px; }
 .hearbox .keyrow + .switch, .hearbox .keyrow + p + .switch { border-top: 1px solid var(--line); }
 .facts2 { display: grid; grid-template-columns: 90px 1fr; gap: 8px 14px; padding: 12px 0; }
@@ -614,6 +616,7 @@ body.quick .ways button svg { display: none; }
       <button type="button" data-part="general" aria-current="true"><svg viewBox="0 0 24 24"><path d="M10.08 4.85L10.50 2.52L13.50 2.52L13.92 4.85L15.70 5.59L17.64 4.23L19.77 6.36L18.41 8.30L19.15 10.08L21.48 10.50L21.48 13.50L19.15 13.92L18.41 15.70L19.77 17.64L17.64 19.77L15.70 18.41L13.92 19.15L13.50 21.48L10.50 21.48L10.08 19.15L8.30 18.41L6.36 19.77L4.23 17.64L5.59 15.70L4.85 13.92L2.52 13.50L2.52 10.50L4.85 10.08L5.59 8.30L4.23 6.36L6.36 4.23L8.30 5.59Z"/><circle cx="12" cy="12" r="3.2"/></svg>General</button>
       <button type="button" data-part="voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>Voice</button>
       <button type="button" data-part="brains"><svg viewBox="0 0 24 24"><path d="M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z"/><path d="M8.5 12h7M12 8.5v7"/></svg>Brain</button>
+      <button type="button" data-part="dependencies"><svg viewBox="0 0 24 24"><path d="M12 4v10M8 10.5l4 4 4-4M4.5 16v2.5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5V16"/></svg>Dependencies</button>
       <button type="button" data-part="skills"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.4 5 5.4.7-4 3.8 1 5.4L12 15.8l-4.8 2.6 1-5.4-4-3.8 5.4-.7z"/></svg>Skills</button>
       <button type="button" data-part="background"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18M6.5 6.8v.1M9 6.8v.1"/></svg>Background</button>
       <button type="button" data-part="privacy"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>Privacy</button>
@@ -663,6 +666,22 @@ body.quick .ways button svg { display: none; }
         <div class="card"><p>Choose it in the message box, or in the first setup. Each brain says what it sends, and where.</p><p id="brainabout"></p></div>
         <h3>Keys</h3>
         <div class="card" id="setkeys"></div>
+      </section>
+
+      <section class="part" id="part-dependencies">
+        <h2>Dependencies</h2>
+        <p class="small quiet">Mikuda stays small. Get only what you need, with one click. Nothing downloads by itself, and every file is checked.</p>
+        <p id="depnote" role="alert"></p>
+        <h3>Local AI: free, on this computer</h3>
+        <div class="card" id="depengine"></div>
+        <div class="card" id="depmodels"></div>
+        <div class="card" id="depown"></div>
+        <h3>Voice</h3>
+        <div class="filesbox" id="depfiles"></div>
+        <div class="card hearbox" id="depears"></div>
+        <h3>Cloud AI: no download</h3>
+        <div class="card" id="depcloud"></div>
+        <div class="row"><button type="button" id="depagain">Check again</button><span class="quiet small">Installed or signed in to something? Check again.</span></div>
       </section>
 
       <section class="part" id="part-skills">
@@ -1636,10 +1655,11 @@ function el(tag, className, text) {
 /* Like post, but the reason for a no is shown in the setup or the sheet. */
 async function change(what, body) {
   $("setupnote").textContent = "";
+  $("depnote").textContent = "";
   try {
     const answer = await fetch(base + what, { method: "POST", body: body || "", cache: "no-store" });
     const text = await answer.text();
-    if (!answer.ok) { $("setupnote").textContent = text; if (!$("setup").classList.contains("shown")) { note(text); } return null; }
+    if (!answer.ok) { $("setupnote").textContent = $("depnote").textContent = text; if (!$("setup").classList.contains("shown")) { note(text); } return null; }
     return text;
   } catch (_) { $("setupnote").textContent = "Mikuda does not answer."; return null; }
 }
@@ -2008,6 +2028,123 @@ async function pollHearing() {
   if ($("prefs").classList.contains("shown")) { $("setsay").replaceChildren(); speakRows($("setsay")); }
   document.querySelectorAll(".hearbox").forEach(drawHearing);
 }
+/* Dependencies: the engine, local models, and how to connect a cloud brain. */
+let localPoll = null;
+function downloadState(id, down, words, right, label) {
+  if (down && !down.problem) {
+    const part = down.total ? Math.floor(down.got * 100 / down.total) : 0;
+    right.append(el("span", "quiet small", part >= 100 ? "Finishing" : "Downloading " + part + "%"), smallButton("Stop", () => change("local-stop", id)));
+    return;
+  }
+  if (down) { words.append(el("br"), el("span", "state no", down.problem)); }
+  const get = smallButton(label, async () => { if (await change("local-download", id) != null) { pollLocal(); } }, "main");
+  get.disabled = setup.local.busy;
+  right.append(get);
+}
+function depRow(title, size, about) {
+  const row = el("div", "switch"), words = el("span", "grow"), right = el("div", "row");
+  words.append(el("b", null, title));
+  if (size) { words.append(" ", el("span", "quiet small", size)); }
+  words.append(el("br"), el("span", "quiet small", about));
+  row.append(words, right);
+  return [row, words, right];
+}
+function drawLocal() {
+  const local = setup && setup.local;
+  if (!local) { return; }
+  const engine = local.engine;
+  const canRun = engine.here || engine.offered;
+  const [row, words, right] = depRow("Local AI engine", engine.here ? "" : engine.size, "llama.cpp. It runs a local model. Cloud AI does not need it.");
+  if (engine.here) {
+    right.append(stateMark("ok", "Ready"));
+    if (engine.ours) {
+      right.append(sureButton("Remove", async () => { if (await change("local-remove", engine.id) != null) { refresh(); } }));
+    } else { words.append(el("br"), el("span", "quiet small", engine.path)); }
+  } else if (engine.offered) {
+    downloadState(engine.id, engine.download, words, right, "Download");
+  } else {
+    words.append(el("br"), el("span", "quiet small", setup.system === "Mac" ? "Its makers have no ready file for Macs with an Intel chip. Use a cloud AI." : "Not offered for this computer yet. A " + engine.program + " on your search path works."));
+    right.append(stateMark("off", "Not here"));
+  }
+  $("depengine").replaceChildren(row);
+  const list = $("depmodels");
+  list.replaceChildren();
+  for (const model of local.models) {
+    const [line, about, side] = depRow(model.title, model.size, model.about);
+    about.append(el("br"), el("span", "quiet small", "Needs about " + model.memory + " of memory."));
+    if (model.slow) { about.append(" ", el("span", "state no", "May be slow on this computer")); }
+    if (model.here) {
+      if (model.chosen && engine.here) { side.append(stateMark("ok", "In use")); }
+      else if (engine.here) { side.append(smallButton("Use", async () => { if (await change("local-use", model.id) != null) { refresh(); } }, "main")); }
+      else if (engine.offered) { side.append(el("span", "quiet small", "Get the engine above")); }
+      side.append(sureButton("Remove", async () => { if (await change("local-remove", model.id) != null) { refresh(); } }));
+    } else if (canRun) {
+      downloadState(model.id, model.download, about, side, "Download");
+      if (!engine.here) { about.append(el("br"), el("span", "quiet small", "Brings the engine too.")); }
+    } else { side.append(stateMark("off", "Not here")); }
+    list.append(line);
+  }
+  clearTimeout(localPoll);
+  if (local.busy) { localPoll = setTimeout(pollLocal, 1000); }
+}
+async function pollLocal() {
+  const was = setup && setup.local && setup.local.busy;
+  const got = await get("setup");
+  if (got) { setup = got; }
+  if (!$("prefs").classList.contains("shown")) { return; }
+  drawLocal();
+  // A half-typed path or key stays: only the rows above are drawn again.
+  if (was && !setup.local.busy) { hint(); }
+}
+function hint() {
+  const ready = setup.local.engine.here && setup.local.models.some((model) => model.here);
+  if (ready && !chosenBrain()) { note("The local model is here. Press Use to make it the brain."); }
+}
+function drawOwn() {
+  const box = $("depown");
+  box.replaceChildren(el("p", null, "Your own model: the path of a .gguf file, or of the folder it is in. It stays where it is."));
+  if (setup.local.own) {
+    const now = el("div", "switch");
+    now.append(el("span", "grow small", setup.local.own), stateMark("ok", "In use"));
+    box.append(now);
+  }
+  const row = el("div", "keyrow"), path = el("input");
+  path.placeholder = setup.system === "Windows" ? "C:\\Models\\my-model.gguf" : "/Users/me/Models/my-model.gguf";
+  path.spellcheck = false;
+  path.setAttribute("aria-label", "Path of your own model");
+  const use = async () => { if (await change("local-own", path.value) != null) { refresh(); } };
+  path.addEventListener("keydown", (event) => { event.stopPropagation(); if (event.key === "Enter") { use(); } });
+  row.append(path, smallButton("Use", use, "main"));
+  box.append(row);
+}
+const CLOUD = [
+  ["claude-code", "Install Claude Code from claude.com/claude-code and sign in once. No key needed."],
+  ["codex", "Install Codex from OpenAI and sign in once with your ChatGPT plan. No key needed."],
+  ["claude", "Make a key at platform.claude.com.", "claude"],
+  ["gemini-live", "Make a key at aistudio.google.com.", "gemini"],
+];
+function drawCloud() {
+  const box = $("depcloud");
+  box.replaceChildren();
+  for (const [name, how, key] of CLOUD) {
+    const brain = setup.brains.find((one) => one.name === name);
+    if (!brain) { continue; }
+    const [row, words, right] = depRow(brain.title, "", how);
+    words.append(el("br"), el("span", "quiet small", brain.cost + " " + brain.data));
+    if (brain.problem) { words.append(el("br"), el("span", "state no", brain.problem)); }
+    else if (brain.chosen) { right.append(stateMark("ok", "In use")); }
+    else { right.append(smallButton("Use", async () => { if (await change("brain", name) != null) { refresh(); } })); }
+    box.append(row);
+    if (!key) { continue; }
+    if (setup.system === "Windows" || setup.keys[key]) { box.append(keyRow(key)); }
+    else { box.append(el("p", "small", "Saving keys is not built on this computer yet. Until then Mikuda reads " + KEY_NAMES[key][0] + " when it starts.")); }
+  }
+  const [soon, , side] = depRow("OpenAI, OpenRouter, DeepSeek, or your own server", "", "Paste a key or an address.");
+  side.append(stateMark("off", "Coming next"));
+  box.append(soon);
+}
+$("depagain").addEventListener("click", refresh);
+
 function addModelBox() {
   const box = el("div", "card addmodel");
   box.append(el("p", null, "Add your own model: a Whisper file for whisper.cpp, which ends in .bin. To copy its path, hold Shift, right-click the file, and choose \"Copy as path\"."));
@@ -2190,6 +2327,11 @@ function fillSettings() {
   drawFiles($("setfiles"));
   drawHearing($("setears"));
   $("setearsadd").replaceChildren(addModelBox());
+  drawLocal();
+  drawOwn();
+  drawFiles($("depfiles"));
+  drawHearing($("depears"));
+  drawCloud();
   const privacy = $("setprivate");
   privacy.replaceChildren(privateRow());
   loadMemory();
@@ -2392,6 +2534,7 @@ const COMMANDS = [
   ["Open Settings", () => openSettings("general")],
   ["Settings: Voice", () => openSettings("voice")],
   ["Settings: Brain and keys", () => openSettings("brains")],
+  ["Settings: Dependencies and local models", () => openSettings("dependencies")],
   ["Settings: Skills", () => openSettings("skills")],
   ["Settings: Background in Chrome", () => openSettings("background")],
   ["Settings: Privacy and memory", () => openSettings("privacy")],

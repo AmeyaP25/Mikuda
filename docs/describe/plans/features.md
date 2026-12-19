@@ -33,7 +33,7 @@ Build order is in [roadmap.md](roadmap.md). Each feature is described in its own
 
 ## 4. Brains
 
-A local model, Claude Code, Claude API, and later Codex and Gemini. You choose. Simple commands need no brain at all.
+A local model, Claude Code, Claude API, and later Codex and Gemini. You choose. Simple commands need no brain at all. The local engine and models are one click in Settings > Dependencies, on Windows and Mac.
 
 ## 5. Ways of working
 

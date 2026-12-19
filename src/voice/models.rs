@@ -414,7 +414,7 @@ pub fn download(system: Arc<dyn System>, id: &str) -> Result<(), String> {
 }
 
 /// Run a download beside everything else, with its progress under this name.
-pub(super) fn begin(
+pub(crate) fn begin(
     id: &str,
     total: u64,
     work: impl FnOnce(&AtomicBool, &dyn Fn(u64)) -> Result<(), String> + Send + 'static,
@@ -463,7 +463,7 @@ pub(super) fn begin(
 }
 
 /// Fetch a file, check it and put it in its place.
-pub(super) fn grab(
+pub(crate) fn grab(
     url: &str,
     to: &Path,
     size: u64,
@@ -580,7 +580,7 @@ impl Read for Steady<'_> {
 const STOPPED: &str = "Download stopped.";
 
 /// Write it beside its place, check it, and only then put it in its place.
-pub(super) fn save(
+pub(crate) fn save(
     from: &mut dyn Read,
     to: &Path,
     size: u64,

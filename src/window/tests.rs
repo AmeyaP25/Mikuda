@@ -563,12 +563,12 @@ fn every_place_and_settings_section_has_its_own_part() {
         assert!(PAGE.contains(&format!("id=\"pane-{place}\"")), "{place}");
     }
     let parts = named("data-part=\"");
-    assert_eq!(parts.len(), 7);
+    assert_eq!(parts.len(), 8);
     for part in parts {
         assert!(PAGE.contains(&format!("id=\"part-{part}\"")), "{part}");
     }
     // The places that settings said in words may open.
-    for place in ["privacy", "voice"] {
+    for place in ["privacy", "voice", "dependencies"] {
         assert!(PAGE.contains(&format!("id=\"part-{place}\"")), "{place}");
     }
     for id in ["brain", "doit"] {
@@ -791,4 +791,36 @@ fn the_settings_pages_open_even_before_any_real_press_was_seen() {
     assert_eq!(desk.world().opened_microphone_settings, 1);
     // Other buttons still wait for a real press.
     assert_eq!(window.answer(&post(&at("ask"), "hello")).status, 403);
+}
+
+#[test]
+fn local_models_need_a_real_press_and_say_what_is_wrong() {
+    let (desk, _, window, _) = window();
+    let dir = tempfile::tempdir().unwrap();
+    desk.world().folder = Some(dir.path().to_owned());
+    let at = |what: &str| format!("/{}/{what}", window.secret);
+    let all = [
+        ("local-download", "local-small"),
+        ("local-remove", "local-small"),
+        ("local-use", "local-small"),
+        ("local-own", "/not/there.gguf"),
+    ];
+    for (what, body) in all {
+        assert_eq!(window.answer(&post(&at(what), body)).status, 403, "{what}");
+    }
+    let setup: Value = serde_json::from_slice(&window.answer(&get(&at("setup"))).body).unwrap();
+    assert_eq!(setup["local"]["models"].as_array().unwrap().len(), 3);
+    assert_eq!(setup["local"]["engine"]["offered"], false);
+    desk.now_happens(user(Hand::Key));
+    // This window has no brains, so nothing can be made the brain.
+    assert_eq!(
+        window.answer(&post(&at("local-use"), "local-small")).status,
+        404
+    );
+    let answer = window.answer(&post(&at("local-download"), "unknown"));
+    assert_eq!(answer.status, 409);
+    assert_eq!(
+        window.answer(&post(&at("local-stop"), "unknown")).status,
+        200
+    );
 }

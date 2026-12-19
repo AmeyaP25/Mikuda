@@ -88,6 +88,10 @@ pub struct World {
     pub ears: Option<PathBuf>,
     /// Unpack with the real system, into a temporary folder.
     pub real_unpack: bool,
+    /// Which llama.cpp runs here, the memory, and the room on the disk.
+    pub local_engine: Option<crate::system::LocalEngine>,
+    pub memory: Option<u64>,
+    pub free_space: Option<u64>,
     /// Seconds since 1970.
     pub calendar: u64,
     /// Seconds since midnight.
@@ -206,6 +210,9 @@ impl Pretend {
             mac_voice: false,
             ears: None,
             real_unpack: false,
+            local_engine: None,
+            memory: None,
+            free_space: None,
             calendar: 1_800_000_000,
             local_time: 10 * 3600,
             open: Vec::new(),
@@ -491,6 +498,18 @@ impl System for Pretend {
     fn big_folder(&self) -> Option<PathBuf> {
         let world = self.world();
         world.folder.clone().filter(|_| world.knows_voices)
+    }
+
+    fn local_engine(&self) -> Option<crate::system::LocalEngine> {
+        self.world().local_engine
+    }
+
+    fn memory(&self) -> Option<u64> {
+        self.world().memory
+    }
+
+    fn free_space(&self, _: &Path) -> Option<u64> {
+        self.world().free_space
     }
 
     fn unpack(&self, archive: &Path, names: &[String], into: &Path) -> Result<(), String> {

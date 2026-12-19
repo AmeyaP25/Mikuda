@@ -7,6 +7,7 @@ mod apps;
 mod input;
 mod library;
 mod names;
+mod room;
 mod screen;
 mod sound;
 mod speaker;
@@ -27,8 +28,8 @@ use std::{
 };
 
 use super::{
-    Abilities, Caught, CloseAsked, Front, Launch, OpenWindow, Shell, Speaker, Stage, System, Thing,
-    Touch, WindowAction, single_file,
+    Abilities, Caught, CloseAsked, Front, Launch, LocalEngine, OpenWindow, Shell, Speaker, Stage,
+    System, Thing, Touch, WindowAction, single_file,
 };
 use crate::{
     guard::Inbox,
@@ -331,6 +332,18 @@ impl System for Mac {
 
     fn big_folder(&self) -> Option<PathBuf> {
         self.data_folder()
+    }
+
+    fn local_engine(&self) -> Option<LocalEngine> {
+        cfg!(target_arch = "aarch64").then_some(LocalEngine::MacMetal)
+    }
+
+    fn memory(&self) -> Option<u64> {
+        Some(room::memory())
+    }
+
+    fn free_space(&self, folder: &std::path::Path) -> Option<u64> {
+        room::free_space(folder)
     }
 
     fn only_one(&self, close: bool) -> Option<CloseAsked> {

@@ -106,17 +106,14 @@ const TESTS: [(&str, Test); 14] = [
         local_model::llama(system).map(|path| format!("Found at {}.", path.display()))
     }),
     ("Models", |system| {
-        let Some(folder) = settings::get(system, "models_folder") else {
-            return Err("No models folder chosen: mikuda brain local <folder>".into());
-        };
         let found = brain::choices(system)
             .into_iter()
             .filter(|(choice, problem)| matches!(choice, Choice::Local(_)) && problem.is_none())
             .count();
         if found == 0 {
-            Err(format!("No model found in {folder}."))
+            Err("No local model yet. Get one in Settings, Dependencies.".into())
         } else {
-            Ok(format!("{found} found in {folder}."))
+            Ok(format!("{found} found."))
         }
     }),
     ("Claude Code", |_| {

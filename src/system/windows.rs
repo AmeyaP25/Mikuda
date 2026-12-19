@@ -11,6 +11,7 @@ mod names;
 mod native_window;
 mod open;
 mod open_windows;
+mod room;
 mod screen;
 mod seal;
 mod setup;
@@ -40,8 +41,8 @@ use windows_sys::Win32::UI::{
 };
 
 use super::{
-    Abilities, Caught, CloseAsked, Files, Front, Launch, OpenWindow, Shell, Shown, Speaker, Stage,
-    System, Thing, Touch, WindowAction,
+    Abilities, Caught, CloseAsked, Files, Front, Launch, LocalEngine, OpenWindow, Shell, Shown,
+    Speaker, Stage, System, Thing, Touch, WindowAction,
 };
 use crate::{
     guard::Inbox,
@@ -224,6 +225,18 @@ impl System for Windows {
 
     fn big_folder(&self) -> Option<PathBuf> {
         Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("Mikuda"))
+    }
+
+    fn local_engine(&self) -> Option<LocalEngine> {
+        cfg!(target_arch = "x86_64").then_some(LocalEngine::WindowsVulkan)
+    }
+
+    fn memory(&self) -> Option<u64> {
+        room::memory()
+    }
+
+    fn free_space(&self, folder: &Path) -> Option<u64> {
+        room::free_space(folder)
     }
 
     fn unpack(&self, archive: &Path, names: &[String], into: &Path) -> Result<(), String> {

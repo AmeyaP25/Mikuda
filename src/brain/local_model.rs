@@ -77,7 +77,7 @@ pub fn llama(system: &dyn System) -> Result<PathBuf, String> {
             file.is_file().then_some(file)
         })
         .or_else(|| on_path(NAME))
-        .ok_or_else(|| "llama.cpp was not found, so the local model cannot run.".into())
+        .ok_or_else(|| "The local AI engine is missing. Get it in Settings, Dependencies.".into())
 }
 
 /// The running server. Dropping it ends the program.

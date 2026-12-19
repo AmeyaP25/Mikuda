@@ -258,6 +258,17 @@ pub trait Files: Send + Sync {
     fn unzip(&self, file: &Path, to: &Path, stop: &dyn Fn() -> bool) -> Result<(), String>;
 }
 
+/// Which of llama.cpp's ready-made programs fits this computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Each system names only its own.
+#[allow(dead_code)]
+pub enum LocalEngine {
+    /// 64-bit Intel and AMD. Any graphics card, or none.
+    WindowsVulkan,
+    /// Apple chips.
+    MacMetal,
+}
+
 pub trait System: Send + Sync {
     fn name(&self) -> &'static str;
 
@@ -392,6 +403,18 @@ pub trait System: Send + Sync {
     }
     /// Where Mikuda keeps big things, such as llama.cpp.
     fn big_folder(&self) -> Option<PathBuf> {
+        None
+    }
+    /// The ready-made llama.cpp that runs here, if there is one.
+    fn local_engine(&self) -> Option<LocalEngine> {
+        None
+    }
+    /// The computer's memory in bytes.
+    fn memory(&self) -> Option<u64> {
+        None
+    }
+    /// The bytes still free on the disk this folder is on.
+    fn free_space(&self, _folder: &Path) -> Option<u64> {
         None
     }
     /// Take these files, by their names inside it, out of an archive.

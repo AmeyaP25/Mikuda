@@ -44,6 +44,9 @@ These are not in the installer (on a Mac, whisper.cpp is). Mikuda gets them from
 |---|---|---|
 | whisper.cpp | MIT | https://github.com/ggml-org/whisper.cpp |
 | Whisper base.en model | MIT | https://huggingface.co/ggerganov/whisper.cpp |
+| llama.cpp v1.2.0 (build b13368), the local AI engine | MIT | https://github.com/ggml-org/llama.cpp |
+| LLVM OpenMP, inside the Windows engine | Apache-2.0 with LLVM exception | https://openmp.llvm.org |
+| Qwen3-VL 2B, 4B and 8B Instruct models | Apache-2.0 | https://huggingface.co/Qwen |
 | sherpa-onnx 2.0.4 | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
 | Kokoro voice (kokoro-multi-lang-v1_0), without its `espeak-ng-data` | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models |
 | 3D-Speaker CAM++ voice model | Apache-2.0 | https://github.com/modelscope/3D-Speaker |

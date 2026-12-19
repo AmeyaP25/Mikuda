@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use tiny_skia::{Color, Pixmap};
 
 use crate::{
-    brain::{self, Choice, Showing},
+    brain::{self, Choice, Showing, local_files},
     character::face::{Face, Mood, character},
     control_check,
     guard::{Display, Guard, State},
@@ -680,6 +680,7 @@ impl Window {
             },
             "hearing": hearing(system),
             "voiceFiles": voice_files(system),
+            "local": local_files::view(system),
             "shared": settings::get(system, "shared").as_deref() == Some("screen"),
             "microphone": system.microphone_allowed(),
             "input": system.input_allowed(),
@@ -698,6 +699,14 @@ impl Window {
             "way": self.way(),
             "private": settings::private(system),
             "startup": system.starts_with_system(),
+        }))
+    }
+
+    /// A local model became the brain, or why not.
+    fn chosen(&self, done: Result<Choice, String>) -> Answer {
+        answered(done.map(|choice| {
+            let note = format!("Brain: {}", choice.about());
+            self.story.add(Who::Note, &note, None);
         }))
     }
 
@@ -923,6 +932,18 @@ impl Window {
                     Some((_, Some(problem))) => Answer::text(409, &problem),
                     None => Answer::text(404, "I do not know that brain."),
                 }
+            }
+            ("local-download", id) => answered(local_files::download(system.clone(), id)),
+            ("local-stop", id) => {
+                local_files::stop(id);
+                Answer::text(200, "")
+            }
+            ("local-remove", id) => answered(local_files::remove(&**system, id)),
+            ("local-use", id) if self.parts.brains => {
+                self.chosen(local_files::choose(&**system, id))
+            }
+            ("local-own", path) if self.parts.brains => {
+                self.chosen(local_files::choose_own(&**system, path))
             }
             ("switch", line) => {
                 let Some(controls) = controls else {

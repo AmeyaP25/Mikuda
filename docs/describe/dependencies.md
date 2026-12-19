@@ -44,7 +44,7 @@ All three see pictures and use tools, are made by Qwen, and are Apache 2.0. Each
 | Medium | Qwen3-VL 4B Instruct | 3.0 GB | 16 GB |
 | Large | Qwen3-VL 8B Instruct | 5.8 GB | 16 GB, better with a graphics card of 8 GB or more |
 
-The memory figures are our estimate, not measured on each computer. With less memory the row says it may be slow; the user may still take it.
+The memory figures are our estimate. Measured only on an M1 Mac with 8 GB, Small: 17 s to load, 3.4 GB used, words in under 2 s, the first picture in 11 s. With less memory the row says it may be slow; the user may still take it.
 
 ## 4. Rules
 

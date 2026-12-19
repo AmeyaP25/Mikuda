@@ -4,6 +4,7 @@
 pub mod claude_code;
 pub mod codex;
 pub mod live;
+pub mod local_files;
 pub mod local_model;
 pub mod messages;
 pub mod quick;
@@ -1971,6 +1972,11 @@ pub fn choices(system: &dyn System) -> Vec<(Choice, Option<String>)> {
             if path.is_dir() && local_model::find(&path).is_ok() && !local.contains(&path) {
                 local.push(path);
             }
+        }
+    }
+    for path in local_files::here(system) {
+        if !local.contains(&path) {
+            local.push(path);
         }
     }
     for path in local {
