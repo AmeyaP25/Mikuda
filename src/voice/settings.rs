@@ -115,10 +115,10 @@ impl Settings {
         let wake = if self.wake {
             "\"Hey Mikuda\" is on: the microphone is open while Mikuda runs."
         } else {
-            "\"Hey Mikuda\" is off: the microphone opens only while you hold the key."
+            "\"Hey Mikuda\" is off: the microphone opens only when you tap or hold the key."
         };
         format!(
-            "{wake}\nTalk key: {}. Hold it, speak, let go.\nAnswers are {}, with the {} voice.\n\
+            "{wake}\nTalk key: {}. Tap it and speak, or hold it while you speak.\nAnswers are {}, with the {} voice.\n\
              Your sound never leaves this computer.",
             self.key,
             if self.speak && speaks {

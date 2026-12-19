@@ -57,6 +57,11 @@ pub const LIST: &str = "lexicon-us-en.txt";
 
 /// The end of the last word, after the key is let go.
 const TAIL: Duration = Duration::from_millis(200);
+/// A press shorter than this is a tap: listening goes on until the user is
+/// quiet, or taps again.
+const TAP: Duration = Duration::from_millis(350);
+/// After a tap, this long with nothing said is nothing said.
+const TAP_WAIT: Duration = Duration::from_secs(6);
 /// Whisper hears 30 seconds at once.
 const LONGEST_HELD: usize = HEAR_RATE as usize * 28;
 /// How much is looked through for "stop" while Mikuda talks, and how often.
@@ -143,11 +148,25 @@ struct Microphone {
     sound: Receiver<Caught>,
 }
 
-/// A recording while the talk key is down.
+/// A recording while the talk key is down, or after it was tapped.
 struct Held {
     sound: Vec<f32>,
-    /// Set once the key was let go.
+    /// Set once the key was let go, or the tapped request is over.
     until: Option<Duration>,
+    /// When the key went down.
+    since: Duration,
+    /// Tapped: when, and what tells that the user is done.
+    tapped: Option<(Duration, Splitter)>,
+}
+
+/// Knows the room from what was heard while the key was down, and is already
+/// listening if the user began to speak then.
+fn tapped_splitter(sound: &[f32]) -> Splitter {
+    let mut splitter = Splitter::default();
+    for piece in sound.chunks(crate::system::PIECE) {
+        splitter.push(piece);
+    }
+    splitter
 }
 
 /// Something being said without the key.
@@ -440,9 +459,23 @@ impl Voice {
 
     fn key(&mut self, down: bool, now: Duration) {
         if !down {
-            if let Some(held) = &mut self.held {
-                held.until = Some(now + TAIL);
+            if let Some(held) = &mut self.held
+                && held.until.is_none()
+                && held.tapped.is_none()
+            {
+                if now.saturating_sub(held.since) < TAP {
+                    held.tapped = Some((now, tapped_splitter(&held.sound)));
+                } else {
+                    held.until = Some(now + TAIL);
+                }
             }
+            return;
+        }
+        // A second tap ends a tapped request at once.
+        if let Some(held) = &mut self.held
+            && held.tapped.is_some()
+        {
+            held.until.get_or_insert(now);
             return;
         }
         if let Some(mouth) = &self.mouth {
@@ -456,6 +489,8 @@ impl Voice {
         self.held = Some(Held {
             sound: Vec::new(),
             until: None,
+            since: now,
+            tapped: None,
         });
         // The key is worth another try at once.
         self.again = now;
@@ -511,8 +546,17 @@ impl Voice {
         self.level = loudness(piece);
         if let Some(held) = &mut self.held {
             held.sound.extend_from_slice(piece);
+            if let Some((at, splitter)) = &mut held.tapped
+                && held.until.is_none()
+            {
+                let step = splitter.push(piece);
+                let said = splitter.talking() || step == Some(Step::End);
+                if step == Some(Step::End) || (!said && now.saturating_sub(*at) >= TAP_WAIT) {
+                    held.until = Some(now);
+                }
+            }
             if held.sound.len() >= LONGEST_HELD {
-                held.until = Some(now);
+                held.until.get_or_insert(now);
             }
             return;
         }

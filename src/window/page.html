@@ -587,7 +587,7 @@ body.quick .ways button svg { display: none; }
                 <button type="button" id="newtask" class="pillbtn full" title="New task" aria-label="New task"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
                 <span class="pick full"><select id="brain" aria-label="Brain" title="The brain that answers"></select><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span>
                 <span class="grow"></span>
-                <button id="talk" class="pillbtn" type="button" aria-pressed="false" title="Hold to talk" aria-label="Voice: hold to talk">
+                <button id="talk" class="pillbtn" type="button" aria-pressed="false" title="Click, or hold, to talk" aria-label="Voice: click or hold to talk">
                   <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>Voice
                 </button>
                 <button id="send" class="pillbtn ink" type="button" title="Enter sends. Shift+Enter makes a new line.">
@@ -663,7 +663,7 @@ body.quick .ways button svg { display: none; }
         <h3>Voice ID</h3>
         <div class="card" id="setid"></div>
         <p id="voicewhy" class="small quiet"></p>
-        <p class="small quiet">Hold the talk key, or the microphone button, and speak. With a model on this PC, your words are turned into text here.</p>
+        <p class="small quiet">Tap the talk key or the microphone button and speak; it stops listening when you are quiet. Or hold it while you speak. With a model on this PC, your words are turned into text here.</p>
       </section>
 
       <section class="part" id="part-brains">
@@ -1637,7 +1637,7 @@ const STEPS = [
   ["Give access", "Mikuda asks your computer for only what it needs, so it can hear you and see that you are there.", "listening", 2],
   ["Choose a brain", "The brain understands what you ask. Each one says what it costs, and where your data goes.", "thinking", 0],
   ["What is sent", "Exactly what leaves this PC, when, and to whom.", "asking", 1],
-  ["Your voice", "Choose how Mikuda hears you, then hold the talk key and speak.", "listening", 3],
+  ["Your voice", "Choose how Mikuda hears you, then tap or hold the talk key and speak.", "listening", 3],
   ["How it works with you", "Choose how much Mikuda may do. You can stop it at any moment.", "working", 4],
   ["Try it", "A safe first task that changes nothing on your PC.", "done", 5],
 ];
@@ -1884,7 +1884,7 @@ function voiceRows(card) {
   const voice = setup.voice;
   const keyRowEl = el("div", "switch");
   const words = el("span", null, "Talk key");
-  words.append(el("br"), el("span", "quiet small", setup.system === "Mac" ? "Hold it and speak. Ctrl, Option, Shift or Cmd with one more key. Alt is the Option key." : "Hold it and speak. Ctrl, Alt, Shift or Win with one more key."));
+  words.append(el("br"), el("span", "quiet small", setup.system === "Mac" ? "Tap it, or hold it, and speak. Ctrl, Option, Shift or Cmd with one more key. Alt is the Option key." : "Tap it, or hold it, and speak. Ctrl, Alt, Shift or Win with one more key."));
   const keys = el("div", "talkkey");
   const input = el("input");
   input.value = voice.key;

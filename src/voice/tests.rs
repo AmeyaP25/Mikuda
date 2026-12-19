@@ -190,6 +190,80 @@ fn the_microphone_is_open_only_while_the_key_is_held() {
     assert_eq!(rig.desk.world().opened_microphone, 1);
 }
 
+/// A quick press and let go: tapped, not held.
+fn tap(rig: &mut Rig) {
+    rig.keys.send(true).unwrap();
+    rig.sound(QUIET, 5);
+    rig.keys.send(false).unwrap();
+    rig.tick();
+}
+
+#[test]
+fn a_tap_listens_until_the_user_is_quiet() {
+    let mut rig = rig(false);
+    tap(&mut rig);
+    assert!(rig.open(), "still listening after the key was let go");
+    rig.hears = " Open Notepad.\n";
+    rig.sound(QUIET, 50);
+    assert!(rig.open(), "waits for the user to begin");
+    rig.sound(SPEECH, 40);
+    assert_eq!(rig.asked, 0, "not while the user speaks");
+    rig.sound(QUIET, 60);
+    assert!(!rig.open());
+    assert_eq!(rig.requests.try_recv().unwrap(), "Open Notepad");
+    assert_eq!(rig.guard.state(), State::Ready);
+}
+
+#[test]
+fn a_tap_with_nothing_said_ends_by_itself() {
+    let mut rig = rig(false);
+    rig.hears = "Thanks for watching!";
+    tap(&mut rig);
+    rig.sound(QUIET, 320);
+    assert!(!rig.open());
+    assert_eq!(rig.asked, 0);
+    assert!(rig.requests.try_recv().is_err());
+}
+
+#[test]
+fn a_second_tap_ends_it_at_once() {
+    let mut rig = rig(false);
+    tap(&mut rig);
+    rig.hears = "Open Notepad.";
+    rig.sound(SPEECH, 40);
+    rig.keys.send(true).unwrap();
+    rig.tick();
+    rig.keys.send(false).unwrap();
+    rig.tick();
+    assert!(!rig.open());
+    assert_eq!(rig.requests.try_recv().unwrap(), "Open Notepad");
+    // The second tap did not start another one.
+    rig.sound(QUIET, 400);
+    assert!(!rig.open());
+    assert_eq!(rig.desk.world().opened_microphone, 1);
+}
+
+#[test]
+fn esc_twice_ends_a_tapped_request() {
+    let mut rig = rig(false);
+    rig.hears = "Delete everything.";
+    tap(&mut rig);
+    rig.sound(SPEECH, 20);
+    for at in [0, 100] {
+        let at = rig.desk.world().clock + ms(at);
+        rig.desk.world().clock = at;
+        rig.desk
+            .now_happens(Happens::Hand(Whose::User, Hand::EscDown));
+        rig.desk
+            .now_happens(Happens::Hand(Whose::User, Hand::EscUp));
+    }
+    rig.tick();
+    rig.sound(QUIET, 60);
+    assert!(rig.requests.try_recv().is_err());
+    assert_eq!(rig.guard.state(), State::Stopped);
+    assert!(!rig.open());
+}
+
 #[test]
 fn silence_is_never_turned_into_words() {
     let mut rig = rig(false);

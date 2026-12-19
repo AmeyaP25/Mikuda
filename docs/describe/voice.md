@@ -9,6 +9,7 @@ Phase N5. Everything runs on this PC, unless the user chooses Sarvam for Bangla 
 | "Hey Mikuda, open Figma" | Does it |
 | "Hey Mikuda", then a request within 8 s | Does it |
 | Hold Ctrl+Space, speak, let go | Does it, no name needed |
+| Tap Ctrl+Space (shorter than 0.35 s), speak | Listens until 0.8 s of quiet after the words, then does it, no name needed. A second tap ends it at once; 6 s with nothing said ends it too. Esc twice throws it away. The microphone button does the same with a click |
 | A follow-up within 8 s after Mikuda is done | Does it, no name needed |
 | "Stop" while it works | Stops |
 | "Hey Mikuda, no, dogs instead" while it works | Changes course: the action in progress finishes, the rest of the old work ends, and the brain goes on from what was done |

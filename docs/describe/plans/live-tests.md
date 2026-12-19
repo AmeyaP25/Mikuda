@@ -300,3 +300,10 @@ On a computer with Linux. Run `mikuda` from a terminal. "X11" means the login sc
 | 182 | X11, after 180: ask Mikuda to type "হ্যালো, Mikuda" into a text editor | Every letter is right, and the keyboard types as before afterwards | ⬜ |
 | 183 | X11 with two screens: `mikuda doctor`, then a task on the second screen | Both screens found; clicks land on the right place on both | ⬜ |
 | 184 | Ubuntu's usual Wayland login: `mikuda` and `mikuda doctor` | It says Linux (Wayland), cannot see or control the screen, and explains how to choose X11. Nothing moves. Tried in WSL on 2026-12-20: right, but WSL is not a full desktop | ⬜ |
+
+## Voice: tap to talk and the microphone
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 185 | Windows and Mac: tap the talk key once, wait 2 s, say "open calculator", then be quiet | It keeps listening after the tap, and the calculator opens about a second after you stop. The microphone sign goes away | ⬜ |
+| 186 | Tap, say nothing for 6 s; then tap, speak, and tap again in the middle; then tap, speak, and press Esc twice; then click the microphone button once and speak | Nothing said: it says it heard nothing. The second tap ends it at once with what was said. Esc twice throws it away. The button works like a tap. Holding the key still works as before | ⬜ |

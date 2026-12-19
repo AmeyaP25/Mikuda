@@ -18,7 +18,7 @@
 
 ![How Mikuda works in four steps: you say it, it understands, it does the steps on your screen, and it tells you the result](docs/images/how-it-works.png)
 
-1. **You say it.** Hold Ctrl+Space and speak, say "Hey Mikuda", or type. Speech becomes text on your own PC, with Whisper.
+1. **You say it.** Tap Ctrl+Space and speak (or hold it while you speak), say "Hey Mikuda", or type. Speech becomes text on your own PC, with Whisper.
 2. **It understands.** "Open calculator", "zip these" or "set a timer for 10 minutes" need no AI at all, in English and in Bangla. Anything bigger goes to the AI you chose.
 3. **It does it.** It looks at the screen and uses the mouse and keyboard, as you would. No plugin is needed for each app.
 4. **It tells you** what it did, in words and out loud.

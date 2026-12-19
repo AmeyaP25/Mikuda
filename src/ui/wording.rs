@@ -71,8 +71,8 @@ pub const NO_EARS: &str = "My ears stopped working. Try again.";
 pub const NO_VOICE: &str = "I lost my voice, so I only write.";
 /// Voice ID.
 pub const ONLY_MINE: &str = "I only answer to my user's voice.";
-pub const NOT_SURE: &str = "I'm not sure that was you. Say it again, or hold the talk key.";
-pub const CANNOT_CHECK: &str = "I cannot check whose voice that is. Hold the talk key, or type.";
+pub const NOT_SURE: &str = "I'm not sure that was you. Say it again, or tap the talk key.";
+pub const CANNOT_CHECK: &str = "I cannot check whose voice that is. Tap the talk key, or type.";
 pub const NO_KEY: &str = "Another program is using the talk key.";
 
 #[cfg(test)]
