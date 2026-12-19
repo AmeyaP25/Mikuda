@@ -999,6 +999,10 @@ impl Worker {
             self.change_setting(kept, change, request);
             return;
         }
+        if crate::video::asked(&instant::words::words(request)) {
+            self.summarize_video(request);
+            return;
+        }
         // An instant command that acts is shown or guided by the brain, when
         // there is one.
         let pointing = self.points();
@@ -1546,6 +1550,75 @@ impl Worker {
             Vec::new(),
         );
         true
+    }
+
+    /// "Summarize this video": the YouTube video in front, sent to Gemini by
+    /// its address. Only words come back, and they only are shown and said.
+    fn summarize_video(&self, request: &str) {
+        let display = self.service.display();
+        let start = self.system.now();
+        let video = self
+            .system
+            .front()
+            .and_then(|front| crate::video::page(&*self.system, &front))
+            .and_then(|page| crate::video::youtube(&page));
+        let key = keys::get(&*self.system, Key::Gemini);
+        let why = if settings::private(&*self.system) {
+            Some(settings::PRIVATE.to_string())
+        } else if video.is_none() {
+            Some("Open the YouTube video in Chrome or Edge first, in front. Other videos come later.".into())
+        } else if key.is_none() {
+            Some("Summing up a video needs a Gemini API key. Add one in Settings, Brain.".into())
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            display.problem(&why);
+            return;
+        }
+        let (Some(video), Some(key)) = (video, key) else {
+            return;
+        };
+        let Ok(ticket) = self.guard.begin_words() else {
+            return;
+        };
+        display.title(request);
+        display.step("Gemini is watching the video…");
+        let bangla = instant::bangla::is_bangla(request);
+        let (send, got) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(crate::video::ask(&key, &video, bangla));
+        });
+        // Stop and Esc twice end the wait at once.
+        let result = loop {
+            match got.recv_timeout(Duration::from_millis(50)) {
+                Ok(result) => break Some(result),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if self.guard.is_over(ticket) => {
+                    break None;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(_) => break Some(Err("That went wrong.".into())),
+            }
+        };
+        let took = self.system.now().saturating_sub(start);
+        let (said, how) = match result {
+            None => ("Stopped.".to_string(), "stopped"),
+            Some(Ok(summary)) => {
+                display.say(&summary);
+                self.guard.finish(ticket);
+                self.story.add(Who::Mikuda, &summary, Some(took));
+                (summary, "finished")
+            }
+            Some(Err(why)) => {
+                self.guard.give_up(ticket, &why);
+                (why, "refused")
+            }
+        };
+        self.record(
+            &times::Task::plain(crate::video::MODEL, request, took, how),
+            &said,
+            Vec::new(),
+        );
     }
 
     /// Forget the conversation: its notes, its past, and the Claude Code session.

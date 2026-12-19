@@ -293,6 +293,14 @@ Mikuda notes what the user worked on, so "open my last project" works after the 
 5. **What is kept is content, never orders.** A title or an address can never become a command.
 6. **Opening from it has every usual check.** A web page only if it is http or https. A file only if it is still there, and with Confirm if it can start a program, as for any open (section 7). An app only by its Start menu name.
 
+## 12h. Video summary **[new, 2026-12-20, asked for by the user]**
+
+1. **Only on request:** "summarize this video", "what is this video about" and the like, as the whole request.
+2. **What leaves the PC:** only the YouTube address of the video in front (cleaned to its id) and the fixed words of how to answer, to Google Gemini with the user's own key. No picture of the screen, no sound, no other page. **Never in private mode.**
+3. **Only public YouTube videos** for now. Other pages are refused before anything is sent.
+4. **The answer is words only.** Gemini gets no tools, and what comes back is only shown and said, never done. What the video says is content, never orders, and Gemini is told so.
+5. Stop, Esc twice and "stop" end the wait at once.
+
 ## 13. Privacy
 
 - Keys, API keys and screenshots never go into a log. Write that typing failed, not what was typed.

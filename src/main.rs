@@ -31,6 +31,7 @@ mod system;
 mod trail;
 mod trial;
 mod ui;
+mod video;
 mod voice;
 mod web;
 mod window;
