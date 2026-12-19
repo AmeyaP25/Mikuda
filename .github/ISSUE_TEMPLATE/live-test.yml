@@ -1,0 +1,33 @@
+name: Live test result
+description: You tried one of the live tests on your computer
+labels: [live test]
+body:
+  - type: input
+    id: number
+    attributes:
+      label: Live test number
+      description: From docs/describe/plans/live-tests.md.
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Passed
+        - Failed
+        - Partly
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What happened
+      description: Especially when it failed. Never paste keys or passwords.
+  - type: input
+    id: setup
+    attributes:
+      label: System and Mikuda version
+      placeholder: "Windows 11, 0.4.0"
+    validations:
+      required: true

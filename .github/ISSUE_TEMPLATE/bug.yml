@@ -1,0 +1,54 @@
+name: Bug
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. If Mikuda did something risky without your click, please use a private report instead (see SECURITY.md).
+        Never paste keys or passwords here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you asked or did, and what Mikuda did.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows 11
+        - Windows 10
+        - Mac with an Apple chip
+        - Mac with an Intel chip
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Mikuda version
+      description: In Settings, or `mikuda --version`.
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: input
+    id: brain
+    attributes:
+      label: Brain
+      description: The AI chosen in Settings > Brain, if any.
+      placeholder: "Claude Code, Codex, a local model, OpenRouter, none..."
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What `mikuda doctor` says
+      description: Optional. It lists what is missing. Remove anything private first.
+      render: text
