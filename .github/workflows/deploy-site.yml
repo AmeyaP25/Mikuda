@@ -1,7 +1,8 @@
 name: Deploy site
 
 # Every push to main builds the Windows installer and zip, the Mac disk image
-# and the website, and puts the website on Cloudflare Pages. It can also be
+# and the website, puts the website on Cloudflare Pages, and makes a GitHub
+# Release when the version in Cargo.toml is new. It can also be
 # started by hand (Actions, Deploy site, Run workflow).
 #
 # One time, in the repository's Settings, Secrets and variables, Actions:
@@ -79,3 +80,58 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy target/site --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main
+
+  # A GitHub Release for each new version in Cargo.toml, with the same files
+  # as the website and their SHA-256. A push that keeps the version makes none.
+  release:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: target/installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: target/installer
+
+      - name: Make the release once for this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          tag="v$version"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag is released already."
+            exit 0
+          fi
+          cd target/installer
+          sha256sum Mikuda-Setup.exe Mikuda-Portable.zip Mikuda.dmg > SHA256SUMS.txt
+          {
+            echo "**Mikuda $version**, a free, open-source OpenAI Skydive alternative for Windows and Mac: a voice assistant that clicks and types for you, with Claude, Codex, Gemini or a local model."
+            echo
+            echo "This is a beta. Windows 10 and 11 is the main target; the Mac version (macOS 14 or newer) is early."
+            echo
+            echo "| File | For |"
+            echo "|---|---|"
+            echo "| \`Mikuda-Setup.exe\` | Windows installer |"
+            echo "| \`Mikuda-Portable.zip\` | Windows, no installer |"
+            echo "| \`Mikuda.dmg\` | Mac |"
+            echo
+            echo "SHA-256:"
+            echo
+            echo '```'
+            cat SHA256SUMS.txt
+            echo '```'
+            echo
+            echo "Website: https://mikuda.ferdousmikdad.com"
+          } > notes.md
+          gh release create "$tag" Mikuda-Setup.exe Mikuda-Portable.zip Mikuda.dmg SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Mikuda $version: free, open-source OpenAI Skydive alternative" \
+            --notes-file notes.md
