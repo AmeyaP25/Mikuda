@@ -340,7 +340,8 @@ button:disabled { opacity: .45; cursor: default; }
 .choice[aria-disabled="true"]:hover { border-color: var(--line); }
 .choice b { font-size: 15px; }
 .choice .data { font-size: 12px; color: var(--quiet); }
-.state { font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.switch > .row { flex: none; white-space: nowrap; }
+.state { white-space: nowrap; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
 .state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .state.ok { color: var(--green); }
 .state.no { color: var(--amber); }
@@ -1798,7 +1799,7 @@ function accessRow(name, why, allowed, page) {
 function allowStep() {
   const card = el("div", "card");
   if (setup.input !== null) {
-    card.append(accessRow("Input Monitoring", "So Mikuda can tell your own mouse and keys from its own. Without it Mikuda cannot act, and its buttons will not work.", setup.input, "input-settings"));
+    card.append(accessRow("Input Monitoring", "So Mikuda can tell your own mouse and keys from its own. Without it, it cannot act.", setup.input, "input-settings"));
   }
   card.append(accessRow("Microphone", "So you can talk to Mikuda. The sound becomes text on this PC.", setup.microphone, "microphone-settings"));
   const again = el("button", null, "Check again");
