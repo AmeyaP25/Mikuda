@@ -122,6 +122,19 @@ These are a starting point, not taken from Homeport's files. Compare with Homepo
 - **The window's own buttons follow the system:** on Windows the usual minimise, maximise and close on the right; on Mac the three coloured dots on the left. The rest looks the same on both.
 - Later, each agent gets its own face, colour and chat in the list. Folders the user makes come with them.
 
+**New look (chosen by the user on 2026-12-19, replaces the one of phase 9):** a clean assistant window, from the user's picture. The layout is from the picture; words, drawings and code are our own.
+
+| Part | What is in it |
+|---|---|
+| Thin bar on the left, 72 | A blue ball; round buttons, the chosen one black: Chat, History, Saved steps, Screen (with counts), Skills, Background in Chrome. At the bottom How it works, Settings, and Mikuda's face with a state light |
+| List beside it, 264 | The place's name and a search button, a black "New task" pill. Chat: "Now" and a job if there is one, three saved steps, then the last 40 tasks under Today, Yesterday and Earlier, which fold. History and Saved steps have a filter |
+| Top | Face, name, state, "Search everything" with its keys, Resume only when paused, Stop |
+| Home, on a soft grey panel | Shows until something is said, and after "New task". A greeting; a dark card with the brain and what the chosen way does; the last three tasks, or three to try; a suggested request; four pills: Connect Chrome, Demo Task, Browse Skills, Memory. A suggestion, a saved step or "Ask again" only fills the message box: the user sends it |
+| Message box | The five ways on top, the text, then the brain picker, Voice (hold) and Send. Below it one line: it can make mistakes, Esc twice stops it, Your Privacy |
+| Ctrl+K, or Command+K | Search in tasks, saved steps and commands, or ask Mikuda. The same keys or Esc close it |
+
+Black (white in the dark look) is for the main buttons; blue is for links, the chosen way and counts. Agents and folders come back when there is more than one agent.
+
 ## 7. Quick panel (phase 8)
 
 A small card that opens from the character or the tray icon, about 380 wide. From the top:
