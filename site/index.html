@@ -10,182 +10,121 @@
 <meta property="og:description" content="Say it or type it, and Mikuda does it on your own Windows computer, while you watch. Free beta.">
 <meta property="og:url" content="https://mikuda.ferdousmikdad.com/">
 {{head}}
-<main id="main" class="wrap">
+<main id="main">
 
 <section class="hero">
-  <a class="badge" href="#download"><svg><use href="#i-windows"/></svg><span><small>Free beta</small>Now on Windows</span></a>
-  <h1>The voice assistant that uses your computer for you</h1>
-  <p>Say it or type it. Mikuda clicks, types and opens things in the apps you already use, while you watch.</p>
-  <div class="btns"><a class="btn" href="/download/Mikuda-Setup.exe?v={{stamp}}" download>Download for Windows</a><a class="btn alt" href="/docs">Read the docs</a></div>
-  <p class="mono">Windows 10 and 11 · {{size}} MB · no account</p>
-</section>
-
-<section class="app" role="img" aria-label="A drawing of Mikuda at work: a list of tasks, a chat where it fills a Google Sheet with cat videos, and what it sees on the screen">
-  <div class="left" aria-hidden="true">
-    <div class="dots"><i></i><i></i><i></i><b>+</b></div>
-    <div class="find"><svg><use href="#i-search"/></svg>Search</div>
-    <ul>
-      <li class="on"><img src="/img/mikuda-idle.png" alt=""><b>Cat videos list</b><time>9:42</time><span>done. 4 videos are in the sheet</span></li>
-      <li><img class="c-purple" src="/img/mikuda-idle.png" alt=""><b>Reply to Nusrat</b><time>9:10</time><span>the reply waits for your click</span></li>
-      <li><img src="/img/mikuda-done.png" alt=""><b>Trip photos</b><time>Yesterday</time><span>renamed 38 photos to Dhaka trip</span></li>
-      <li><img src="/img/mikuda-asking.png" alt=""><b>Clock in Figma</b><time>Yesterday</time><span>drew the face, ticks and hands</span></li>
-      <li><img class="c-pink" src="/img/mikuda-idle.png" alt=""><b>Invoice to PDF</b><time>Monday</time><span>saved it in Documents</span></li>
-      <li><img class="c-teal" src="/img/mikuda-done.png" alt=""><b>Call mom</b><time>Monday</time><span>I will remind you at 5 pm</span></li>
-    </ul>
-    <div class="me"><img src="/img/mikuda-idle.png" alt="">Claude Code</div>
-  </div>
-  <div class="mid" aria-hidden="true">
-    <div class="top"><img src="/img/mikuda-idle.png" alt=""><b>Cat videos list</b><svg><use href="#i-screen"/></svg></div>
-    <div class="talk">
-      <p class="you">Find 4 YouTube videos about cats and list them in a Google Sheet</p>
-      <time>9:41</time>
-      <ul class="bot">
-        <li><b>Opened</b> → youtube.com</li>
-        <li><b>Searched</b> → cats</li>
-        <li><b>Noted</b> → 4 titles and links</li>
-        <li><b>Opened</b> → a new Google Sheet</li>
-      </ul>
-      <p class="bot">Found 4 videos. I am filling the sheet now, one row for each video.</p>
-      <p class="you">make the first row bold</p>
-      <p class="bot">Done. The 4 videos are in the sheet, and the first row is bold.</p>
-    </div>
-    <div class="write">+<span>Ask me anything</span><i><svg><use href="#i-up"/></svg></i></div>
-  </div>
-  <div class="right" aria-hidden="true">
-    <div class="cap">What Mikuda sees<svg><use href="#i-close"/></svg></div>
-    <div class="desk"><div class="sheet"><i></i><b>Cat videos</b><s></s><s></s><s></s><s></s></div><div class="float"><img src="/img/mikuda-idle.png" alt=""><span>Filling the sheet<i></i></span></div></div>
-    <div class="cap end">Stop: Esc twice</div>
-    <div class="cap">Saved steps</div>
-    <ul><li><svg><use href="#i-clock"/></svg><b>Export this frame</b><span>Figma</span></li><li><svg><use href="#i-clock"/></svg><b>Save this as PDF</b><span>Any app</span></li></ul>
-    <div class="cap">+ Keep the last task</div>
+  <a class="badge" href="#download"><img src="/img/mikuda-idle.png" alt="">Meet Mikuda, free beta</a>
+  <h1><span>Say it once.</span> <span>Watch it get done.</span></h1>
+  <p class="lede">Mikuda floats on your desktop, listens, and works in the apps you already use. It clicks and types for you, and you can stop it any time.</p>
+  <div class="btns"><a class="pill blue" href="/download/Mikuda-Setup.exe?v={{stamp}}" download><svg><use href="#i-windows"/></svg>Download for Windows</a><a class="pill white" href="/docs">Read the docs</a></div>
+  <p class="small">Free for Windows 10 and 11 · {{size}} MB · Mac is coming</p>
+  <div class="shot">
+    <img class="win" src="/img/app-chatlight.png" width="2480" height="1600" alt="Mikuda's window. It was asked to find 4 YouTube videos about cats and list them in a Google Sheet, and shows the steps done so far.">
+    <div class="float"><img src="/img/mikuda-idle.png" alt="Mikuda, a small cream face on a blue cloud"><span>Filling the sheet<i></i></span></div>
   </div>
 </section>
-<p class="note-line">A drawing of the app, with example tasks.</p>
 
 <section class="strip">
-  <p>Works on the screen, in the apps you already use:</p>
+  <p>Works in the apps you work in</p>
   <div class="roll"><ul>{{apps}}</ul><ul aria-hidden="true">{{apps}}</ul></div>
 </section>
 
-<section>
-  <h2>Give Mikuda a job</h2>
-  <p class="sub">Say it in your own words.</p>
-  <ul class="jobs">
-    <li><span class="who"><img class="c-orange" src="/img/mikuda-asking.png" alt=""><svg><use href="#p-play"/></svg></span><h3>Find and play</h3><p>Search YouTube or Google and open what you want.</p></li>
-    <li><span class="who"><img src="/img/mikuda-idle.png" alt=""><svg><use href="#p-mail"/></svg></span><h3>Write replies</h3><p>Draft an email or message. You press send.</p></li>
-    <li><span class="who"><img class="c-yellow" src="/img/mikuda-asking.png" alt=""><svg><use href="#p-look"/></svg></span><h3>Explain the screen</h3><p>Ask what an error means or where a setting is.</p></li>
-    <li><span class="who"><img class="c-red" src="/img/mikuda-asking.png" alt=""><svg><use href="#p-bell"/></svg></span><h3>Remind you</h3><p>Set timers and reminders by voice.</p></li>
-    <li><span class="who"><img class="c-pink" src="/img/mikuda-idle.png" alt=""><svg><use href="#p-pen"/></svg></span><h3>Help you design</h3><p>Draw shapes, text and frames in Figma.</p></li>
-    <li><span class="who"><img class="c-purple" src="/img/mikuda-idle.png" alt=""><svg><use href="#p-folder"/></svg></span><h3>Tidy files</h3><p>Zip, rename and move what you selected.</p></li>
-    <li><span class="who"><img class="c-teal" src="/img/mikuda-done.png" alt=""><svg><use href="#p-sheet"/></svg></span><h3>Fill in sheets</h3><p>Collect things from the web into a table.</p></li>
-    <li><span class="who"><img src="/img/mikuda-done.png" alt=""><svg><use href="#p-window"/></svg></span><h3>Run your apps</h3><p>Open, switch, minimize and close windows.</p></li>
+<div class="col" id="features">
+<section class="row">
+  <div class="art one" aria-hidden="true">
+    <div class="dark"><div class="bar3"><i></i><i></i><i></i><b></b></div><div class="vids"><s></s><s></s><s></s><s></s></div></div>
+    <div class="sheet"><div></div><p>Cat videos</p><table><tr><td></td><td></td></tr><tr><td></td><td></td></tr><tr><td></td><td></td></tr><tr><td></td><td></td></tr></table></div>
+    <svg class="ptr"><use href="#i-ptr"/></svg>
+    <div class="float"><img src="/img/mikuda-idle.png" alt=""><span>Adding row 3<i></i></span></div>
+  </div>
+  <div><h2>It works where you work</h2><p>Mikuda sees your screen and uses the mouse and keyboard like you do. No plugins, no setup for each app.</p></div>
+</section>
+<section class="row">
+  <div><h2>Hold a key and talk</h2><p>Press <kbd>Ctrl</kbd> + <kbd>Space</kbd>, speak, let go. Or say “Hey Mikuda”. You can also type. Changed your mind? Say “no, dogs instead”.</p></div>
+  <div class="art two" aria-hidden="true">
+    <p class="heard">Open Figma and make a new frame</p>
+    <img src="/img/mikuda-idle.png" alt="">
+    <div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="keys"><b>Ctrl</b><b>Space</b></div>
+  </div>
+</section>
+<section class="row">
+  <div class="art three" aria-hidden="true">
+    <p><svg class="t-a"><use href="#i-clock"/></svg><span><b>Timer, 10 minutes</b>“set a timer for 10 minutes”</span><em>9:58</em></p>
+    <p><svg class="t-b"><use href="#i-folder"/></svg><span><b>38 photos renamed</b>“rename these to Dhaka trip”</span><em>Undo</em></p>
+    <p><svg class="t-c"><use href="#i-bell"/></svg><span lang="bn"><b>৫ মিনিটের টাইমার</b>“৫ মিনিটের টাইমার দাও”</span><em>4:59</em></p>
+  </div>
+  <div><h2>Quick things need no AI</h2><p>Open an app, zip files, set a timer, search YouTube. Mikuda understands these on your own PC, in English and in Bangla.</p></div>
+</section>
+</div>
+
+<section class="charge" id="safety">
+  <h2>You are always in charge</h2>
+  <p>A program that uses your mouse must be easy to stop.</p>
+  <ul>
+    <li><img src="/img/mikuda-paused.png" alt="Mikuda in amber, eyes half closed" loading="lazy"><h3>Touch the mouse</h3><p>It pauses at once. It goes on only when you say so.</p></li>
+    <li><img src="/img/mikuda-asking.png" alt="Mikuda in amber, eyes wide" loading="lazy"><h3>Risky step?</h3><p>Deleting, paying and sending wait for your own click or key.</p></li>
+    <li><img src="/img/mikuda-stopped.png" alt="Mikuda in grey" loading="lazy"><h3><kbd>Esc</kbd> <kbd>Esc</kbd></h3><p>Everything stops, from any app, at any moment.</p></li>
+    <li><img src="/img/mikuda-done.png" alt="Mikuda in green, smiling" loading="lazy"><h3>Say “undo”</h3><p>It takes back its last file command. Deleted files go to the Recycle Bin.</p></li>
   </ul>
 </section>
 
-<section>
-  <h2>An assistant that gets work done</h2>
-  <ul class="cards">
-    <li><div class="art a-blue"><div class="tiles"><i><svg><use href="#l-chrome"/></svg></i><i><svg><use href="#l-figma"/></svg></i><i><svg><use href="#p-mail"/></svg></i><i><svg><use href="#p-sheet"/></svg></i><i><svg><use href="#p-play"/></svg></i><i><svg><use href="#p-folder"/></svg></i><i><svg><use href="#p-window"/></svg></i></div></div>
-      <h3>Works in your apps</h3><p>It sees the screen and uses the mouse and keyboard, with no plugin needed.</p></li>
-    <li><div class="art a-pink"><div class="slip voice"><div><kbd>Ctrl</kbd> + <kbd>Space</kbd></div><div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
-      <h3>Hold a key and talk</h3><p>Or say “Hey Mikuda”. Your speech is turned into text on your own PC.</p></li>
-    <li><div class="art a-purple"><div class="slip list"><small>Memory</small><p><svg><use href="#i-check"/></svg>Work folder is D:\Work</p><p><svg><use href="#i-check"/></svg>Likes short answers</p></div></div>
-      <h3>Remembers what you say<em>Early</em></h3><p>Tell it a fact once. See it, change it or delete it any time.</p></li>
-    <li><div class="art a-amber"><div class="slip list"><p><svg><use href="#i-clock"/></svg>Timer, 10 minutes</p><p><svg><use href="#i-bell"/></svg>Call mom at 5 pm</p><p><svg><use href="#i-undo"/></svg>Undo the last rename</p></div></div>
-      <h3>Quick things are instant</h3><p>Timers, files and app commands need no AI at all.</p></li>
-    <li><div class="art a-green"><div class="behind"><div><i></i><i></i><i></i><b></b></div><section><s></s><s></s><s></s></section><img src="/img/mikuda-done.png" alt=""><span>Working behind you</span></div></div>
-      <h3>Works in the background<em>Early</em></h3><p>It uses web pages in its own Chrome window, so your mouse stays yours.</p></li>
-    <li><div class="art a-orange"><div class="slip rec"><small><i></i>Task done</small><div><b></b><b></b><b></b></div><p><svg><use href="#i-check"/></svg>Kept as saved steps</p></div></div>
-      <h3>Do it again in one go<em>Early</em></h3><p>Keep a task that worked. Next time it can run with no AI.</p></li>
+<section class="col share">
+  <div class="head"><div><h2>Ask in a line. Keep the control.</h2><p>Mikuda does the steps and tells you what it did. Your voice is turned into text on your PC, and the risky steps stay yours.</p></div><a class="pill blue soft" href="/docs">How it works</a></div>
+  <div class="tiles">
+    <article class="tile wide g2"><h3>One line to a finished job</h3><p>Ask for the whole thing. Mikuda plans the steps, does them in front of you, and says when it is done.</p>
+      <div class="mini" aria-hidden="true"><i></i><b></b><table><tr><td></td><td></td></tr><tr><td></td><td></td></tr><tr><td></td><td></td></tr><tr><td></td><td></td></tr></table></div>
+      <div class="side" aria-hidden="true"><b><svg><use href="#i-search"/></svg></b><b><svg><use href="#i-type"/></svg></b><b><svg><use href="#i-undo"/></svg></b><b class="on"><svg><use href="#i-check"/></svg></b></div>
+      <div class="toast" aria-hidden="true"><img src="/img/mikuda-done.png" alt=""><span><b>Done</b><code>4 videos are in the sheet</code></span></div></article>
+    <article class="tile g3"><h3>Asks before it sends</h3><span class="tag-chip">your click only</span>
+      <div class="ask" aria-hidden="true"><b>Mikuda wants to:</b><p><i class="ok"><svg><use href="#i-check"/></svg></i>Send this reply to Nusrat with the Send button in Gmail</p><div><span>Cancel</span><em>Confirm</em></div></div></article>
+    <article class="tile g1"><h3>Works behind you <em class="early">Early</em></h3><p>It can use web pages in its own Chrome window while you do something else.</p>
+      <div class="behind" aria-hidden="true"><div class="bar3"><i></i><i></i><i></i></div><s></s><s></s><s></s></div>
+      <div class="mbar" aria-hidden="true"><img src="/img/mikuda-idle.png" alt=""><i><i></i></i><svg><use href="#i-close"/></svg></div></article>
+    <article class="tile g1"><h3>Windows now, Mac next</h3><p>The beta is for Windows. Mac comes when it works on a real Mac.</p>
+      <div class="os"><p><svg class="w"><use href="#i-windows"/></svg>Windows 10 &amp; 11</p><p><svg><use href="#i-laptop"/></svg>Mac<em>soon</em></p></div></article>
+    <article class="tile wide g3"><h3>You choose how much it does</h3><p>Let it work, let it only point, or let it guide you while you click.</p>
+      <div class="chips"><span class="on">Do it</span><span>Show only</span><span>Guide</span><span>Background</span><span>Answer only</span></div>
+      <div class="thumbs" aria-hidden="true"><div class="a"><svg class="ptr"><use href="#i-ptr"/></svg><em>Show only</em></div><div class="b"><i></i><b></b><table><tr><td></td><td></td></tr><tr><td></td><td></td></tr></table><em>Do it</em></div><div class="c"><b>1</b><b>2</b><b>3</b><em>Guide</em></div></div></article>
+    <article class="tile g1"><h3>Your voice stays home</h3><p>The voice parts run on your PC. Only Sarvam, for Bangla, is a cloud service, and only if you choose it.</p>
+      <div class="local"><p><i class="ok"><svg><use href="#i-check"/></svg></i>Speech to text</p><p><i class="ok"><svg><use href="#i-check"/></svg></i>“Hey Mikuda”</p><p><i class="ok"><svg><use href="#i-check"/></svg></i>Spoken answers</p><code>on this device</code></div></article>
+  </div>
+</section>
+
+<section class="brains" id="brains">
+  <h2><span>Your AI plan.</span> <span>Your choice.</span></h2>
+  <p>Mikuda has no account and costs nothing. For bigger tasks, connect an AI you already have.</p>
+  <ul>
+    <li><svg><use href="#l-burst"/></svg><h3>Claude Code</h3><p>Uses your Claude plan. This is the one tested most.</p><small>Goes to Anthropic</small></li>
+    <li><svg><use href="#l-burst"/></svg><h3>Claude API <em class="early">Early</em></h3><p>Uses your own key.</p><small>Goes to Anthropic</small></li>
+    <li><svg><use href="#l-term"/></svg><h3>Codex <em class="early">Early</em></h3><p>Uses your ChatGPT plan.</p><small>Goes to OpenAI</small></li>
+    <li><svg><use href="#l-star"/></svg><h3>Gemini Live <em class="early">Early</em></h3><p>Uses your own key.</p><small>Goes to Google</small></li>
+    <li><svg><use href="#l-chip"/></svg><h3>Local model <em class="early">Early</em></h3><p>You add the model yourself.</p><small>Stays on your PC</small></li>
   </ul>
+  <p class="fine">With a cloud AI, your request, and text and pictures of your screen, go to that company. Early means built, but not tested enough yet.</p>
 </section>
 
-<section class="models">
-  <h2>Bring the AI you already have</h2>
-  <ul><li><svg><use href="#l-burst"/></svg>Claude Code</li><li><svg><use href="#l-burst"/></svg>Claude API</li><li><svg><use href="#l-term"/></svg>Codex</li><li><svg><use href="#l-star"/></svg>Gemini Live</li><li><svg><use href="#l-chip"/></svg>Local model</li></ul>
-  <p>Claude Code is tested most. The others are early.</p>
+<section class="col get" id="download">
+  <h2>Get Mikuda</h2>
+  <p class="sub">A free beta. Expect mistakes, and check its work.</p>
+  <ul>
+    <li class="main"><svg><use href="#i-windows"/></svg><h3>Windows</h3><p>Windows 10 or 11, 64-bit. No administrator needed. The voice is one more download inside Mikuda, 564 MB.</p><a class="pill blue" href="/download/Mikuda-Setup.exe?v={{stamp}}" download>Download, {{size}} MB</a></li>
+    <li><svg><use href="#i-laptop"/></svg><h3>Mac</h3><p>Not ready yet. There will be a file here when it works on a real Mac.</p><span class="pill off">Coming soon</span></li>
+    <li><svg><use href="#i-screen"/></svg><h3>Linux</h3><p>Planned, after Mac.</p><span class="pill off">Later</span></li>
+  </ul>
+  <p class="fine">Version {{version}} beta is not signed yet, so Windows may warn you. If you got it here, choose More info, then Run anyway. The pictures on this page show example tasks.<br>SHA-256 <code>{{hash}}</code></p>
 </section>
 
-<section class="two">
+<section class="col faq" id="questions">
+  <h2>Good to know</h2>
   <div>
-    <h2>Talk to it your way</h2>
-    <p class="sub">Speak, type or change your mind halfway. Ask it questions or hand it work.</p>
-    <ul class="ways">
-      <li><svg class="t-blue"><use href="#i-key"/></svg>Hold Ctrl + Space</li>
-      <li><svg class="t-purple"><use href="#i-mic"/></svg>“Hey Mikuda”</li>
-      <li><svg class="t-green"><use href="#i-type"/></svg>Type it</li>
-      <li><svg class="t-amber"><use href="#i-chat"/></svg><span>বাংলা, too</span></li>
-      <li><svg class="t-pink"><use href="#i-undo"/></svg>“No, dogs instead”</li>
-    </ul>
+    <details open><summary>Does Mikuda listen all the time?</summary><p>No. The microphone opens while you hold the talk key. If you turn on “Hey Mikuda”, it also listens for its name, on your own PC.</p></details>
+    <details><summary>What leaves my computer?</summary><p>With a cloud AI, your request, and text and pictures of your screen, go to that company. A local model keeps it all on your PC, and everyday commands use no AI. Private mode blocks every cloud service.</p></details>
+    <details><summary>Does it understand Bangla?</summary><p>Yes, for everyday commands. Use the Bangla model on your PC, or the cloud service Sarvam with your own key, which then gets your voice. This part is early.</p></details>
+    <details><summary>Does it make mistakes?</summary><p>Yes. This is a beta, so watch it and check its work.</p></details>
+    <details><summary>Is it open source?</summary><p>Mikuda has the MIT license, and the code will be opened on GitHub later. It is not public yet.</p></details>
+    <details><summary>How do I remove it?</summary><p>Windows Settings, Apps, Mikuda, Uninstall. It asks if you also want to delete its voice files, settings and history.</p></details>
   </div>
-  <div class="thread">
-    <div class="th"><img src="/img/mikuda-idle.png" alt=""><b>This chat</b></div>
-    <div class="msg"><span class="av">You</span><div><b>You</b> <time>9:41</time><p lang="bn"><mark>মিকুডা,</mark> ৫ মিনিটের টাইমার দাও</p></div></div>
-    <div class="msg"><img src="/img/mikuda-idle.png" alt=""><div><b>Mikuda</b> <small>instant</small> <time>9:41</time><p>The timer is set for 5 minutes.</p></div></div>
-  </div>
-</section>
-
-<section class="split" id="safety">
-  <h2>You stay in control</h2>
-  <ul class="rows">
-    <li><svg class="t-purple"><use href="#i-hand"/></svg><div><h3>Touch the mouse and it pauses</h3><p>Your own key, click or scroll takes over at once. It goes on when you say so.</p></div></li>
-    <li><svg class="t-green"><use href="#i-stop"/></svg><div><h3>Esc twice stops everything</h3><p>From any app, at any moment.</p></div></li>
-    <li><svg class="t-amber"><use href="#i-shield"/></svg><div><h3>You approve what matters</h3><p>Deleting, paying and sending wait for your own click or key.</p></div></li>
-  </ul>
-</section>
-
-<section class="get" id="download">
-  <div>
-    <h2>Get Mikuda</h2>
-    <ul class="systems">
-      <li><svg class="t-blue"><use href="#i-windows"/></svg><h3>Windows</h3><a class="chip" href="/download/Mikuda-Setup.exe?v={{stamp}}" download><svg><use href="#i-down"/></svg>Download</a></li>
-      <li><svg class="t-orange"><use href="#i-laptop"/></svg><h3>Mac</h3><span class="chip off">Coming soon</span></li>
-      <li><svg class="t-green"><use href="#i-screen"/></svg><h3>Linux</h3><span class="chip off">After Mac</span></li>
-    </ul>
-    <p class="fine">Version {{version}} beta, for Windows 10 and 11, 64-bit. It is not signed yet, so Windows may warn you. If you got it here, choose More info, then Run anyway. The voice is a separate 564 MB download inside Mikuda.</p>
-    <p class="fine">SHA-256 <code>{{hash}}</code></p>
-  </div>
-  <div class="panel" role="img" aria-label="A drawing of Mikuda asking before it sends an email"><div aria-hidden="true">
-    <div class="top"><img src="/img/mikuda-asking.png" alt=""><b>Reply to Nusrat</b><svg><use href="#i-close"/></svg></div>
-    <div class="talk">
-      <p class="you">write a polite reply to this email</p>
-      <ul class="bot"><li><b>Read</b> the open email</li><li><b>Wrote</b> a short reply</li><li><b>Found</b> the Send button</li></ul>
-      <p class="bot">The reply is ready. Please read it first. I will not send it without you.</p>
-      <p class="ask"><i></i>Tab to send</p>
-      <p class="bot">Nothing happens if you do nothing.</p>
-    </div>
-    <div class="write">+<span></span><i><svg><use href="#i-up"/></svg></i></div>
-  </div></div>
-</section>
-
-<section class="say">
-  <h2>Things you can say</h2>
-  <label><input type="checkbox" aria-label="Pause the moving cards"><svg class="p1"><use href="#i-pause"/></svg><svg class="p2"><use href="#i-play"/></svg></label>
-  <div class="roll"><ul>{{says}}</ul><ul aria-hidden="true">{{says}}</ul></div>
-</section>
-
-<section class="open">
-  <svg><use href="#i-github"/></svg>
-  <div><h2>Open source soon</h2><p>MIT license. The code is not public yet. It will be opened on GitHub later.</p></div>
-  <a class="chip" href="/docs">Read the docs</a><span class="chip off"><svg class="star"><use href="#i-star"/></svg>Star on GitHub<i>soon</i></span>
-</section>
-
-<section class="split" id="questions">
-  <h2>FAQ</h2>
-  <ul class="faq">
-    <li><h3>Can I use my Claude or ChatGPT plan?</h3><p>Yes. Claude Code uses your Claude plan, and Codex uses your ChatGPT plan. Codex is early. You can also use your own Claude or Gemini key.</p></li>
-    <li><h3>What leaves my computer?</h3><p>With a cloud AI, your request, and text and pictures of your screen, go to that company. A local model keeps it all on your PC, and everyday commands use no AI. Private mode blocks every cloud service.</p></li>
-    <li><h3>Does it listen all the time?</h3><p>No. The microphone opens while you hold the talk key. If you turn on “Hey Mikuda”, it also listens for its name, on your own PC.</p></li>
-    <li><h3>Does it understand Bangla?</h3><p>Yes, for everyday commands. Use the Bangla model on your PC, or the cloud service Sarvam with your own key, which then gets your voice. This part is early.</p></li>
-    <li><h3>Does it make mistakes?</h3><p>Yes. This is a beta, so watch it and check its work. Its own file commands delete only to the Recycle Bin, and “undo” takes the last one back.</p></li>
-  </ul>
-</section>
-
-<section class="last">
-  <div class="crowd"><img class="c-orange" src="/img/mikuda-asking.png" alt=""><img src="/img/mikuda-idle.png" alt=""><img class="c-yellow" src="/img/mikuda-asking.png" alt=""><img class="c-pink" src="/img/mikuda-idle.png" alt=""><img class="c-teal" src="/img/mikuda-done.png" alt=""></div>
-  <h2>Meet Mikuda</h2>
-  <p>Hand over your next task.</p>
-  <div class="btns"><a class="btn" href="/download/Mikuda-Setup.exe?v={{stamp}}" download>Download for Windows</a><a class="btn alt" href="/docs">Read the docs</a></div>
 </section>
 </main>
 {{foot}}

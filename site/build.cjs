@@ -19,7 +19,7 @@ const values = {
   stamp: sha(setup).slice(0, 8),
   look: sha(fs.readFileSync(path.join(__dirname, 'style.css'))).slice(0, 8),
 };
-for (const part of ['head', 'foot', 'github', 'icons', 'apps', 'says']) {
+for (const part of ['head', 'foot', 'github', 'icons', 'apps']) {
   values[part] = fs.readFileSync(path.join(__dirname, 'parts', part + '.html'), 'utf8').trim();
 }
 const fill = (text) => {
