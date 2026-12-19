@@ -379,6 +379,8 @@ struct Inner {
     last_hand: Option<Duration>,
     /// When a real hand last pressed a key or a mouse button.
     last_press: Option<Duration>,
+    /// Whether the watcher has ever reported any key or mouse event at all.
+    heard_any: bool,
     /// When a real hand last pressed a key.
     last_key: Option<Duration>,
     /// When Tab counts, as the watcher was last told.
@@ -453,6 +455,7 @@ impl Guard {
                 words_only: false,
                 last_hand: None,
                 last_press: None,
+                heard_any: false,
                 last_key: None,
                 tab_told: None,
                 esc_down: false,
@@ -567,7 +570,10 @@ impl Guard {
                     from: Whose::User,
                     what,
                     at,
-                } => self.hand(inner, tell, what, at),
+                } => {
+                    inner.heard_any = true;
+                    self.hand(inner, tell, what, at)
+                }
                 Event::Click {
                     from: Whose::User,
                     press,
@@ -593,7 +599,8 @@ impl Guard {
                     }
                 },
                 // Input and clicks that no hand made are not the user.
-                Event::Hand { .. } | Event::Click { .. } => {}
+                Event::Hand { .. } => inner.heard_any = true,
+                Event::Click { .. } => {}
                 Event::Browser(run, what) => {
                     let working = matches!(inner.state, State::Running | State::Asking);
                     if !working || !inner.behind || inner.run != run {
@@ -1077,6 +1084,12 @@ impl Guard {
                 .last_press
                 .is_some_and(|at| now.saturating_sub(at) <= PRESSED_LATELY)
         })
+    }
+
+    /// Whether the watcher has reported any key or mouse event yet. If not,
+    /// it is probably not allowed to see them.
+    pub fn heard_any(&self) -> bool {
+        self.with(|inner, _| inner.heard_any)
     }
 
     /// The user's own Resume button.

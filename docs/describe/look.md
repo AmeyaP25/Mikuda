@@ -170,7 +170,7 @@ One window, about 900 × 720. At the top a picture band with our cloud, then sma
 |---|---|---|
 | 1. Choose a brain | Each card says in one line what it is, what it costs, and **where data goes**. Shows whether you are signed in | Pick one, check again |
 | 2. What is sent | In plain words: what leaves this PC, when, and to whom. For a local model: nothing | Share the whole screen or one app. **Cannot be skipped** before a cloud brain |
-| 3. What Windows allows | Only the microphone needs permission here. On Mac there are more | Open the right settings page, see "allowed" or "not yet" |
+| 3. What your computer allows | Only the microphone needs permission here. On Mac there are more | Open the right settings page, see "allowed" or "not yet" |
 | 4. Voice | Hold the keys and talk. The words stay on this PC | Change the key, speak replies on or off, choose the voice, hear a test |
 | 5. How it works with you | The ways of working, Esc twice to stop, and what it asks about first | Choose one, turn on private mode |
 | 6. Try it | A safe first task that changes nothing | Run it, or finish |

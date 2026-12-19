@@ -856,7 +856,15 @@ impl Window {
             _ => {}
         }
         if !guard.pressed_lately() {
-            return Answer::text(403, "Press a key or click in the window first.");
+            return Answer::text(
+                403,
+                if guard.heard_any() {
+                    "Press a key or click in the window first."
+                } else {
+                    "Mikuda cannot see your mouse and keyboard. Allow it in System \
+                     Settings, Privacy & Security, Input Monitoring, then start it again."
+                },
+            );
         }
         match (what, body) {
             ("ask", text) => {

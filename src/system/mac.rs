@@ -143,6 +143,17 @@ impl System for Mac {
         }
     }
 
+    fn open_microphone_settings(&self) -> Result<(), String> {
+        // No shell: a fixed address given to `open`.
+        let opened = Command::new("/usr/bin/open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
+            .status();
+        match opened {
+            Ok(status) if status.success() => Ok(()),
+            _ => Err("I could not open the microphone settings.".into()),
+        }
+    }
+
     fn stage(&self, hidden: bool) -> Result<Box<dyn Stage>, String> {
         stage::make(hidden)
     }
