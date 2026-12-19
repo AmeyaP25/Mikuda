@@ -8,11 +8,16 @@ const root = path.join(__dirname, '..');
 const out = path.join(root, 'target', 'site');
 const at = (...p) => path.join(root, ...p);
 
+const sha = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+
 const setup = fs.readFileSync(at('target', 'installer', 'Mikuda-Setup.exe'));
 const values = {
   version: /^version = "(.+?)"/m.exec(fs.readFileSync(at('Cargo.toml'), 'utf8'))[1],
   size: (setup.length / 1e6).toFixed(1),
-  hash: crypto.createHash('sha256').update(setup).digest('hex'),
+  hash: sha(setup),
+  // In the links, so that a browser never keeps an old installer or an old look.
+  stamp: sha(setup).slice(0, 8),
+  look: sha(fs.readFileSync(path.join(__dirname, 'style.css'))).slice(0, 8),
 };
 for (const part of ['head', 'foot', 'github', 'windows']) {
   values[part] = fs.readFileSync(path.join(__dirname, 'parts', part + '.html'), 'utf8').trim();
