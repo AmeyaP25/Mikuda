@@ -469,7 +469,9 @@ fn real_files_understand_each_other() {
         .join(program("mikuda"));
     let start = Instant::now();
     let folder = whisper_folder(&*system).unwrap();
-    let whisper = whisper::Whisper::start(&*system, &folder).unwrap();
+    let english = folder.join("ggml-base.en.bin");
+    let whisper =
+        whisper::Whisper::start(&*system, &folder, &english, models::Language::English).unwrap();
     println!("Whisper is ready after {:?}", start.elapsed());
     for boy in [false, true] {
         let folder = voice_folder(&*system).unwrap();

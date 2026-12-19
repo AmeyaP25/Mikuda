@@ -275,6 +275,9 @@ button:disabled { opacity: .45; cursor: default; }
 .keyrow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; font-size: 12px; color: var(--quiet); }
 .keyrow input { flex: 1; min-width: 140px; font-size: 12px; padding: 5px 8px; }
 .keyrow button { font-size: 12px; padding: 4px 10px; }
+.hearbox .keyrow { margin: 0 0 12px; }
+.addmodel .keyrow { margin: 0 0 12px; }
+.hearbox .keyrow + .switch, .hearbox .keyrow + p + .switch { border-top: 1px solid var(--line); }
 .facts2 { display: grid; grid-template-columns: 90px 1fr; gap: 8px 14px; padding: 12px 0; }
 .facts2 dt { color: var(--quiet); font-weight: 600; }
 .facts2 dd { margin: 0; }
@@ -501,10 +504,14 @@ body.quick .ways button svg { display: none; }
           <div class="switch"><span>Speak answers<br><span class="quiet small">Replies are read out loud.</span></span><button id="speak" type="button" role="switch" aria-checked="false" aria-label="Speak answers"></button></div>
         </div>
         <div class="card" id="setvoice"></div>
+        <h3>Speech to text</h3>
+        <div class="card hearbox" id="setears"></div>
+        <div id="setearsadd"></div>
+        <p class="small quiet">Bangla replies are spoken with Sarvam's voice once your Sarvam key is saved: the words of the reply go to Sarvam. Without the key, Bangla replies are only shown. Never in private mode.</p>
         <h3>Voice ID</h3>
         <div class="card" id="setid"></div>
         <p id="voicewhy" class="small quiet"></p>
-        <p class="small quiet">Hold the talk key, or the microphone button, and speak. Your words are turned into text on this PC.</p>
+        <p class="small quiet">Hold the talk key, or the microphone button, and speak. With a model on this PC, your words are turned into text here.</p>
       </section>
 
       <section class="part" id="part-brains">
@@ -1339,7 +1346,7 @@ const STEPS = [
   ["Choose a brain", "The brain understands what you ask. Each one says what it costs, and where your data goes.", "thinking"],
   ["What is sent", "Exactly what leaves this PC, when, and to whom.", "asking"],
   ["What Windows allows", "Mikuda only needs the microphone, so you can talk to it.", "listening"],
-  ["Your voice", "Hold the talk key and speak. Your words become text on this PC.", "listening"],
+  ["Your voice", "Choose how Mikuda hears you, then hold the talk key and speak.", "listening"],
   ["How it works with you", "Choose how much Mikuda may do. You can stop it at any moment.", "working"],
   ["Try it", "A safe first task that changes nothing on your PC.", "done"],
 ];
@@ -1396,11 +1403,12 @@ function switchRow(title, sub, on, disabled, flip) {
   return row;
 }
 
+const KEY_NAMES = { claude: ["ANTHROPIC_API_KEY", "Claude"], gemini: ["GEMINI_API_KEY", "Gemini"], sarvam: ["SARVAM_API_KEY", "Sarvam"] };
 function keyRow(which) {
   const row = el("div", "keyrow");
   const found = setup.keys[which];
   if (found === "environment") {
-    row.append(el("span", null, "The key comes from " + (which === "claude" ? "ANTHROPIC_API_KEY" : "GEMINI_API_KEY") + "."));
+    row.append(el("span", null, "The key comes from " + KEY_NAMES[which][0] + "."));
     return row;
   }
   if (found === "kept") {
@@ -1417,7 +1425,7 @@ function keyRow(which) {
   input.type = "password";
   input.autocomplete = "off";
   input.spellcheck = false;
-  input.placeholder = "Paste your " + (which === "claude" ? "Claude" : "Gemini") + " API key";
+  input.placeholder = "Paste your " + KEY_NAMES[which][1] + " API key";
   input.setAttribute("aria-label", input.placeholder);
   const save = el("button", "main", "Save");
   save.type = "button";
@@ -1571,11 +1579,98 @@ function voiceRows(card, withSpeak) {
   card.append(pick);
 }
 
+/* Speech to text: which model hears you. Nothing downloads until asked. */
+let hearPoll = null;
+function smallButton(label, then, className) {
+  const button = el("button", className || null, label);
+  button.type = "button";
+  button.addEventListener("click", (event) => { event.stopPropagation(); then(); });
+  return button;
+}
+function hearingBox() {
+  const box = el("div", "card hearbox");
+  drawHearing(box);
+  return box;
+}
+function drawHearing(box) {
+  box.replaceChildren();
+  const hearing = setup && setup.hearing;
+  if (!hearing) { return; }
+  let going = false;
+  for (const model of hearing.models) {
+    const row = el("div", "switch");
+    const words = el("span", "grow");
+    words.append(el("b", null, model.title));
+    if (model.size) { words.append(" ", el("span", "quiet small", model.size)); }
+    words.append(el("br"), el("span", "quiet small", model.about));
+    if (model.path) { words.append(el("br"), el("span", "quiet small", model.path)); }
+    const right = el("div", "row");
+    const down = model.download;
+    if (model.chosen && !model.problem) {
+      right.append(stateMark("ok", "In use"));
+    } else if (down && !down.problem) {
+      going = true;
+      const part = down.total ? Math.floor(down.got * 100 / down.total) : 0;
+      right.append(el("span", "quiet small", "Downloading " + part + "%"), smallButton("Stop", () => change("hearing-stop", model.id)));
+    } else if (model.kind === "download" && model.problem) {
+      if (down && down.problem) { words.append(el("br"), el("span", "state no", down.problem)); }
+      right.append(smallButton("Download", async () => { if (await change("hearing-download", model.id) != null) { pollHearing(); } }, "main"));
+    } else if (!model.problem) {
+      right.append(smallButton("Use", async () => { if (await change("hearing", model.id) != null) { refresh(); } }));
+    } else if (model.kind !== "cloud") {
+      words.append(el("br"), el("span", "state no", model.problem));
+    }
+    if (model.kind === "own") {
+      right.append(sureButton("Remove", async () => { if (await change("hearing-remove", model.id) != null) { refresh(); } }));
+    }
+    row.append(words, right);
+    box.append(row);
+    if (model.kind === "cloud") {
+      box.append(keyRow("sarvam"));
+      if (setup.keys.sarvam && model.problem) { box.append(el("p", "small", model.problem)); }
+    }
+  }
+  clearTimeout(hearPoll);
+  if (going) { hearPoll = setTimeout(pollHearing, 1000); }
+}
+async function pollHearing() {
+  const got = await get("setup");
+  if (got) { setup = got; }
+  document.querySelectorAll(".hearbox").forEach(drawHearing);
+}
+function addModelBox() {
+  const box = el("div", "card addmodel");
+  box.append(el("p", null, "Add your own model: a Whisper file for whisper.cpp, which ends in .bin. To copy its path, hold Shift, right-click the file, and choose \"Copy as path\"."));
+  const row = el("div", "keyrow");
+  const field = (placeholder) => {
+    const input = el("input");
+    input.placeholder = placeholder;
+    input.spellcheck = false;
+    input.setAttribute("aria-label", placeholder);
+    input.addEventListener("click", (event) => event.stopPropagation());
+    input.addEventListener("keydown", (event) => event.stopPropagation());
+    return input;
+  };
+  const name = field("Name, such as My Bangla");
+  const path = field("Path of the .bin file");
+  const language = el("select");
+  language.setAttribute("aria-label", "Its language");
+  for (const [code, words] of [["bn", "Bangla"], ["en", "English"], ["auto", "Many languages"]]) { language.append(new Option(words, code)); }
+  language.addEventListener("click", (event) => event.stopPropagation());
+  const add = smallButton("Add", async () => {
+    const asked = JSON.stringify({ name: name.value, language: language.value, path: path.value });
+    if (await change("hearing-add", asked) != null) { name.value = ""; path.value = ""; refresh(); }
+  }, "main");
+  row.append(name, language, path, add);
+  box.append(row);
+  return box;
+}
+
 function voiceStep() {
   const box = el("div");
   const card = el("div", "card");
   voiceRows(card, true);
-  box.append(card, el("p", "quiet small", "A new talk key or voice is used from the next start. Your sound never leaves this PC."));
+  box.append(card, el("h3", null, "Speech to text"), hearingBox(), el("p", "quiet small", "A new talk key or voice is used from the next start. With a model on this PC, your sound never leaves it. You can add your own model later in Settings, Voice."));
   return box;
 }
 
@@ -1707,7 +1802,7 @@ function fillSettings() {
   $("startupwhy").textContent = setup.startup === null ? "Not on this system yet." : "Mikuda opens when you sign in.";
   const keys = $("setkeys");
   keys.replaceChildren();
-  for (const [which, name] of [["claude", "Claude API"], ["gemini", "Gemini Live"]]) {
+  for (const [which, name] of [["claude", "Claude API"], ["gemini", "Gemini Live"], ["sarvam", "Sarvam (Bangla voice)"]]) {
     const line = el("div", "switch");
     const words = el("span", null, name);
     words.append(el("br"), el("span", "quiet small", "Only needed for " + name + ". Kept in " + store() + ", never shown."));
@@ -1717,6 +1812,8 @@ function fillSettings() {
   const voice = $("setvoice");
   voice.replaceChildren();
   voiceRows(voice);
+  drawHearing($("setears"));
+  $("setearsadd").replaceChildren(addModelBox());
   const privacy = $("setprivate");
   privacy.replaceChildren(privateRow());
   loadMemory();

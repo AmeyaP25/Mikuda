@@ -5,7 +5,9 @@
 //! it has no way to say yes to a question: only a real click can.
 
 pub mod heard;
+pub mod models;
 pub mod mouth;
+mod sarvam;
 pub mod settings;
 mod split;
 mod whisper;
@@ -35,14 +37,13 @@ use crate::{
     ui::{Panel, wording},
 };
 use heard::{Cut, Ears, FOLLOW, How, cut_in, follow_up, hint};
-use mouth::{Kokoro, Mouth};
+use mouth::{Kokoro, Mouth, Voices};
 use settings::{Settings, TalkKey};
 use split::{Splitter, Step, has_speech, loudness, spoken};
 use whisper::{Job, Text};
 use who::{Apart, Check, Print, Verdict, VoiceId};
 
 const WHISPER: &str = "whisper-server";
-const WHISPER_MODEL: &str = "ggml-base.en.bin";
 
 /// The files of the voice.
 pub const LIBRARY: &str = "sherpa-onnx-c-api.dll";
@@ -90,14 +91,18 @@ pub fn missing(system: &dyn System) -> Option<String> {
     };
     let files = [
         ears.join(program(WHISPER)),
-        ears.join(WHISPER_MODEL),
         voice.join(LIBRARY),
         voice.join(MODEL),
         voice.join(VOICES),
         voice.join(TOKENS),
         voice.join(LIST),
     ];
-    let gone = files.iter().find(|file| !file.is_file())?;
+    // The chosen speech model too, unless it is in the cloud.
+    let model = models::file(system, &models::chosen(system));
+    let gone = files
+        .into_iter()
+        .chain(model)
+        .find(|file| !file.is_file())?;
     Some(format!(
         "Voice is not installed: {} is missing.",
         gone.display()
@@ -121,7 +126,7 @@ struct Held {
 struct Speaking {
     how: How,
     /// Already being turned into text, in case it is over.
-    early: Option<(u64, Option<Result<String, String>>)>,
+    early: Option<(u64, Option<Result<String, &'static str>>)>,
     /// How much sound came since Mikuda itself was last heard.
     alone: usize,
 }
@@ -617,7 +622,7 @@ impl Voice {
         self.waiting.push((id, how));
     }
 
-    fn text(&mut self, id: u64, text: Result<String, String>, now: Duration) {
+    fn text(&mut self, id: u64, text: Result<String, &'static str>, now: Duration) {
         if self.look == Some(id) {
             self.look = None;
             if let Ok(text) = text {
@@ -639,10 +644,10 @@ impl Voice {
     /// Decide what whole words mean. Anyone may say "stop" and "bye", but with
     /// Voice ID a request needs the user's voice. With the talk key it does
     /// not: whoever holds it could type as well.
-    fn heard(&mut self, text: Result<String, String>, how: How, id: u64, now: Duration) {
-        let Ok(text) = text else {
-            self.panel.tell(wording::NO_EARS);
-            return;
+    fn heard(&mut self, text: Result<String, &'static str>, how: How, id: u64, now: Duration) {
+        let text = match text {
+            Ok(text) => text,
+            Err(why) => return self.panel.tell(why),
         };
         let busy = self.stoppable();
         let own = self.mouth.as_ref().map(|mouth| mouth.own());
@@ -853,7 +858,8 @@ pub fn start(
     {
         let ours = Mouth::new(system.clone(), speaker);
         ours.mute(!settings.speak);
-        mouth::start(&ours, Kokoro::new(system.clone(), us, voice, settings.boy));
+        let kokoro = Kokoro::new(system.clone(), us, voice, settings.boy);
+        mouth::start(&ours, Voices::new(system.clone(), kokoro, settings.boy));
         panel.speak_with(ours.clone());
         mouth = Some(ours);
     }

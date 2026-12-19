@@ -1,6 +1,6 @@
 # Voice: hearing and speaking
 
-Phase N5. Everything runs on this PC. Code: `src/voice`, and `sound.rs`, `talk_key.rs` and `voice_process.rs` in `src/system/windows`.
+Phase N5. Everything runs on this PC, unless the user chooses Sarvam for Bangla (section 4a). Code: `src/voice`, and `sound.rs`, `talk_key.rs` and `voice_process.rs` in `src/system/windows`.
 
 ## 1. What the user can do
 
@@ -40,13 +40,32 @@ Switches: wake word on or off, speak replies on or off, girl or boy voice, only 
 
 ## 4. Speech to text
 
-- The whisper.cpp server with the English `base.en` model, on a random port only this PC can reach, on the processor, up to 8 threads. About 0.3 to 0.4 s a sentence.
+- The whisper.cpp server, on a random port only this PC can reach, on the processor, up to 8 threads. With the English `base.en` model, about 0.3 to 0.4 s a sentence.
 - The bigger `small.en` took 1.3 s and was not clearly better. The user cares more about speed.
-- Give it a hint with every sentence: "Commands for the assistant called Mikuda." and the names of open and installed apps, up to 400 letters. **Never put "Hey Mikuda" in the hint**: Whisper then thinks it was already said and leaves it out.
+- Give it a hint with every sentence: "Commands for the assistant called Mikuda." and the names of open and installed apps, up to 400 letters. **Never put "Hey Mikuda" in the hint**: Whisper then thinks it was already said and leaves it out. Only English models get the hint: it pulls other languages towards English.
 - **Whisper makes up words for silence**, such as "Thanks for watching". Do not send silence, and drop those sentences.
 - It writes notes like [BLANK_AUDIO]. Remove them.
 - It wants a sound file: make a plain WAV in memory, 16-bit, one channel. Write this new.
 - It spells the name in many ways. After "hey", up to 2 wrong letters are fine.
+
+### 4a. Choosing the model (2026-12-19)
+
+Settings > Voice > Speech to text, and the setup's voice step. Code: `src/voice/models.rs`, `src/voice/sarvam.rs`.
+
+| Choice | File | Size | Note |
+|---|---|---|---|
+| English, fast | `ggml-base.en.bin` | 148 MB | As before; used until another is chosen |
+| Bangla | `SayedShaun/bengali-whisper-medium-ggml`, q8_0 | 823 MB | Whisper Medium trained on Bangla (Bengali.AI), Apache 2.0 |
+| Many languages | `ggml-large-v3-turbo-q5_0.bin` | 574 MB | Finds the language itself; weak in Bangla |
+| Cloud: Sarvam | none | | `saaras:v4`; fewest mistakes in Bangla; needs a Sarvam key |
+| Your own | a whisper.cpp `.bin` | | Added by name, language and path; kept in `hearing-models.txt` |
+
+- **Nothing downloads until the user clicks Download.** A download goes beside its place first, and is used only when its size and SHA-256 are right. Stop, or a broken download, leaves nothing behind.
+- A file the user adds must start like every whisper.cpp model (`lmgg`). Other formats (.safetensors, .onnx, .nemo, .gguf) are refused with a reason. Removing it only forgets it; the file stays.
+- The choice is the `hearing` setting. Whisper is started again with the new model and language at the next sentence; no restart.
+- Plain Whisper is weak in Bangla: in one test of 1,001 Bangla clips, Whisper large-v3 got about 72 of 100 words wrong. Sarvam got about 18, and the Bangla Whisper Medium about 14 on clean read speech (FLEURS, another test).
+- **Sarvam** is used only when it is chosen and a Sarvam key is saved, and **never in private mode**: then it says so and sends nothing. The sound goes to Sarvam in India.
+- With a Bangla model the ears know Bangla for the name (মিকুডা and its spellings), hey, stop (থামো), bye (বাই), wait and quiet. Instant commands are English only for now; a brain understands Bangla, and is told to answer in the request's language.
 
 ## 5. Was it meant for Mikuda
 
@@ -70,6 +89,7 @@ Switches: wake word on or off, speak replies on or off, girl or boy voice, only 
 - Count 300 ms after the last sound as still talking, for the echo in the room.
 - Loading takes about 4 s and 1 GB of memory. One sentence takes 0.3 to 1 s.
 - Speak replies to typed requests too. Do not speak errors and notes.
+- **Bangla** sentences (in Bangla letters) are spoken by Sarvam, `bulbul:v3`, at 24,000 samples a second: girl `priya`, boy `shubh`. English goes to Kokoro as before. Without a Sarvam key, or in private mode, a Bangla sentence is shown but not said. The words of the sentence go to Sarvam. A sentence also ends at "।".
 
 **Lessons:**
 - Use sherpa-onnx **2.0.4 or newer**. Older ones contain espeak (GPL), which we cannot use. The Kokoro download has a folder for it; do not install it.

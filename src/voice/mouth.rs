@@ -14,7 +14,7 @@ use std::{
     time::Duration,
 };
 
-use super::words::sentences;
+use super::{sarvam, words::sentences};
 use crate::system::{SAY_RATE, Speaker, System};
 
 /// The room still carries the sound for this long.
@@ -204,7 +204,7 @@ impl Mouth {
         if inner.closed {
             return false;
         }
-        let ends = inner.rest.trim_end().ends_with(['.', '!', '?']);
+        let ends = inner.rest.trim_end().ends_with(['.', '!', '?', '\u{0964}']);
         if ends && self.system.now().saturating_sub(inner.grown) >= GROWN {
             inner.whole();
         }
@@ -365,8 +365,44 @@ impl Maker for Kokoro {
     }
 }
 
+/// Kokoro for English, and Sarvam for sentences in Bangla, which Kokoro cannot
+/// say. Without a Sarvam key, or in private mode, a Bangla sentence is shown
+/// but not said.
+pub struct Voices {
+    system: Arc<dyn System>,
+    kokoro: Kokoro,
+    boy: bool,
+}
+
+impl Voices {
+    pub fn new(system: Arc<dyn System>, kokoro: Kokoro, boy: bool) -> Self {
+        Self {
+            system,
+            kokoro,
+            boy,
+        }
+    }
+}
+
+impl Maker for Voices {
+    fn warm(&mut self) -> Result<(), String> {
+        self.kokoro.warm()
+    }
+
+    fn make(&mut self, sentence: &str) -> Result<Vec<f32>, String> {
+        if !sarvam::is_bangla(sentence) {
+            return self.kokoro.make(sentence);
+        }
+        match sarvam::say(&*self.system, sentence, self.boy) {
+            Ok(sound) => Ok(sound),
+            Err(why) if sarvam::not_asked(why) => Ok(Vec::new()),
+            Err(why) => Err(why.into()),
+        }
+    }
+}
+
 /// Start saying things beside everything else.
-pub fn start(mouth: &Arc<Mouth>, mut maker: Kokoro) -> thread::JoinHandle<()> {
+pub fn start(mouth: &Arc<Mouth>, mut maker: impl Maker + 'static) -> thread::JoinHandle<()> {
     let mouth = mouth.clone();
     thread::spawn(move || mouth.run(&mut maker))
 }

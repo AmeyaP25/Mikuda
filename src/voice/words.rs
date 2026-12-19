@@ -18,6 +18,8 @@ pub fn sentences(buffer: &mut String) -> Vec<String> {
             let after = chars.peek().map(|&(_, next)| next);
             // "3.5" and "github.com" do not end a sentence.
             let stop = matches!(c, '.' | '!' | '?') && after.is_some_and(char::is_whitespace);
+            // The Bangla full stop, the dari, is never part of a number.
+            let stop = stop || c == '\u{0964}';
             let long = at >= LONG && c == ' ';
             if c == '\n' || stop || long {
                 cut = Some(at + c.len_utf8());

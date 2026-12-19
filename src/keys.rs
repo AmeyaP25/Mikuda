@@ -12,6 +12,8 @@ const LONGEST: usize = 512;
 pub enum Key {
     Claude,
     Gemini,
+    /// Hearing and speaking Bangla in the cloud.
+    Sarvam,
 }
 
 /// Where a key was found.
@@ -26,6 +28,7 @@ impl Key {
         match name {
             "claude" => Some(Self::Claude),
             "gemini" => Some(Self::Gemini),
+            "sarvam" => Some(Self::Sarvam),
             _ => None,
         }
     }
@@ -34,6 +37,7 @@ impl Key {
         match self {
             Self::Claude => "ANTHROPIC_API_KEY",
             Self::Gemini => "GEMINI_API_KEY",
+            Self::Sarvam => "SARVAM_API_KEY",
         }
     }
 
@@ -42,6 +46,7 @@ impl Key {
         match self {
             Self::Claude => "claude-api-key",
             Self::Gemini => "gemini-api-key",
+            Self::Sarvam => "sarvam-api-key",
         }
     }
 
@@ -49,6 +54,7 @@ impl Key {
         match self {
             Self::Claude => "Claude API key",
             Self::Gemini => "Gemini API key",
+            Self::Sarvam => "Sarvam API key",
         }
     }
 }

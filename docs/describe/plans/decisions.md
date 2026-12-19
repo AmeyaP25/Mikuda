@@ -66,7 +66,7 @@ Never tried for real in the old version: a whole spoken conversation, and most a
 | Open source or closed? | No license chosen | N7 |
 | A Mac and a Linux computer to test on? | Marked "not tested" | N8, N9 |
 | Phases 7 to 11 after Windows, or after Mac and Linux too? | After Windows | N7 |
-| Bangla too? | English first | Later |
+| Bangla too? | English first | Built on 2026-12-19: Bangla hearing and spoken Bangla answers (Sarvam) |
 | When do app skills come? | **Decided by the user on 2026-12-19:** now, as phase 12. What is left of phase 7 is mostly measuring, done in the testing round | 12 |
 
 ## 6. This PC

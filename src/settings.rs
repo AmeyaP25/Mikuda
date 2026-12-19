@@ -17,13 +17,15 @@ use crate::system::System;
 const FILE: &str = "settings.toml";
 const BROKEN: &str = "settings.broken.toml";
 /// The names there may be, in the order they are written.
-pub const NAMES: [&str; 16] = [
+pub const NAMES: [&str; 17] = [
     "brain",
     "models_folder",
     "wake_word",
     "speak",
     "voice",
     "talk_key",
+    // The model that turns speech into text: see `voice::models`.
+    "hearing",
     "only_my_voice",
     "place",
     "theme",

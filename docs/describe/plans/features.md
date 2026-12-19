@@ -14,10 +14,10 @@ Build order is in [roadmap.md](roadmap.md). Each feature is described in its own
 
 ## 2. Talking
 
-- It hears you with Whisper and speaks with Kokoro, both on this PC.
+- It hears you with Whisper on this PC, or Sarvam in the cloud if you choose it. It speaks English with Kokoro on this PC, and Bangla with Sarvam.
 - "Hey Mikuda", or hold Ctrl+Space. Follow-ups need no name.
 - It answers sentence by sentence, can be interrupted, and stops at "bye" or silence.
-- English first. Bangla needs a bigger Whisper model to hear, and another voice to speak, as Kokoro has none. "Stop" works in Bangla already when typed.
+- English and Bangla. Choose the speech model in Settings > Voice: English (on this PC), Bangla (on this PC, a Whisper trained on Bangla), many languages, or Sarvam in the cloud, or add your own. Bangla answers are spoken by Sarvam, as Kokoro has no Bangla. Instant commands are English only for now.
 
 ## 3. Doing
 

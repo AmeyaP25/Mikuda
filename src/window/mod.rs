@@ -37,7 +37,11 @@ use crate::{
     skills::Skills,
     system::System,
     ui::Panel,
-    voice::{self, Controls, settings::TalkKey},
+    voice::{
+        self, Controls,
+        models::{self, Kind},
+        settings::TalkKey,
+    },
     web::{self, Web},
 };
 use story::{Story, Who};
@@ -667,7 +671,12 @@ impl Window {
             "system": system.name(),
             "brains": brains,
             "chosen": chosen.as_ref().map(Choice::written),
-            "keys": {"claude": found(Key::Claude), "gemini": found(Key::Gemini)},
+            "keys": {
+                "claude": found(Key::Claude),
+                "gemini": found(Key::Gemini),
+                "sarvam": found(Key::Sarvam),
+            },
+            "hearing": hearing(system),
             "shared": settings::get(system, "shared").as_deref() == Some("screen"),
             "microphone": system.microphone_allowed(),
             "voice": {
@@ -1153,6 +1162,30 @@ impl Window {
                 let key = key.to_ascii_lowercase();
                 answered(settings::set(&**system, &[("talk_key", Some(key))]))
             }
+            ("hearing", id) => match models::choose(&**system, id) {
+                Ok(model) => {
+                    let note = format!("Speech to text: {}.", model.title);
+                    self.story.add(Who::Note, &note, None);
+                    Answer::text(200, "")
+                }
+                Err(why) => Answer::text(409, &why),
+            },
+            ("hearing-download", id) => answered(models::download(system.clone(), id)),
+            ("hearing-stop", id) => {
+                models::stop(id);
+                Answer::text(200, "")
+            }
+            ("hearing-add", line) => {
+                let Ok(asked) = serde_json::from_str::<Value>(line) else {
+                    return Answer::text(400, "Broken request.");
+                };
+                let text = |name: &str| asked[name].as_str().unwrap_or_default().to_owned();
+                match models::add(&**system, &text("name"), &text("language"), &text("path")) {
+                    Ok(id) => Answer::text(200, &id),
+                    Err(why) => Answer::text(409, &why),
+                }
+            }
+            ("hearing-remove", id) => answered(models::remove(&**system, id)),
             ("voice-test", _) => {
                 if controls.as_ref().is_none_or(|controls| !controls.can_speak) {
                     return Answer::text(409, "I cannot speak here yet.");
@@ -1196,6 +1229,37 @@ impl Window {
             _ => Answer::text(404, "Not here."),
         }
     }
+}
+
+/// The speech models, for the settings and the first setup.
+fn hearing(system: &dyn System) -> Value {
+    let chosen = models::chosen_id(system);
+    let list: Vec<Value> = models::all(system)
+        .into_iter()
+        .map(|model| {
+            let (kind, path) = match &model.kind {
+                Kind::Download { .. } => ("download", None),
+                Kind::Own(path) => ("own", Some(path.display().to_string())),
+                Kind::Cloud => ("cloud", None),
+            };
+            let download = models::progress(&model.id).map(
+                |going| json!({"got": going.got, "total": going.total, "problem": going.problem}),
+            );
+            json!({
+                "id": model.id,
+                "title": model.title,
+                "about": model.about,
+                "size": models::size_in_words(model.size),
+                "language": model.language.in_words(),
+                "kind": kind,
+                "path": path,
+                "problem": models::problem(system, &model),
+                "chosen": model.id == chosen,
+                "download": download,
+            })
+        })
+        .collect();
+    json!({"chosen": chosen, "models": list})
 }
 
 fn answered(done: Result<(), String>) -> Answer {

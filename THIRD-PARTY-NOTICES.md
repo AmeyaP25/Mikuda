@@ -97,6 +97,7 @@ Made from `cargo metadata` for Windows, Mac and Linux together. Make it again wh
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
 | sha1 | 0.11.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
 | simd-adler32 | 0.3.10 | MIT | https://github.com/mcountryman/simd-adler32 |
 | skrifa | 0.40.0 | MIT OR Apache-2.0 | https://github.com/googlefonts/fontations |
 | skrifa | 0.50.0 | MIT OR Apache-2.0 | https://github.com/googlefonts/fontations |
@@ -211,6 +212,8 @@ These are downloaded into Mikuda's data folder on the user's computer and keep t
 | llama.cpp (local model server) | MIT; its OpenMP part Apache-2.0 with LLVM exception | https://github.com/ggml-org/llama.cpp |
 | whisper.cpp (hearing) | MIT | https://github.com/ggml-org/whisper.cpp |
 | Whisper model `base.en` | MIT | https://github.com/openai/whisper |
+| Whisper model large-v3 turbo, only if the user downloads it | MIT | https://github.com/openai/whisper |
+| Bangla Whisper Medium (Bengali.AI), only if the user downloads it | Apache-2.0 | https://huggingface.co/SayedShaun/bengali-whisper-medium-ggml |
 | sherpa-onnx (speaking, Voice ID) | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
 | ONNX Runtime (inside sherpa-onnx) | MIT | https://github.com/microsoft/onnxruntime |
 | Kokoro 82M voice model, without its GPL folder | Apache-2.0 | https://huggingface.co/hexgrad/Kokoro-82M |
@@ -7100,7 +7103,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### 105. 8 libraries
+### 105. 9 libraries
 
 - block-buffer 0.12.2 (LICENSE-APACHE)
 - chacha20 0.10.2 (LICENSE-APACHE)
@@ -7110,6 +7113,7 @@ freely, subject to the following restrictions:
 - digest 0.11.3 (LICENSE-APACHE)
 - hybrid-array 0.4.16 (LICENSE-APACHE)
 - sha1 0.11.0 (LICENSE-APACHE)
+- sha2 0.11.3 (LICENSE-APACHE)
 
 ```text
                               Apache License
@@ -7928,6 +7932,39 @@ DEALINGS IN THE SOFTWARE.
 ```
 
 ### 116. sha1 0.11.0 (LICENSE-MIT)
+
+```text
+Copyright (c) 2016-2026 The RustCrypto Project Developers
+Copyright (c) 2016 Artyom Pavlov
+Copyright (c) 2009-2013 Mozilla Foundation
+Copyright (c) 2006-2009 Graydon Hoare
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+### 116b. sha2 0.11.3 (LICENSE-MIT)
 
 ```text
 Copyright (c) 2016-2026 The RustCrypto Project Developers

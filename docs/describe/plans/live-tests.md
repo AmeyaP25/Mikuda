@@ -220,3 +220,15 @@ Use `target\release\mikuda.exe app` with Claude Code chosen. Chrome must be inst
 | 114 | Any task of 2 or more steps that works, such as "export this frame as PNG" in Figma | The chat asks "Keep them?" with Keep and No. No: nothing in Saved steps. The same again, then Keep: it shows under Figma in Skills. Ask a third time: done "with no brain" | ⬜ |
 | 115 | Add an app: name "Blender", program "blender". Then Delete it (two clicks) | It shows, turned on, with a short guide to fill in. Delete needs the second click, then it is gone | ⬜ |
 | 116 | Settings > Privacy: private mode on, with a local brain. A task of 2 or more steps that works | No "Keep them?" is asked | ⬜ |
+
+## Voice: speech models and Bangla
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 117 | With `app`: Settings > Voice > Speech to text | Four rows: English, fast (In use), Bangla, Many languages, Cloud: Sarvam. Nothing downloads by itself | ⬜ |
+| 118 | Click Download on Bangla (823 MB). Click Stop once, then Download again and let it finish | The percent goes up. Stop leaves no file behind. Done: the row shows Use. Click Use: it shows In use, and the chat notes "Speech to text: Bangla." | ⬜ |
+| 119 | With Bangla in use, hold Ctrl+Space and say in Bangla "ক্রোম খোলো" or a sentence to type; with a brain, ask something in Bangla | The words come out in Bangla letters, mostly right. The brain answers in Bangla. Note the seconds a sentence | ⬜ |
+| 120 | Wake word on, Bangla in use: "হে মিকুডা" then a request; while it talks, "থামো" | The name is heard; "থামো" stops it | ⬜ |
+| 121 | Settings > Brain > Keys: save a Sarvam key. Settings > Voice: Use on Cloud: Sarvam, and speak Bangla | Fewer mistakes than the Bangla model, about 1 s. Then turn private mode on and speak: it says private mode is on, and nothing is sent | ⬜ |
+| 122 | Sarvam key saved, private mode off, speaking on: ask in Bangla, with a brain | The Bangla answer is spoken in Bangla (girl: Priya, boy: Shubh). Remove the key: the answer is only shown, never mumbled by the English voice | ⬜ |
+| 123 | Add your own model: a .bin from whisper.cpp, then a .safetensors file | The .bin is added and can be used and removed (its file stays). The other is refused, and says why | ⬜ |

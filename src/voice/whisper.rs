@@ -13,10 +13,16 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{Unwanted, WHISPER, WHISPER_MODEL};
+use super::{
+    Unwanted, WHISPER,
+    models::{self, Ear, Language},
+    sarvam,
+};
 use crate::{
     brain::program,
+    settings,
     system::{HEAR_RATE, System},
+    ui::wording,
 };
 
 const LOAD_TIME: Duration = Duration::from_secs(30);
@@ -35,10 +41,13 @@ pub enum Job {
     },
 }
 
-pub type Text = (u64, Result<String, String>);
+pub type Text = (u64, Result<String, &'static str>);
+
+/// Said when the chosen model cannot be used.
+const NOT_READY: &str = "The speech model you chose is not ready. Choose one in Settings, Voice.";
 
 /// A sound file in memory: 16-bit, one channel.
-fn wav(sound: &[f32]) -> Vec<u8> {
+pub fn wav(sound: &[f32]) -> Vec<u8> {
     let samples = sound.len().max(SHORTEST);
     let size = samples as u32 * 2;
     let mut file = Vec::with_capacity(44 + samples * 2);
@@ -90,13 +99,20 @@ fn form(sound: &[f32], hint: &str) -> Vec<u8> {
 /// The running server. Dropping it ends the program.
 pub struct Whisper {
     child: Child,
+    /// What it was started with.
+    ear: Ear,
     url: String,
     agent: ureq::Agent,
 }
 
 impl Whisper {
     /// Start it, and wait until it can be used. Less than a second, usually.
-    pub fn start(system: &dyn System, folder: &Path) -> Result<Self, String> {
+    pub fn start(
+        system: &dyn System,
+        folder: &Path,
+        model: &Path,
+        language: Language,
+    ) -> Result<Self, String> {
         let port = TcpListener::bind("127.0.0.1:0")
             .and_then(|door| door.local_addr())
             .map_err(|_| "There is no free port for my ears.")?
@@ -105,9 +121,14 @@ impl Whisper {
         let child = Command::new(folder.join(program(WHISPER)))
             .current_dir(folder)
             .arg("--model")
-            .arg(folder.join(WHISPER_MODEL))
+            .arg(model)
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
-            .args(["--threads", &threads.to_string(), "--language", "en"])
+            .args([
+                "--threads",
+                &threads.to_string(),
+                "--language",
+                language.code(),
+            ])
             .args(["--no-timestamps", "--no-gpu"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -121,8 +142,13 @@ impl Whisper {
             .timeout_global(Some(ONE_TIME))
             .build()
             .new_agent();
+        let ear = Ear::Whisper {
+            model: model.to_owned(),
+            language,
+        };
         let mut whisper = Self {
             child,
+            ear,
             url: format!("http://127.0.0.1:{port}"),
             agent,
         };
@@ -139,7 +165,7 @@ impl Whisper {
         Ok(whisper)
     }
 
-    pub fn write(&self, sound: &[f32], hint: &str) -> Result<String, String> {
+    pub fn write(&self, sound: &[f32], hint: &str) -> Result<String, &'static str> {
         self.agent
             .post(format!("{}/inference", self.url))
             .header(
@@ -148,7 +174,7 @@ impl Whisper {
             )
             .send(&form(sound, hint)[..])
             .and_then(|mut answer| answer.body_mut().read_to_string())
-            .map_err(|_| "Whisper stopped answering.".into())
+            .map_err(|_| wording::NO_EARS)
     }
 }
 
@@ -157,6 +183,35 @@ impl Drop for Whisper {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// What hears now. A running Whisper is kept while it is still the chosen one,
+/// and started or changed when another one is.
+fn ready(
+    system: &dyn System,
+    folder: &Path,
+    whisper: &mut Option<Whisper>,
+) -> Result<Ear, &'static str> {
+    let ear = models::ear(system).map_err(|why| {
+        if why == settings::PRIVATE {
+            settings::PRIVATE
+        } else {
+            NOT_READY
+        }
+    })?;
+    if whisper.as_ref().is_some_and(|running| running.ear != ear) {
+        *whisper = None;
+    }
+    match &ear {
+        Ear::Whisper { model, language } if whisper.is_none() => {
+            let started = Whisper::start(system, folder, model, *language);
+            *whisper = Some(started.map_err(|_| wording::NO_EARS)?);
+        }
+        // Its memory is not needed while the cloud hears.
+        Ear::Sarvam { .. } => *whisper = None,
+        Ear::Whisper { .. } => {}
+    }
+    Ok(ear)
 }
 
 /// Do the jobs one after the other. Each writing job gets exactly one
@@ -170,13 +225,9 @@ pub fn run(
 ) {
     let mut whisper = None;
     for job in jobs {
-        let ready = match whisper.take() {
-            Some(whisper) => Ok(whisper),
-            None => Whisper::start(&**system, folder),
-        };
         let Job::Write { id, sound, hint } = job else {
             // A problem is told when it matters.
-            whisper = ready.ok();
+            let _ = ready(&**system, folder, &mut whisper);
             continue;
         };
         let skip = {
@@ -186,15 +237,28 @@ pub fn run(
             found.is_some()
         };
         let text = if skip {
-            whisper = ready.ok();
             Ok(String::new())
         } else {
-            // One that fails is started again next time.
-            ready.and_then(|ready| {
-                let text = ready.write(&sound, &hint)?;
-                whisper = Some(ready);
-                Ok(text)
-            })
+            match ready(&**system, folder, &mut whisper) {
+                Err(why) => Err(why),
+                Ok(Ear::Sarvam { language }) => sarvam::hear(&**system, &wav(&sound), language),
+                Ok(Ear::Whisper { language, .. }) => {
+                    // The hint is English, and would pull other languages
+                    // towards it.
+                    let hint = if language == Language::English {
+                        &hint[..]
+                    } else {
+                        ""
+                    };
+                    let written = whisper.as_ref().map(|running| running.write(&sound, hint));
+                    let written = written.unwrap_or(Err(wording::NO_EARS));
+                    if written.is_err() {
+                        // One that fails is started again next time.
+                        whisper = None;
+                    }
+                    written
+                }
+            }
         };
         if texts.send((id, text)).is_err() {
             return;

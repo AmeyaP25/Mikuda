@@ -17,6 +17,55 @@ pub enum Voice {
     Bye,
 }
 
+/// Bangla words for what Mikuda listens for, and their English. Whisper writes
+/// Bangla in Bangla letters, and the name in several ways.
+const BANGLA: [(&str, &str); 18] = [
+    ("মিকুডা", "Mikuda"),
+    ("মিকুদা", "Mikuda"),
+    ("মিকুড়া", "Mikuda"),
+    ("মিকুরা", "Mikuda"),
+    ("মিকোডা", "Mikuda"),
+    ("মিকুটা", "Mikuda"),
+    ("হে", "hey"),
+    ("হেই", "hey"),
+    ("হাই", "hi"),
+    ("ওকে", "okay"),
+    ("থামো", "stop"),
+    ("থামুন", "stop"),
+    ("থাম", "stop"),
+    ("স্টপ", "stop"),
+    ("বাই", "bye"),
+    ("বিদায়", "bye"),
+    ("দাঁড়াও", "wait"),
+    ("চুপ", "quiet"),
+];
+
+/// Bangla letters can be written in two ways, with or without a dot below.
+fn plain_bangla(word: &str) -> String {
+    word.chars()
+        .filter(|&c| c != '\u{09BC}')
+        .map(|c| match c {
+            '\u{09DC}' => '\u{09A1}',
+            '\u{09DD}' => '\u{09A2}',
+            '\u{09DF}' => '\u{09AF}',
+            c => c,
+        })
+        .collect()
+}
+
+/// The English for a Bangla word Mikuda listens for.
+fn english(word: &str) -> Option<&'static str> {
+    let core = word.trim_matches(|c: char| c.is_ascii_punctuation() || c == '\u{0964}');
+    if !core.chars().any(|c| ('\u{0980}'..='\u{09FF}').contains(&c)) {
+        return None;
+    }
+    let core = plain_bangla(core);
+    BANGLA
+        .iter()
+        .find(|(bangla, _)| plain_bangla(bangla) == core)
+        .map(|(_, english)| *english)
+}
+
 /// Drop the notes Whisper writes for sounds, such as `[BLANK_AUDIO]`.
 fn clean(text: &str) -> String {
     let mut depth = 0_u32;
@@ -34,7 +83,10 @@ fn clean(text: &str) -> String {
             depth == 0 && c != '*' && c != '♪'
         })
         .collect();
-    kept.split_whitespace().collect::<Vec<_>>().join(" ")
+    kept.split_whitespace()
+        .map(|word| english(word).unwrap_or(word))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn bare(word: &str) -> String {
@@ -236,7 +288,7 @@ impl Ears {
             return Voice::Bye;
         }
         // Whisper ends sentences with a full stop, which is not to be typed.
-        Voice::Command(text.strip_suffix('.').unwrap_or(text).to_owned())
+        Voice::Command(text.trim_end_matches(['.', '\u{0964}']).to_owned())
     }
 
     /// `busy` is set while a task runs, when a plain "stop" is enough. `own`
@@ -359,6 +411,24 @@ mod tests {
         ] {
             assert_eq!(after_name(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn bangla_is_heard_too() {
+        let mut ears = Ears::default();
+        let held = How {
+            held: true,
+            ..How::default()
+        };
+        let now = Duration::ZERO;
+        let call = ears.hear("হে মিকুডা, ক্রোম খোলো।", How::default(), false, "", now);
+        assert_eq!(call, Some(Voice::Command("ক্রোম খোলো".into())));
+        assert!(named("হেই মিকুড়া"));
+        assert_eq!(ears.hear("থামো।", held, true, "", now), Some(Voice::Stop));
+        assert_eq!(ears.hear("বাই", held, false, "", now), Some(Voice::Bye));
+        assert_eq!(cut_in("চুপ", "আমি বলছি"), Some(Cut::Quiet));
+        // Words that only look alike stay as they are.
+        assert_eq!(clean("হেমন্ত থামবে"), "হেমন্ত থামবে");
     }
 
     #[test]
