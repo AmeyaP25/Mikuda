@@ -1,6 +1,7 @@
 //! Mac. Inside Mikuda everything is in real pixels; macOS counts in points,
 //! so places are turned into points only at the last moment.
 
+mod app_window;
 mod input;
 mod screen;
 mod stage;
@@ -13,7 +14,7 @@ use std::{
 };
 
 use super::{
-    Abilities, CloseAsked, Front, Launch, OpenWindow, Stage, System, Touch, WindowAction,
+    Abilities, CloseAsked, Front, Launch, OpenWindow, Shell, Stage, System, Touch, WindowAction,
     single_file,
 };
 use crate::{
@@ -174,6 +175,20 @@ impl System for Mac {
 
     fn font(&self) -> Option<&'static str> {
         Some("Helvetica Neue")
+    }
+
+    fn app_window(
+        &self,
+        first: &str,
+        _quick: &str,
+        _shell: std::sync::mpsc::Sender<Shell>,
+    ) -> Result<bool, String> {
+        app_window::open(first)
+    }
+
+    fn opened_as_app(&self) -> bool {
+        std::env::current_exe()
+            .is_ok_and(|file| file.to_string_lossy().contains(".app/Contents/MacOS/"))
     }
 
     fn main_key(&self) -> &'static str {

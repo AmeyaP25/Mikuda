@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.ferdousmikdad.mikuda</string>
+  <key>CFBundleName</key><string>Mikuda</string>
+  <key>CFBundleDisplayName</key><string>Mikuda</string>
+  <key>CFBundleExecutable</key><string>mikuda</string>
+  <key>CFBundleIconFile</key><string>Mikuda</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <!-- Screen pictures without Mikuda's own windows need ScreenCaptureKit's screenshots. -->
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <!-- No icon in the Dock: Mikuda floats. -->
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Mikuda hears you only while you hold the talk key, or listens for its name if you turn that on.</string>
+  <key>NSHumanReadableCopyright</key><string>MIT License</string>
+</dict>
+</plist>

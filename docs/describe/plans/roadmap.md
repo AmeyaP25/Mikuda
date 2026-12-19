@@ -18,7 +18,7 @@
 | 10 | Faster, more exact screen control | speed, test-tasks | 🟦 |
 | 11 | More modes and features | features, **safety** | 🟨 |
 | 12 | App skills: Figma, Photoshop, Google Sheets first | skills, **safety**, section 3 below | 🟨 |
-| N8 | Mac | mac | ⬜ |
+| N8 | Mac | mac | 🟨 |
 | N9 | Linux | linux | ⬜ |
 
 ## 1. Rules
@@ -146,7 +146,12 @@ Live tests are added to `live-tests.md` as each piece is built. Mac and Linux ke
 **Done when:** a design job in Figma is correct, and the table shows it faster with the skill than without, and than by hand.
 
 ### N8 and N9: Mac and Linux
-- [ ] Screen, control, safety, character, voice, actions, in that order. An installer for each system (Windows: built, live tests 139 to 142)
+- [x] Mac: screens laid out in pixels, pictures without Mikuda, mouse and keys with our mark, watching the user (live tests 143 to 146)
+- [x] Mac: Mikuda's own windows, the text box, the clipboard, one at a time, the app window in a browser (live tests 147 and 148)
+- [x] Mac package: `Mikuda.app` in `Mikuda.dmg`, signed ad hoc, made by GitHub (live test 149)
+- [ ] Mac: voice, file actions, open windows and their actions, names of things on screen, keys kept safe, start at sign-in, permissions page in setup
+- [ ] Linux: screen, control, safety, character, voice, actions, in that order
+- [ ] An installer for each system (Windows: built, live tests 139 to 142; Mac: live test 149)
 
 **Done when:** someone with that computer has tried it.
 
@@ -309,3 +314,4 @@ Rules: every agent obeys `safety.md` as Mikuda does. Only one may use the mouse 
 | 2026-12-19 | Website | **The user saw the website and asked for:** the layout and look of the page they had shown. **Built:** `site/` again, with that order of sections, sizes and cards, all in our own code, words and drawings; its logos of users, reviews, star count and phone app are left out, as Mikuda has none. Free fonts: Geist and Host Grotesk (OFL), from Google Fonts. **Checked:** every link, and the pages at computer and phone width. The program is not changed |
 | 2026-12-19 | Website | **Asked for by the user:** a design of our own, with the header, footer and glowing cards of Clipio, which is also their product. **Built:** `site/` again in that look, with the real app window (made-up data) in the first section; `node site/serve.cjs` shows it on this PC. The font is Inter (OFL), from Google Fonts. **Checked:** every link, at computer and phone width. **Live:** the user looked at it first, then it went to mikuda.ferdousmikdad.com; the live pages and installer match the build. The program is not changed |
 | 2026-12-19 | Website | **Asked for by the user:** Google Analytics, to count visits and downloads. **Built:** `site/count.js`, on the real address only, with no ads; no cookies in the EU, its neighbours and the UK. The security header now lets in Google's script, and the Privacy part of the docs says so. Its own property, "Mikuda website". A press on Download is the event `file_download`. **Checked live:** one visit and one press showed up in Analytics. **Not tested:** a visit from the EU. The program is not changed and counts nothing |
+| 2026-12-19 | N8 | **Asked for by the user:** Mikuda on Mac, signed ad hoc so it opens with Open Anyway; Windows stays unsigned until SignPath (the user will make the repository public for it). **Built, Mac:** `src/system/layout.rs` lays Retina and normal screens edge to edge in pixels, in every direction (tests); `src/system/mac_keys.rs` Mac key numbers, both deletes, Command for the Windows key, signs with Shift on an American keyboard (tests); pictures by ScreenCaptureKit without Mikuda's own windows (needs macOS 14); mouse and keys as system events with our mark, drags while a button is held, click counts; a listen-only event tap watches the user, and macOS switching it off counts as lost; a hand's events are told from a program's by their process number being 0 (to check live, test 143); see-through panels above everything on every desktop, out of screenshots, no Dock icon; the text box takes the keys without taking the app in front away; clipboard; one Mikuda at a time by a locked file (`src/system/single_file.rs`, test); the app window in Chrome or Edge with its own profile, else the user's browser; started from its icon it opens as from the Start menu. `installer/mac/build.sh` makes `Mikuda.app` for Apple chips and Intel and `Mikuda.dmg`, signed ad hoc; GitHub makes it with Actions, Mac package, Run workflow. The website shows the Mac file once it is in `target/installer`, and says how to get past Chrome, Windows and macOS warnings. Libraries, Mac only: `objc2`, `objc2-foundation`, `objc2-app-kit`, `objc2-core-graphics`, `objc2-core-foundation`, `objc2-quartz-core`, `objc2-screen-capture-kit`, `block2` (MIT, or Zlib, Apache or MIT); nothing changes on Windows, which stays 5.5 MB. Format, lint (Windows and Mac) and tests pass. `Abilities` stays "no" on Mac. **Not tested:** anything on a real Mac (live tests 143 to 149), the Mac build and link on GitHub, the size of the Mac program, the Linux lint (OpenSSL is missing on this PC). **Not built on Mac yet:** voice and sound, file actions, window actions, names of things on screen, keys kept safe, start at sign-in, a permissions page in setup, the taskbar-free area of a screen, Tab for questions; the browser window does not end with Mikuda |

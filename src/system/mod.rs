@@ -361,6 +361,10 @@ pub trait System: Send + Sync {
     fn unseal(&self, _sealed: &[u8]) -> Result<Vec<u8>, String> {
         Err("Nothing can be unlocked on this system yet.".into())
     }
+    /// Whether this start came from the app's icon, with no command.
+    fn opened_as_app(&self) -> bool {
+        false
+    }
     /// Where Mikuda keeps big things, such as llama.cpp.
     fn big_folder(&self) -> Option<PathBuf> {
         None

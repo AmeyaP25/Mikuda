@@ -52,6 +52,8 @@ fn main() -> ExitCode {
         .map(|word| word.to_string_lossy().into_owned())
         .collect();
     let done = match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        // From the app's icon: as from the Start menu on Windows.
+        [] if system::current().opened_as_app() => app::run(app::Mode::App, false),
         ["watch"] => trial::watch(),
         ["windows"] => trial::windows(),
         ["start"] => app::run(app::Mode::Start, false),

@@ -1,0 +1,22 @@
+name: Mac package
+
+# Makes Mikuda.dmg on a Mac. Start it by hand on GitHub (Actions, Mac
+# package, Run workflow), then download the file from the run's page.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh installer/mac/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mikuda-mac
+          path: |
+            target/installer/Mikuda.dmg
+            target/installer/Mikuda.dmg.sha256

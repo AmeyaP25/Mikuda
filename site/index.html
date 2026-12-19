@@ -109,10 +109,10 @@
   <p class="sub">A free beta. Expect mistakes, and check its work.</p>
   <ul>
     <li class="main"><svg><use href="#i-windows"/></svg><h3>Windows</h3><p>Windows 10 or 11, 64-bit. No administrator needed. The voice is one more download inside Mikuda, 564 MB.</p><a class="pill blue" href="/download/Mikuda-Setup.exe?v={{stamp}}" download>Download, {{size}} MB</a></li>
-    <li><svg><use href="#i-laptop"/></svg><h3>Mac</h3><p>Not ready yet. There will be a file here when it works on a real Mac.</p><span class="pill off">Coming soon</span></li>
+{{mac}}
     <li><svg><use href="#i-screen"/></svg><h3>Linux</h3><p>Planned, after Mac.</p><span class="pill off">Later</span></li>
   </ul>
-  <p class="fine">Version {{version}} beta is not signed yet, so Windows may warn you. If you got it here, choose More info, then Run anyway. The pictures on this page show example tasks.<br>SHA-256 <code>{{hash}}</code></p>
+  <p class="fine">Version {{version}} beta is not signed yet, so your browser and system may warn you. See <a href="#questions">Good to know</a> for how to open it. The pictures on this page show example tasks.<br>Windows SHA-256 <code>{{hash}}</code>{{machash}}</p>
 </section>
 
 <section class="col faq" id="questions">
@@ -121,6 +121,8 @@
     <details open><summary>Does Mikuda listen all the time?</summary><p>No. The microphone opens while you hold the talk key. If you turn on “Hey Mikuda”, it also listens for its name, on your own PC.</p></details>
     <details><summary>What leaves my computer?</summary><p>With a cloud AI, your request, and text and pictures of your screen, go to that company. A local model keeps it all on your PC, and everyday commands use no AI. Private mode blocks every cloud service.</p></details>
     <details><summary>Does it understand Bangla?</summary><p>Yes, for everyday commands. Use the Bangla model on your PC, or the cloud service Sarvam with your own key, which then gets your voice. This part is early.</p></details>
+    <details><summary>Chrome or Windows blocks the download</summary><p>Mikuda is new and not signed yet, so Chrome may say the file is not commonly downloaded. Click the warning, then Keep, or open Downloads (Ctrl+J) and choose Download suspicious file. When Windows says it protected your PC, choose More info, then Run anyway. Check the file with the SHA-256 below the download.</p></details>
+    <details><summary>The Mac says it cannot open Mikuda</summary><p>Mikuda is not signed by Apple yet. Drag it to Applications and open it once. When macOS stops it, open System Settings, Privacy &amp; Security, scroll down and choose Open Anyway. Then allow Screen Recording, Accessibility, Input Monitoring and the Microphone there. After an update macOS may ask again.</p></details>
     <details><summary>Does it make mistakes?</summary><p>Yes. This is a beta, so watch it and check its work.</p></details>
     <details><summary>Is it open source?</summary><p>Mikuda has the MIT license, and the code will be opened on GitHub later. It is not public yet.</p></details>
     <details><summary>How do I remove it?</summary><p>Windows Settings, Apps, Mikuda, Uninstall. It asks if you also want to delete its voice files, settings and history.</p></details>
