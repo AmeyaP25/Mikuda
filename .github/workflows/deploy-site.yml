@@ -1,0 +1,81 @@
+name: Deploy site
+
+# Every push to main builds the Windows installer and zip, the Mac disk image
+# and the website, and puts the website on Cloudflare Pages. It can also be
+# started by hand (Actions, Deploy site, Run workflow).
+#
+# One time, in the repository's Settings, Secrets and variables, Actions:
+#   Secret   CLOUDFLARE_API_TOKEN  (permission: Cloudflare Pages, Edit)
+#   Secret   CLOUDFLARE_ACCOUNT_ID
+#   Variable CLOUDFLARE_PAGES_PROJECT  (the name of the Pages project)
+# Until the variable is set, the site is built but not deployed.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The same kind of Rust as on the Windows PC Mikuda is made on.
+      - name: Use the GNU toolchain
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustup default stable-x86_64-pc-windows-gnu
+
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+
+      - run: pwsh installer/build.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            target/installer/Mikuda-Setup.exe
+            target/installer/Mikuda-Portable.zip
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh installer/mac/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: target/installer/Mikuda.dmg
+
+  site:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: target/installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: target/installer
+
+      - run: node site/build.cjs
+
+      - name: Deploy to Cloudflare Pages
+        if: ${{ vars.CLOUDFLARE_PAGES_PROJECT != '' }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy target/site --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main
