@@ -54,6 +54,8 @@ Open windows, selected files, Trash, undo, clock times for reminders, talk key, 
 - **Mikuda's own window is a Chrome with its own profile.** macOS takes it for the user's Chrome, so "open Chrome" and websites start the user's own beside it (`open -n`). It is never listed as an open window and closes with Mikuda.
 - A minimized window is not listed; opening its app brings it back.
 
+- **Downloads, the local AI engine and its models** are described for Windows and Mac together in [dependencies.md](dependencies.md).
+
 ## 7. How to test
 
 GitHub can only show that it builds. Someone with a Mac must try: permissions from zero, two screens, takeover by key and mouse, Esc twice, Confirm, typing, voice.

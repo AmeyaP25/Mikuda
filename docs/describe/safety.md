@@ -288,6 +288,7 @@ A skill is what Mikuda knows about one app: a guide, recipes, the user's taste, 
 - In Background, pictures and text from Mikuda's window go to the chosen brain, also from pages where the user is signed in.
 - Nothing is sent anywhere before the user has chosen a brain.
 - **[new, 2026-12-19]** The voice leaves the PC only when the user chooses Sarvam for speech to text. The words of a Bangla answer go to Sarvam to be spoken only when a Sarvam key is saved. Neither ever happens in private mode. Speech models download only on a click, and are used only when their size and SHA-256 are right.
+- **[new, phase 13]** The local AI engine and models download only on a click, from fixed addresses, and are used only when their size and SHA-256 are right. The engine can be reached only from this computer.
 - **[new, phase 12]** Skills are files on this computer in `skills/`. Never kept in a skill: passwords, keys, card or account numbers, email addresses, names of people, or text the user typed. With a cloud brain, the part of a skill a job needs leaves the PC with the request.
 
 ## 14. How to test

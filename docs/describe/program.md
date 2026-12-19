@@ -54,7 +54,7 @@ Everything is in `%LOCALAPPDATA%\Mikuda` (`~/Library/Application Support/Mikuda`
 | `timers.txt` | Timers and reminders |
 | `task-times.csv` | Times of each request. It holds the text of every request, so say that in settings. From phase 10 also the picture size and how long the list of things took; a file from before these columns is kept beside as `task-times-before-….csv` |
 | `hand-times.csv` | The user's own times by hand for the test tasks, for `mikuda times`. Made empty by that command the first time |
-| `whisper`, `kokoro`, `llama.cpp` | Speech and model programs, downloaded |
+| `whisper`, `voice`, `llama.cpp`, `models` | Speech and model programs, and local models, downloaded: [dependencies.md](dependencies.md) |
 
 - If a settings file is broken, use the defaults and say so. Never crash.
 - Write to a new file first and then swap, so a crash cannot leave half a file.

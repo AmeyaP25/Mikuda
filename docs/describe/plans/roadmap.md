@@ -18,6 +18,7 @@
 | 10 | Faster, more exact screen control | speed, test-tasks | 🟦 |
 | 11 | More modes and features | features, **safety** | 🟨 |
 | 12 | App skills: Figma, Photoshop, Google Sheets first | skills, **safety**, section 3 below | 🟨 |
+| 13 | Dependencies, and connecting any AI (Windows and Mac) | **dependencies**, brains, safety | 🟨 |
 | N8 | Mac | mac | 🟨 |
 | N9 | Linux | linux | ⬜ |
 
@@ -144,6 +145,16 @@ Read first: `skills.md`, `safety.md` 12f (approved by the user on 2026-12-19), s
 Live tests are added to `live-tests.md` as each piece is built. Mac and Linux keep building; the direct lines are Windows only at first, the rest works on all three.
 
 **Done when:** a design job in Figma is correct, and the table shows it faster with the skill than without, and than by hand.
+
+### 13: Dependencies, and connecting any AI
+Windows and Mac are built together. Read first: `dependencies.md`.
+
+- [ ] **13a. Settings > Dependencies.** llama.cpp and three local models with one click, your own model, the voice downloads, and a guide to the cloud brains (live tests 160 to 165)
+- [ ] **13b. Mac basics.** Keys in the Keychain; Claude Code, Codex and llama.cpp found also when Mikuda was opened from Finder; the right Codex sign-in words
+- [ ] **13c. Any AI that speaks the OpenAI way.** Keys for OpenAI, OpenRouter and DeepSeek, or the address of your own server. Ollama is never needed or installed by Mikuda; someone who has it can connect it by its address
+- [ ] **13d. Connect AI.** Paste a key, it is tested, choose a model. Whether the model can see is tested with a tiny picture, never with the user's screen
+
+**Done when:** on both Windows and a Mac, someone with a fresh Mikuda gets a local model working from the tab, and connects a cloud AI, without a terminal.
 
 ### N8 and N9: Mac and Linux
 - [x] Mac: screens laid out in pixels, pictures without Mikuda, mouse and keys with our mark, watching the user (live tests 143 to 146)

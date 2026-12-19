@@ -30,6 +30,8 @@
 | Voice ID is a filter, not a lock. Anyone may say "stop". The talk key skips the check. "Forget everything" keeps the voice. Windows only for now | 2026-12-19 |
 | Background works through an add-on in the user's own Chrome, not a browser of Mikuda's own: a new sign-in would look like stealing a password | 2026-12-19 |
 | Background is off until chosen, stays on until another way is chosen, and is for Mikuda's own Chrome window only | 2026-12-19 |
+| Mikuda stays small; everything big is one click in a Dependencies tab. Windows and Mac are described together | 2026-12-19 |
+| People may connect any AI, also their own server. Mikuda's own local way stays llama.cpp | 2026-12-19 |
 
 ## 3. Chosen while building, not disputed
 

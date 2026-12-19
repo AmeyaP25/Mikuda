@@ -53,6 +53,7 @@ Finished code: `moved/src/local_model.rs`.
 - Waits up to 10 minutes for loading. If the server ends early, say where its log is.
 - The server ends when Mikuda ends. Never leave it running: it fills the graphics card.
 - The user does not want Ollama.
+- The engine and three models are downloaded in Settings > Dependencies, on Windows and Mac: [dependencies.md](dependencies.md). The server is looked for in `MIKUDA_LLAMA_SERVER`, then Mikuda's own folder, then the search path.
 
 **This PC:** RTX 4070 with 12 GB. The 35B model is likely too big for the card, so it is slow. Try a smaller model that can see.
 
