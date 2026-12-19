@@ -1,0 +1,17 @@
+# Mikuda
+
+> Mikuda is a free, open-source (MIT) desktop voice assistant and computer-use agent for Windows 10 and 11, by Ferdous Mikdad. Say or type a task, and it clicks and types in your own apps while you watch. It is an alternative to OpenAI Skydive that works with Claude, Codex (a ChatGPT plan), Gemini or a local model.
+
+- Status: beta. Claude Code is the AI tested most. Codex, Gemini Live, the Claude API, local models and Background are built but early.
+- Mac: early. It hears and answers, but cannot use the screen yet. Linux: planned.
+- Price: free, no account. A cloud AI uses the user's own plan or key.
+- Privacy: speech becomes text on the PC. With a cloud AI, the request and pictures and text of the screen go to that company. Private mode blocks all cloud services.
+- Safety: touching the mouse pauses it, Esc twice stops it, and deleting, paying and sending wait for a real click or key.
+- Everyday commands need no AI, in English and Bangla.
+
+## Pages
+
+- [Home and download](https://mikuda.ferdousmikdad.com/): what it does, and the installer
+- [Docs](https://mikuda.ferdousmikdad.com/docs): install, voice, commands, privacy, problems
+- [Mikuda and OpenAI Skydive compared](https://mikuda.ferdousmikdad.com/skydive-alternative): table, and which one to choose
+- [Source code](https://github.com/ferdousmikdad/Mikuda): Rust, MIT license

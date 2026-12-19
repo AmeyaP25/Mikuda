@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<!-- The two pictures of the README. To make them again, open with #how or #safe
+     at 1200 x 560 in a browser and save the window at double size. -->
+<html lang="en"><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0}
+body{width:1200px;height:560px;font:400 19px/1.4 -apple-system,"Segoe UI",sans-serif;color:#020617;background:linear-gradient(#fff,#bfe2ff)}
+section{display:none;padding:44px 48px;height:560px}
+section:target{display:block}
+h1{font-size:38px;letter-spacing:-.02em;margin-bottom:6px}
+.sub{font-size:20px;color:#42526b;margin-bottom:30px}
+ol,ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+li{background:#fff;border-radius:22px;padding:24px;height:322px;box-shadow:0 8px 28px rgba(20,80,150,.13);position:relative}
+li h2{font-size:23px;margin-bottom:8px}
+li p{color:#42526b;font-size:17.5px}
+li>i{font-style:normal;display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#1177ff;color:#fff;font-weight:700;margin-bottom:14px}
+.b{position:absolute;left:24px;right:24px;bottom:22px;font-size:15.5px}
+.say{background:#020617;color:#fff;border-radius:14px 14px 3px 14px;padding:10px 14px}
+.chip{display:inline-block;background:#e8f2ff;color:#0b57b8;border-radius:9px;padding:4px 9px;margin:3px 3px 0 0}
+.ok{background:#e7f7ee;color:#12713f;border-radius:12px;padding:10px 14px}
+.ask{border:1.5px solid #ffb020;border-radius:12px;padding:10px 14px}
+#safe li{text-align:center}
+#safe img{width:138px;height:138px;display:block;margin:0 auto 12px}
+</style>
+<section id="how"><h1>How Mikuda works</h1><p class="sub">Talk to your Windows PC, and it does the steps in front of you.</p>
+<ol>
+<li><i>1</i><h2>You say it</h2><p>Hold Ctrl + Space and speak, or type.</p><div class="b say">Find 4 cat videos and list them in a Google Sheet</div></li>
+<li><i>2</i><h2>It understands</h2><p>Simple commands need no AI. The rest goes to the AI you choose.</p><div class="b"><span class="chip">Claude</span><span class="chip">Codex</span><span class="chip">Gemini</span><span class="chip">Local model</span></div></li>
+<li><i>3</i><h2>It does it</h2><p>It looks at the screen, clicks and types in your own apps while you watch.</p><div class="b ask">Deleting, paying or sending? It waits for your click.</div></li>
+<li><i>4</i><h2>It tells you</h2><p>It checks the result and says what it did.</p><div class="b ok">✓ 4 videos are in the sheet</div></li>
+</ol></section>
+<section id="safe"><h1>You stay in control</h1><p class="sub">A program that uses your mouse must be easy to stop.</p>
+<ul>
+<li><img src="../../site/img/mikuda-paused.png" alt=""><h2>Touch the mouse</h2><p>Mikuda pauses at once.</p></li>
+<li><img src="../../site/img/mikuda-asking.png" alt=""><h2>Risky step?</h2><p>It waits for your own click or key. Voice never says yes.</p></li>
+<li><img src="../../site/img/mikuda-stopped.png" alt=""><h2>Esc, Esc</h2><p>Everything stops, from any app.</p></li>
+<li><img src="../../site/img/mikuda-done.png" alt=""><h2>Say “undo”</h2><p>It takes back its last file command.</p></li>
+</ul></section>

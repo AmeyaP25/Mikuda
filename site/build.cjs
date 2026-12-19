@@ -26,7 +26,7 @@ const values = {
 const dmgFile = at('target', 'installer', 'Mikuda.dmg');
 const dmg = fs.existsSync(dmgFile) ? fs.readFileSync(dmgFile) : null;
 values.mac = dmg
-  ? `<li><svg><use href="#i-laptop"/></svg><h3>Mac <em class="early">Early</em></h3><p>macOS 14 or newer, Apple chip or Intel. Not tried on a real Mac yet: the voice and some actions are not built there.</p><a class="pill blue" href="/download/Mikuda.dmg?v=${sha(dmg).slice(0, 8)}" download>Download, ${(dmg.length / 1e6).toFixed(1)} MB</a></li>`
+  ? `<li><svg><use href="#i-laptop"/></svg><h3>Mac <em class="early">Early</em></h3><p>macOS 14 or newer, Apple chip or Intel. It hears you and answers, but cannot use your screen yet.</p><a class="pill blue" href="/download/Mikuda.dmg?v=${sha(dmg).slice(0, 8)}" download>Download, ${(dmg.length / 1e6).toFixed(1)} MB</a></li>`
   : '<li><svg><use href="#i-laptop"/></svg><h3>Mac</h3><p>Not ready yet. There will be a file here when it works on a real Mac.</p><span class="pill off">Coming soon</span></li>';
 // The Windows zip, made by installer/build.ps1 next to the installer. Without it, the page leaves the zip out.
 const zipFile = at('target', 'installer', 'Mikuda-Portable.zip');
@@ -64,13 +64,14 @@ const fill = (text) => {
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(path.join(out, 'download'), { recursive: true });
-for (const page of ['index', 'docs', '404']) {
+for (const page of ['index', 'docs', 'skydive-alternative', '404']) {
   const text = fs.readFileSync(path.join(__dirname, page + '.html'), 'utf8');
   fs.writeFileSync(path.join(out, page + '.html'), fill(text));
 }
-for (const name of ['style.css', 'count.js', 'stars.js', 'download.js', '_headers', 'img']) {
+for (const name of ['style.css', 'count.js', 'stars.js', 'download.js', '_headers', 'robots.txt', 'sitemap.xml', 'llms.txt', 'img']) {
   fs.cpSync(path.join(__dirname, name), path.join(out, name), { recursive: true });
 }
+fs.copyFileSync(at('docs', 'images', 'how-it-works.png'), path.join(out, 'img', 'how-it-works.png'));
 fs.copyFileSync(at('assets', 'mikuda.ico'), path.join(out, 'favicon.ico'));
 fs.copyFileSync(at('THIRD-PARTY-NOTICES.md'), path.join(out, 'third-party-notices.txt'));
 fs.writeFileSync(path.join(out, 'download', 'Mikuda-Setup.exe'), setup);
