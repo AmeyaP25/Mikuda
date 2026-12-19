@@ -116,6 +116,8 @@ pub enum Command {
         path: std::path::PathBuf,
         label: String,
     },
+    /// Find a file by its name: see `finder`.
+    Find(crate::finder::Query),
 }
 
 impl Command {
@@ -702,6 +704,7 @@ pub fn done(command: &Command) -> String {
         Command::Repeat(repeat) => format!("Repeated {}.", repeat.what),
         Command::Continue => "Went on.".into(),
         Command::Reopen { label, .. } => format!("Opened {label}."),
+        Command::Find(_) => String::new(),
         Command::Quit { label, .. } => format!("Closed {label}."),
         Command::Window {
             label,

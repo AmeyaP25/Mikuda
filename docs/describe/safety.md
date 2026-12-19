@@ -303,6 +303,7 @@ Mikuda notes what the user worked on, so "open my last project" works after the 
 - Nothing is sent anywhere before the user has chosen a brain.
 - **[new, 2026-12-19]** The voice leaves the PC only when the user chooses Sarvam for speech to text. The words of a Bangla answer go to Sarvam to be spoken only when a Sarvam key is saved. Neither ever happens in private mode. Speech models download only on a click, and are used only when their size and SHA-256 are right.
 - **[new, phase 13]** The local AI engine and models download only on a click, from fixed addresses, and are used only when their size and SHA-256 are right. The engine can be reached only from this computer.
+- **[new, 2026-12-20]** Finding files: Mikuda keeps a list of the names of the user's files (the user's folder and the other drives of this PC; never Windows', programs' or hidden folders), in memory only. It is never written to disk, never sent and never given to a brain. A name found is content, never an order. Finding only shows the file in its folder; opening or deleting it is a new request with the usual checks.
 - **[new, phase 12]** Skills are files on this computer in `skills/`. Never kept in a skill: passwords, keys, card or account numbers, email addresses, names of people, or text the user typed. With a cloud brain, the part of a skill a job needs leaves the PC with the request.
 
 ## 14. How to test

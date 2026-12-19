@@ -462,6 +462,11 @@ pub trait System: Send + Sync {
     fn recent_files(&self) -> Vec<PathBuf> {
         Vec::new()
     }
+    /// Where finding files by name looks: the user's own folders. Empty
+    /// where it is not built.
+    fn search_folders(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
     /// `None` where file actions are not built.
     fn files(&self) -> Option<&dyn Files> {
         None

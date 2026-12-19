@@ -22,6 +22,7 @@ use std::{
 
 use crate::{
     act::{self, Action, Request},
+    finder::{self, Finder, Searched},
     guard::{Guard, Ticket, Trouble},
     system::{Launch, System, WindowAction},
     trail::{self, Trail, Want, What},
@@ -84,6 +85,8 @@ pub struct Instant {
     paused: Mutex<Option<Going>>,
     /// What Watch mode noted, for "open my last project".
     trail: Option<Arc<Trail>>,
+    /// The names of the user's files, for "find my cv".
+    finder: Option<Arc<Finder>>,
 }
 
 impl Instant {
@@ -107,12 +110,19 @@ impl Instant {
             began: Mutex::default(),
             paused: Mutex::default(),
             trail: None,
+            finder: None,
         }
     }
 
     /// With what Watch mode noted.
     pub fn with_trail(mut self, trail: Arc<Trail>) -> Self {
         self.trail = Some(trail);
+        self
+    }
+
+    /// With the list of the user's files.
+    pub fn with_finder(mut self, finder: Arc<Finder>) -> Self {
+        self.finder = Some(finder);
         self
     }
 
@@ -136,6 +146,11 @@ impl Instant {
             && let Some(want) = trail::asked(&words::words(request))
         {
             return Some(Order::Command(self.reopening(trail, want)));
+        }
+        if self.finder.is_some()
+            && let Some(query) = finder::asked(&words::words(request))
+        {
+            return Some(Order::Command(Command::Find(query)));
         }
         // Before timers: "set a timer for scroll every 10s" is a repeat.
         if let Some(read) = repeat::parse(&words::words(request)) {
@@ -207,6 +222,53 @@ impl Instant {
         self.carry_out(ticket, plan, true)
     }
 
+    /// Find a file by its name in Mikuda's own list, and show the best one
+    /// selected in its folder, so "open it" or "delete it" can follow.
+    fn find(&self, ticket: Ticket, query: finder::Query) -> Result<String, Trouble> {
+        let Some(finder) = self.finder.clone() else {
+            return refused("Finding files is not built here.");
+        };
+        if self.system.files().is_none() || self.system.search_folders().is_empty() {
+            return refused("Finding files is not built on this system yet.");
+        }
+        let what = query.in_words();
+        let searched = self.beside(ticket, false, move |_| finder.search(&query))?;
+        let found = match searched {
+            Searched::NotYet => {
+                return Ok(
+                    "I am still making the list of your files. Ask again in a minute.".into(),
+                );
+            }
+            Searched::Found(found) => found,
+        };
+        let Some(best) = found.first() else {
+            return Ok(format!("I found nothing named \"{what}\" in your files."));
+        };
+        let place = |path: &std::path::Path| {
+            path.parent()
+                .and_then(std::path::Path::file_name)
+                .map_or_else(String::new, |folder| folder.to_string_lossy().into_owned())
+        };
+        let name = actions::names([&best.path].into_iter());
+        let mut done = format!("Found {name} in {}.", place(&best.path));
+        let others: Vec<String> = found[1..]
+            .iter()
+            .map(|other| {
+                format!(
+                    "{} ({})",
+                    actions::names([&other.path].into_iter()),
+                    place(&other.path)
+                )
+            })
+            .collect();
+        if !others.is_empty() {
+            done += &format!(" Also: {}.", others.join(", "));
+        }
+        done += " Say \"open it\" or \"delete it\".";
+        let plan = actions::Plan::new(actions::Op::Reveal(best.path.clone()), done);
+        self.carry_out(ticket, plan, true)
+    }
+
     /// The app a longer request begins with, and its name.
     pub fn first_app(&self, request: &str) -> Option<(Action, String)> {
         self.around(|around| words::first_app(request, around))
@@ -242,6 +304,7 @@ impl Instant {
             Order::Command(Command::Say(answer)) => Ok(answer),
             Order::Command(Command::File(ask)) => self.files(ticket, ask),
             Order::Command(Command::Reopen { path, .. }) => self.reopen(ticket, path),
+            Order::Command(Command::Find(query)) => self.find(ticket, query),
             Order::Command(Command::Repeat(repeat)) => self.repeat(
                 ticket,
                 Going {
@@ -444,6 +507,7 @@ impl Instant {
             Command::Say(_)
             | Command::File(_)
             | Command::Reopen { .. }
+            | Command::Find(_)
             | Command::Repeat(_)
             | Command::Continue => {}
         }

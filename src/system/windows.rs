@@ -296,6 +296,34 @@ impl System for Windows {
         recent::files()
     }
 
+    /// The user's own folder, and every other drive of this PC. The drive
+    /// Windows is on is left out beside the user's folder.
+    fn search_folders(&self) -> Vec<PathBuf> {
+        use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+        const FIXED: u32 = 3;
+        let mut folders: Vec<PathBuf> = env::var_os("USERPROFILE")
+            .map(PathBuf::from)
+            .into_iter()
+            .collect();
+        let system = env::var("SystemDrive")
+            .unwrap_or_else(|_| "C:".into())
+            .to_uppercase();
+        // SAFETY: no arguments; a mask of the drives there are.
+        let drives = unsafe { GetLogicalDrives() };
+        for (number, letter) in ('A'..='Z').enumerate() {
+            let drive = format!("{letter}:");
+            if drives & (1 << number) == 0 || drive == system {
+                continue;
+            }
+            let root: Vec<u16> = format!("{drive}\\").encode_utf16().chain(Some(0)).collect();
+            // SAFETY: the name ends in a zero and lives through the call.
+            if unsafe { GetDriveTypeW(root.as_ptr()) } == FIXED {
+                folders.push(PathBuf::from(format!("{drive}\\")));
+            }
+        }
+        folders
+    }
+
     /// A drive of this PC: not a USB stick, a network drive or a CD.
     fn recycle_bin_here(&self, file: &std::path::Path) -> bool {
         use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;

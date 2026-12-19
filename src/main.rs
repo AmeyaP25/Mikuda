@@ -6,6 +6,7 @@ mod control_check;
 mod craft;
 mod doctor;
 mod door;
+mod finder;
 mod guard;
 mod hands;
 mod history;

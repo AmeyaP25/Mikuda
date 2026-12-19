@@ -1073,3 +1073,49 @@ fn with_nothing_noted_it_says_why() {
     // Without Watch mode at all, it is not an instant command.
     assert!(setup().instant.understand("open my last project").is_none());
 }
+
+#[test]
+fn a_file_is_found_by_its_name_and_shown_in_its_folder() {
+    let rig = setup();
+    let cv = rig.select("cv.pdf");
+    rig.select("cv old.docx");
+    rig.desk.world().search_folders = vec![rig.root.join("work")];
+    let finder = Arc::new(crate::finder::Finder::default());
+    let Rig {
+        desk,
+        screen,
+        guard,
+        instant,
+        _dir,
+        root,
+        drawer,
+    } = rig;
+    let rig = Rig {
+        desk,
+        screen,
+        guard,
+        instant: instant.with_finder(finder.clone()),
+        _dir,
+        root,
+        drawer,
+    };
+    let said = rig.run("find my cv").unwrap();
+    assert!(said.contains("still making the list"), "{said}");
+    assert!(rig.drawer.opened.lock().unwrap().is_empty());
+
+    finder.refresh(&*rig.desk, &|| false);
+    let said = rig.run("find my cv").unwrap();
+    assert!(said.starts_with("Found cv.pdf in work."), "{said}");
+    assert!(said.contains("Also: cv old.docx (work)"), "{said}");
+    // Shown, not opened, and nothing asked.
+    assert_eq!(*rig.drawer.opened.lock().unwrap(), vec![cv]);
+    assert!(rig.screen.asked.lock().unwrap().is_empty());
+
+    let said = rig.run("where is my tax return").unwrap();
+    assert!(said.contains("found nothing"), "{said}");
+    // A web search stays a web search.
+    assert!(matches!(
+        rig.instant.understand("search for cats"),
+        Some(Order::Command(Command::Open { .. }))
+    ));
+}
