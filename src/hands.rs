@@ -4,7 +4,7 @@
 use std::{
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -470,13 +470,27 @@ pub fn read(tool: &str, input: &Value) -> Result<Call, String> {
 }
 
 fn read_act(parts: &Parts) -> Result<Call, String> {
-    let what = parts.text("action")?;
+    let mut what = parts.text("action")?;
     if what == "steps" {
         return read_steps(parts);
     }
+    // The short names of steps are understood here too.
+    let mut whole = parts.0.clone();
+    if let Some((key, value)) = match what.as_str() {
+        "rclick" => Some(("button", json!("right"))),
+        "dclick" => Some(("times", json!(2))),
+        "shift+click" => Some(("held", json!("shift"))),
+        "ctrl+click" => Some(("held", json!("ctrl"))),
+        _ => None,
+    } {
+        what = "click".into();
+        whole.insert("action".into(), json!("click"));
+        whole.insert(key.into(), value);
+    }
+    let parts = &Parts(&whole);
     let picture = parts.picture()?;
     let (action, reason) = read_one(parts, &what, &["picture"])?;
-    if picture.is_none() && needs_picture(&action) {
+    if picture.is_none() && needs_picture(&action) && !types(&action) {
         return Err("Say which picture this was decided on. Look first if you have none.".into());
     }
     Ok(Call::Act {
@@ -487,6 +501,10 @@ fn read_act(parts: &Parts) -> Result<Call, String> {
 }
 
 /// Whether it points at a place in a picture.
+/// After pasting one part of a design.
+const PART_IN: &str = "That part is in; no picture was taken. Send the next part, or look when all \
+                       are in.";
+
 /// Show only, Guide and Background look again after each step.
 const LATER_POINTS: &str = "Not done: here only the first step may point at the picture. \
                             Later ones click by \"name\" with no x, y, or come after a new look.";
@@ -514,6 +532,13 @@ fn needs_picture(action: &Action) -> bool {
     )
 }
 
+/// Typing and pasting go where the keyboard is, not to a place. Without a
+/// picture's number they were decided on the newest one that was sent: long
+/// texts are not written twice for a missing number.
+fn types(action: &Action) -> bool {
+    matches!(action, Action::Type(_) | Action::Paste(_))
+}
+
 fn read_steps(parts: &Parts) -> Result<Call, String> {
     parts.only("\"steps\"", &["action", "picture", "steps", "reason"])?;
     let picture = parts.picture()?;
@@ -539,7 +564,7 @@ fn read_steps(parts: &Parts) -> Result<Call, String> {
         let step = read_step(&step).map_err(|why| format!("Step {number}: {why}"))?;
         steps.push(step);
     }
-    let needs = |step: &Step| matches!(&step.todo, Todo::Do(action) if needs_picture(action));
+    let needs = |step: &Step| matches!(&step.todo, Todo::Do(action) if needs_picture(action) && !types(action));
     if picture.is_none() && steps.iter().any(needs) {
         return Err("Say which picture these were decided on. Look first if you have none.".into());
     }
@@ -752,7 +777,9 @@ fn read_one(parts: &Parts, what: &str, extra: &[&str]) -> Result<(Action, String
         "type" => Action::Type(parts.text("text")?),
         "paste" => Action::Paste(parts.text("text")?),
         "wait" => Action::Wait(u64::try_from(parts.needed("ms")?).unwrap_or(u64::MAX)),
-        "website" => Action::Open(Launch::Website(parts.text("target")?)),
+        "website" => Action::Open(Launch::Website(
+            parts.text("target")?.trim().replace(' ', "%20"),
+        )),
         "app" => Action::Open(Launch::App(parts.text("target")?)),
         "show" => window(WindowAction::Show)?,
         "minimize" => window(WindowAction::Minimize)?,
@@ -986,6 +1013,8 @@ pub struct Hands {
     display: Arc<dyn Display>,
     /// Longest side of the pictures that are sent.
     size: AtomicU32,
+    /// The newest picture the brain was told of. 0 is none.
+    told: AtomicU64,
     bad: AtomicU32,
     /// A quick model does this work; it hands over after `STEP_UP_AFTER`
     /// failed answers.
@@ -1021,6 +1050,7 @@ impl Hands {
             guard,
             display,
             size: AtomicU32::new(size.unwrap_or(FULL_SIZE)),
+            told: AtomicU64::new(0),
             bad: AtomicU32::new(0),
             quick: AtomicBool::new(false),
             failures: AtomicU32::new(0),
@@ -1352,6 +1382,16 @@ impl Hands {
         }
     }
 
+    /// The newest picture the brain was told of.
+    fn told(&self) -> Result<u64, Trouble> {
+        match self.told.load(Ordering::Relaxed) {
+            0 => Err(Trouble::Refused(
+                "Say which picture this was decided on. Look first if you have none.".into(),
+            )),
+            id => Ok(id),
+        }
+    }
+
     fn act(
         &self,
         ticket: Ticket,
@@ -1360,9 +1400,18 @@ impl Hands {
         reason: String,
     ) -> Result<Answer, Trouble> {
         let start = self.guard.system().now();
+        let picture = match picture {
+            None if types(&action) => Some(self.told()?),
+            picture => picture,
+        };
+        let svg = matches!(&action, Action::Paste(text) if live::is_svg(text));
         let (done, _) = self.perform(ticket, action, picture, reason, None, false)?;
         let took = (self.guard.system().now() - start).as_secs_f32();
         match done {
+            Some(seen) if svg => {
+                self.told.store(seen.shot.id, Ordering::Relaxed);
+                Ok(Answer::said(format!("Done in {took:.1} s. {PART_IN}")))
+            }
             Some(seen) => self.show(&format!("Done in {took:.1} s. "), &[seen]),
             None => Ok(Answer::said(
                 "Done, but I could not see the result. Do not do it again: look first.",
@@ -1494,7 +1543,16 @@ impl Hands {
     ) -> Result<Answer, Trouble> {
         let start = self.guard.system().now();
         let total = steps.len();
-        let mut picture = picture;
+        let typing = |step: &Step| matches!(&step.todo, Todo::Do(action) if types(action));
+        let mut picture = match picture {
+            None if steps.iter().any(typing) => Some(self.told()?),
+            picture => picture,
+        };
+        // One part of a design: the next comes at once, and one look at the
+        // end is enough.
+        let svg = steps
+            .iter()
+            .any(|step| matches!(&step.todo, Todo::Do(Action::Paste(text)) if live::is_svg(text)));
         // The newest picture, and its list once it was asked for.
         let mut last: Option<(Seen, Option<Listed>)> = None;
         // Later steps may point at the picture the steps were decided on, while
@@ -1699,6 +1757,12 @@ impl Hands {
                 listed,
                 false,
             )),
+            Some((seen, _)) if svg => {
+                self.told.store(seen.shot.id, Ordering::Relaxed);
+                Ok(Answer::said(format!(
+                    "All {total} steps done in {took:.1} s. {PART_IN}"
+                )))
+            }
             Some((seen, _)) => {
                 self.show(&format!("All {total} steps done in {took:.1} s. "), &[seen])
             }
@@ -1780,6 +1844,7 @@ impl Hands {
     /// picture itself when `picture` is false.
     fn send(&self, before: &str, seen: &Seen, listed: Listed, picture: bool) -> Answer {
         let id = seen.shot.id;
+        self.told.store(id, Ordering::Relaxed);
         let mut answer = Answer::said(before);
         answer.text += &facts(&self.guard, &seen.shot);
         answer.text += &listed.text;
@@ -1821,6 +1886,7 @@ impl Hands {
         let listed = self.things(&seen.shot);
         self.remember(&seen.shot, &listed);
         let id = seen.shot.id;
+        self.told.store(id, Ordering::Relaxed);
         let mut text = facts(&self.guard, &seen.shot);
         text += &listed.text;
         text += &format!(
@@ -1850,6 +1916,7 @@ impl Hands {
         let size = self.size.load(Ordering::Relaxed);
         let mut answer = Answer::said(before);
         for (i, seen) in seen.iter().enumerate() {
+            self.told.store(seen.shot.id, Ordering::Relaxed);
             if i > 0 {
                 answer.text += "\n";
             }

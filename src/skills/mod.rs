@@ -66,7 +66,10 @@ const READY: [Ready; 3] = [
         titles: &["– figma", "- figma"],
         design: true,
         guide: include_str!("ready/figma.md"),
-        former: &["015ddbe1a814f7d6c018c10862ee6a1938a01ad89a4019d94916579cce5b6f18"],
+        former: &[
+            "d49882d4cef8b0791781130242b68465fe9ad3e3492cb714e26c30d48f5b124b",
+            "015ddbe1a814f7d6c018c10862ee6a1938a01ad89a4019d94916579cce5b6f18",
+        ],
     },
     Ready {
         id: "photoshop",

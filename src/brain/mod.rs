@@ -360,6 +360,8 @@ pub trait Watch {
     fn say(&self, words: &str);
     /// A short note, such as "trying again". Empty clears it.
     fn note(&self, words: &str);
+    /// The part of a design it is writing now, such as "Sidebar".
+    fn making(&self, _part: &str) {}
 }
 
 /// One of the user's requests, on the bar.
@@ -384,6 +386,10 @@ impl Watch for ForRequest<'_> {
 
     fn note(&self, words: &str) {
         self.service.display().note(words);
+    }
+
+    fn making(&self, part: &str) {
+        self.service.display().title(&format!("Design {part}"));
     }
 }
 
@@ -433,6 +439,13 @@ fn about(acts: bool) -> String {
          - To copy a design or match one, measure it: look with measure gives exact colours, \
          sizes and how thick lines and letters are, for up to 40 places at once. Never guess \
          a colour or a thickness.\n\
+         - \"Copy\" or \"copy the image\" in a browser or a viewer means the clipboard: right-click \
+         the picture and click Copy image, at once, and say it is copied. Asked for \"a nice one\", \
+         choose it yourself. Never offer to recreate it. In a design app, \"copy the design\" \
+         means to make the same design there.\n\
+         - The person watches while you make something big: let it grow. Send it in parts, each \
+         in its own act, all in one answer; each is done as soon as you have written it. Never \
+         write one long paste in silence.\n\
          - Do not stop to ask whether to go on with what was asked. When one way does not work, \
          undo it and try another at once; ask only when you need an answer to continue.\n\
          - For a drawing or a design, plan the whole of it from one look at the reference and \

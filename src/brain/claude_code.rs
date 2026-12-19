@@ -25,6 +25,7 @@ use crate::{
     door::{self, Service, Visit},
     guard::{Guard, Ticket},
     hands::Hands,
+    live,
     system::System,
 };
 
@@ -63,6 +64,8 @@ enum Line {
     /// Gives how many tokens the session carries now.
     NewMessage(u64),
     Words(String),
+    /// A request to a tool begins, or goes on with this piece of it.
+    Asking(Option<String>),
     /// It could not reach Claude and tries again. Says why, in our words.
     Retry(String),
     End(Result<String, String>),
@@ -114,6 +117,10 @@ fn read(line: &str) -> Line {
             "content_block_delta" if line["event"]["delta"]["type"] == "text_delta" => {
                 Line::Words(text(&line["event"]["delta"]["text"]))
             }
+            "content_block_delta" if line["event"]["delta"]["type"] == "input_json_delta" => {
+                Line::Asking(Some(text(&line["event"]["delta"]["partial_json"])))
+            }
+            "content_block_start" => Line::Asking(None),
             _ => Line::Other,
         },
         "control_response" => Line::Model(line["response"]["subtype"] == "success"),
@@ -475,6 +482,9 @@ fn listen(
     size: &mut u64,
 ) -> Result<(), String> {
     let mut said = String::new();
+    // What it is writing to a tool now, and the part of a design last shown.
+    let mut asking = String::new();
+    let mut part = None;
     let mut silent = Duration::ZERO;
     let mut tries = 0;
     loop {
@@ -511,6 +521,18 @@ fn listen(
             Ok(Line::Words(words)) => {
                 said += &words;
                 watch.say(said.trim());
+            }
+            Ok(Line::Asking(None)) => asking.clear(),
+            Ok(Line::Asking(Some(piece))) => {
+                asking += &piece;
+                // A name ends with a quote, so only then can there be a new one.
+                if piece.contains('"') && asking.contains("<svg") {
+                    let newest = live::last_part(&asking);
+                    if newest.is_some() && newest != part {
+                        watch.making(newest.as_deref().unwrap_or_default());
+                        part = newest;
+                    }
+                }
             }
             Ok(Line::End(Ok(answer))) => {
                 ending.answer = answer.trim().into();
@@ -676,6 +698,8 @@ mod tests {
     fn its_lines_are_understood() {
         let words = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}"#;
         assert_eq!(read(words), Line::Words("Hi".into()));
+        let asks = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"<g id="}}}"#;
+        assert_eq!(read(asks), Line::Asking(Some("<g id=".into())));
         let init = r#"{"type":"system","subtype":"init","session_id":"a-1"}"#;
         assert_eq!(read(init), Line::Session("a-1".into()));
         let good = r#"{"type":"result","subtype":"success","is_error":false,"result":"Done."}"#;

@@ -240,3 +240,5 @@ Use `target\release\mikuda.exe app` with Claude Code chosen. Chrome must be inst
 | 129 | In Figma, with a picture of a dashboard on the canvas: "copy this dashboard" | It measures the picture, makes a frame of a desktop size, puts a colour sheet above it, then pastes the design as SVG in one go. The layers can be changed; colours, lines and text sizes match. Note whether the texts are real text | ⬜ |
 | 130 | Same picture: "make a new design based on this" | The same layout, spacing and colours, with other content; as fast as 129 | ⬜ |
 | 131 | In Figma: "make all the lines of the clock thicker" | The lines are chosen together with shift+click and changed once | ⬜ |
+| 132 | Pinterest open in Chrome: "copy a nice image" | It picks one, copies the picture itself and says so. It does not offer Figma | ⬜ |
+| 133 | Then in Figma: "paste it", then "copy the design as it is" | An empty page shows first, beside the picture; then a colour sheet and the parts come in one by one, and the bar says which ("Designing Sidebar"). No long time with nothing new. The parts fit together in their places | ⬜ |

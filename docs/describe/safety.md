@@ -169,6 +169,7 @@ The question shows in a small black box beside what will be clicked, with a ring
 ## 8. Old information is never used
 
 - Every action says which screenshot it was decided on. If that one is too old, or the monitors changed since, refuse it.
+- **[new, 2026-12-19]** Typing and pasting go where the keyboard is, not to a place. If the model leaves out the number, Mikuda takes the newest screenshot it sent to the model, as Gemini Live already did. With none sent, it is refused. All checks are the same: another window in front since then still stops it.
 - Keep the last 16 screenshots usable.
 - A reply from an older request is dropped without doing anything.
 - Refusing is normal. Tell the model "the screen changed, look again".

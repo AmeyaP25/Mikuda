@@ -197,6 +197,31 @@ pub fn site(address: &str) -> String {
     }
 }
 
+/// Whether a text is a drawing written as SVG code.
+pub fn is_svg(text: &str) -> bool {
+    text.trim_start().starts_with("<svg")
+}
+
+/// The newest named part of a design in SVG code, such as "Sidebar" from
+/// `<g id="Sidebar">`. The code may be cut off, and may still be inside JSON,
+/// where a quote has a backslash before it.
+pub fn last_part(code: &str) -> Option<String> {
+    const LONGEST: usize = 28;
+    code.rmatch_indices("<g id=").find_map(|(at, found)| {
+        let rest = code[at + found.len()..].trim_start_matches('\\');
+        let name = rest.strip_prefix('"')?;
+        // Not whole yet: the part before it is still the newest.
+        let name = &name[..name.find(['"', '\\'])?];
+        let plain: String = name
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .take(LONGEST)
+            .collect();
+        let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!plain.is_empty()).then_some(plain)
+    })
+}
+
 /// What is being done now, and what was done, in a few words.
 pub fn words(action: &Action) -> (String, String) {
     let pair = |now: String, done: String| (now, done);
@@ -229,6 +254,10 @@ pub fn words(action: &Action) -> (String, String) {
         Action::Type(text) => {
             let text = quote(text);
             pair(format!("Typing {text}"), format!("Typed {text}"))
+        }
+        Action::Paste(text) if is_svg(text) => {
+            let part = last_part(text).unwrap_or_else(|| "a part of the design".into());
+            pair(format!("Adding {part}"), format!("Added {part}"))
         }
         Action::Paste(text) => {
             let lines = text.lines().count().max(1);
@@ -366,6 +395,21 @@ pub fn waiting(of: Option<(usize, usize)>, words: &str) -> String {
 mod tests {
     use super::*;
     use crate::input::Button;
+
+    #[test]
+    fn the_part_of_a_design_is_named_while_it_is_written() {
+        let whole = "<svg width=\"9\"><g id=\"Top-bar\"><rect/></g><g id=\"Side";
+        assert_eq!(last_part(whole).as_deref(), Some("Top bar"));
+        let in_json = r#"{"text":"<svg><g id=\"Sales chart\"><path"#;
+        assert_eq!(last_part(in_json).as_deref(), Some("Sales chart"));
+        assert_eq!(last_part("<svg><linearGradient id=\"g1\""), None);
+        let paste = Action::Paste("<svg><g id=\"Sidebar\"></g></svg>".into());
+        assert_eq!(words(&paste).0, "Adding Sidebar");
+        assert_eq!(
+            title("Design Sidebar").as_deref(),
+            Some("Designing Sidebar")
+        );
+    }
 
     #[test]
     fn steps_are_short_and_plain() {

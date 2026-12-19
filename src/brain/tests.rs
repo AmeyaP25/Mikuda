@@ -536,7 +536,7 @@ fn wrong_requests_are_refused_with_a_reason() {
         ("act", json!({"action": "fly"}), "no such action"),
         (
             "act",
-            json!({"action": "type", "text": "x"}),
+            json!({"action": "click", "x": 0.5, "y": 0.5, "name": "Save"}),
             "which picture",
         ),
         (
@@ -1039,7 +1039,7 @@ fn steps_are_checked_before_any_is_done() {
     let click = json!({"action": "click", "x": 0.5, "y": 0.5, "name": "Save"});
     let typing = json!({"action": "type", "text": "hi"});
     for (steps, part) in [
-        (json!([key("Ctrl+L"), typing.clone()]), "which picture"),
+        (json!([key("Ctrl+L"), click.clone()]), "which picture"),
         (
             json!([{"action": "steps", "steps": []}]),
             "cannot hold steps",
@@ -1056,8 +1056,6 @@ fn steps_are_checked_before_any_is_done() {
     }
     let first_points = json!({"action": "steps", "picture": 1, "steps": [click, typing]});
     assert!(hands::read("act", &first_points).is_ok());
-    let typing = json!({"action": "type", "text": "hi"});
-    assert!(hands::read("act", &typing).is_err());
 }
 
 #[test]
@@ -1950,4 +1948,48 @@ fn measuring_gives_numbers_and_no_picture() {
     ] {
         assert!(hands::read("look", &wrong).is_err(), "{wrong}");
     }
+}
+
+#[test]
+fn a_paste_with_no_picture_goes_to_the_newest_one_and_a_design_part_sends_none_back() {
+    let rig = rig();
+    let svg = "<svg width=\"9\" height=\"9\"><g id=\"Sidebar\"></g></svg>";
+    let part = json!({"action": "steps", "steps": ["keys Escape", format!("paste {svg}")]});
+    let run = |input: &Value| {
+        rig.hands
+            .run(rig.ticket, hands::read("act", input))
+            .unwrap()
+    };
+    // Nothing was seen yet: nothing is typed.
+    for blind in [&part, &json!({"action": "type", "text": "x"})] {
+        let answer = run(blind);
+        assert!(answer.failed, "{}", answer.text);
+        assert!(answer.text.contains("which picture"), "{}", answer.text);
+    }
+    assert!(rig.desk.world().inputs().is_empty());
+    let look = hands::read("look", &json!({}));
+    rig.hands.run(rig.ticket, look).unwrap();
+    for input in [&part, &json!({"action": "paste", "text": svg})] {
+        let answer = run(input);
+        assert!(!answer.failed, "{}", answer.text);
+        assert!(answer.pictures.is_empty());
+        assert!(answer.text.contains("next part"), "{}", answer.text);
+    }
+    // Another window came up since that picture: refused, as ever.
+    rig.desk.world().front = Some(pretend::front("9", "chat"));
+    let before = rig.desk.world().inputs().len();
+    let answer = run(&json!({"action": "type", "text": "secret"}));
+    assert!(answer.failed, "{}", answer.text);
+    assert_eq!(rig.desk.world().inputs().len(), before);
+}
+
+#[test]
+fn short_names_and_spaces_in_addresses_are_understood() {
+    let right = json!({"action": "rclick", "picture": 1, "x": 0.2, "y": 0.4, "name": "picture"});
+    let site = json!({"action": "website", "target": "https://example.com/?q=UI dashboard"});
+    assert!(hands::read("act", &right).is_ok());
+    assert!(hands::read("act", &site).is_ok());
+    assert!(!crate::act::disagree("X field", "X-position"));
+    assert!(crate::act::disagree("X field", "Export"));
+    assert!(crate::act::disagree("Save", "Delete"));
 }

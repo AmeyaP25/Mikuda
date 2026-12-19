@@ -348,7 +348,8 @@ pub fn disagree(model: &str, windows: &str) -> bool {
     let words = |name: &str| -> Vec<String> {
         name.to_lowercase()
             .split(|c: char| !c.is_alphanumeric())
-            .filter(|word| word.chars().count() > 1)
+            // "X field" and "X-position" are one: these name a size or place.
+            .filter(|word| word.chars().count() > 1 || ["x", "y", "w", "h"].contains(word))
             .map(String::from)
             .collect()
     };
@@ -356,8 +357,13 @@ pub fn disagree(model: &str, windows: &str) -> bool {
     !a.is_empty()
         && !b.is_empty()
         && !a.iter().any(|x| {
-            b.iter()
-                .any(|y| x.contains(y.as_str()) || y.contains(x.as_str()))
+            b.iter().any(|y| {
+                // One letter must be the whole word, or it is in most words.
+                x == y
+                    || (x.len() > 1
+                        && y.len() > 1
+                        && (x.contains(y.as_str()) || y.contains(x.as_str())))
+            })
         })
 }
 

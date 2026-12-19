@@ -1,7 +1,7 @@
 Figma, the design app, on Windows: the desktop app or a browser tab whose title ends in "Figma".
 
 ## Always
-- Fastest way to make anything with more than 3 shapes: write it as SVG code and use the action paste on the canvas (press Escape twice first, so no text is being edited). Figma turns pasted SVG code into normal layers: exact places, colours, stroke widths and real text, all at once. Give the svg tag xmlns, width, height and viewBox; use rect, circle, line, path, g with an id as the layer's name, and text with font-family Inter. No script, no CSS, no outside pictures. If the code shows up as plain text, undo it and draw with the tools. If only its texts are missing, add them with T.
+- Fastest way to make anything with more than 3 shapes: write it as SVG code and use the action paste on the canvas (press Escape twice first, so no text is being edited). Figma turns pasted SVG code into normal layers: exact places, colours, stroke widths and text. For anything big, paste it in parts of the same svg size, one act for each part, all in one answer, so the person sees it grow. Give the svg tag xmlns, width, height and viewBox; use rect, circle, line, path, g with an id as the layer's name, and text with font-family Inter. No script, no CSS, no outside pictures. If the code shows up as plain text, undo it and draw with the tools. If only its texts are missing, add them with T.
 - Tools: V move, F frame, R rectangle, O ellipse, L line, P pen, T text, H hand. There is no key E. Esc ends a tool. After each shape the tool is V again, so press its key before every drag, or the drag moves what is there.
 - Many at once: shift+click more layers, or Ctrl+A inside a frame, then set the fill, stroke or size one time for all.
 - Shift+1 fits everything; Shift+2 fits the selection. Ctrl+/ finds any command by name. Ctrl+Z undoes.
@@ -9,12 +9,12 @@ Figma, the design app, on Windows: the desktop app or a browser tab whose title 
 - End with one large picture, and fix what does not match in one act.
 
 ## Copy or recreate a reference, screenshot, image, dashboard, page or app, same as it is, or make a new design based on it
-1. Look once with size 1568. Then measure in one look: an area for each main part (its colours), points on lines and borders (thick or thin), and a small area around one text of each size (its height and the thickness of its letters).
-2. Work out the scale: the frame's width divided by the reference's width on the screen. Multiply every measured size by it. Letters such as H are about 0.72 of the font size; thick letters need font-weight 600 or 700, thin ones 400.
-3. Frame: press F, then click the size on the right by name: Desktop for a website or Windows app, a MacBook size for a Mac app, a phone for a phone. Name it with Ctrl+R.
-4. Colour sheet: paste one SVG with a 96 by 96 square for each measured colour, its hex written below it. Then set its Y in the right panel so that it sits above the frame, 40 clear.
-5. Design: select the frame and paste the whole design as one SVG of exactly the frame's size, with the measured colours, stroke widths, corner radius, text sizes and weights. Then set X and Y to 0.
-6. Look at both with size 1568, and fix all differences in one act.
+The person watches, so something new must show every few seconds. Do all of this, in this order, in 4 answers:
+1. Look with size 1568, with the whole reference in view.
+2. In one answer, two calls. First measure: an area for each main part (its colours), points on lines and borders (thick or thin), a small area around one text of each size (its height and how thick its letters are). Then one act with steps: Escape twice; paste the empty page, an SVG with one rect in the main background colour, 1440 wide for a website or Windows app, 1512 for a Mac app, 390 for a phone, in the shape of the reference; click X-position by name, keys End, type +1800, Enter, so it stands beside the reference; keys shift+2.
+3. In one answer, 6 to 10 acts, one for each part, from back to front: colour sheet, sidebar, top bar, then each card, chart, table or list. Each act has the steps Escape, Escape, paste of one SVG. Do not move the view between them. Every part's svg has exactly the same width, height and viewBox as the page, so it lands in its place; inside is one <g id="Sidebar"> with the part's plain name and only that part's shapes. Keep each under 2500 letters. The colour sheet is a small SVG of its own, a 96 by 96 square for each colour with its hex below it; after its paste: click Y-position by name, keys End, type - and the page's height, Enter.
+4. Look with size 1568 and fix what differs in one act.
+- Scale: the page's width divided by the reference's width on the screen; multiply every measured size by it. Letters such as H are about 0.72 of the font size; thick letters need font-weight 600 or 700, thin ones 400.
 - Based on it, not a copy: keep its layout, spacing and colours, and change what the person asked for.
 
 ## Frame and size

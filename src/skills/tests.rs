@@ -218,7 +218,7 @@ fn copying_a_reference_gets_the_way_to_do_it_and_the_tools_always_go() {
     skills.turn("figma", true).unwrap();
     let front = pretend::front("1", "figma");
     let copy = skills.in_words(&front, "copy this dashboard").unwrap();
-    assert!(copy.contains("Colour sheet"), "{copy}");
+    assert!(copy.contains("colour sheet"), "{copy}");
     let clock = skills.in_words(&front, "create a new clock").unwrap();
     assert!(clock.contains("O ellipse"), "{clock}");
     assert!(clock.contains("SVG"), "{clock}");
