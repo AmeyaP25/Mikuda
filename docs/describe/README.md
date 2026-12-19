@@ -28,5 +28,6 @@ Plain words, no code. A new chat builds from these.
 | [plans/speed.md](plans/speed.md) | How it gets fast |
 | [plans/decisions.md](plans/decisions.md) | What was decided, learned, and is still open |
 | [plans/test-tasks.md](plans/test-tasks.md) | Ten tasks to time |
+| [plans/mac-alert.md](plans/mac-alert.md) | What the Mac still lacks, and the order to try and build it on a real Mac |
 
 **[new]** marks an idea that is better than the old version and has not been tried.

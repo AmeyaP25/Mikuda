@@ -170,6 +170,7 @@ Windows and Mac are built together. Read first: `dependencies.md`.
 - [x] Linux on X11: which desktop, screens, pictures, windows, mouse and keys (any language), watching the user, control only after the control test (live tests 178 to 184)
 - [ ] Linux: character, voice, actions, app list, then Wayland
 - [ ] An installer for each system (Windows: built, live tests 139 to 142; Mac: live test 149)
+- [ ] Mac: what it still lacks, and the order to try it, is in [mac-alert.md](mac-alert.md) (written 2026-12-20; the user builds it on a real Mac)
 
 **Done when:** someone with that computer has tried it.
 
