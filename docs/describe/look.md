@@ -126,14 +126,14 @@ These are a starting point, not taken from Homeport's files. Compare with Homepo
 
 | Part | What is in it |
 |---|---|
-| Thin bar on the left, 72 | A blue ball; round buttons, the chosen one black: Chat, History, Saved steps, Screen (with counts), Skills, Background in Chrome. At the bottom How it works, Settings, and Mikuda's face with a state light |
-| List beside it, 264 | The place's name and a search button, a black "New task" pill. Chat: "Now" and a job if there is one, three saved steps, then the last 40 tasks under Today, Yesterday and Earlier, which fold. History and Saved steps have a filter |
+| Thin bar on the left, 72 | Plain icons, the chosen one on soft grey: Agents, Chat, History, Saved steps, Screen (with counts), Skills, Background in Chrome. At the bottom How it works, Settings, and Mikuda's face with a state light |
+| List beside it, 264 | The place's name and a search button. Agents: a folder that folds, with only Mikuda for now. Chat: this chat, a job if there is one, three saved steps. History: the tasks under Today, Yesterday and Earlier, which fold. History and Saved steps have a filter |
 | Top | Face, name, state, "Search everything" with its keys, Resume only when paused, Stop |
-| Home, on a soft grey panel | Shows until something is said, and after "New task". A greeting; a dark card with the brain and what the chosen way does; the last three tasks, or three to try; a suggested request; four pills: Connect Chrome, Demo Task, Browse Skills, Memory. A suggestion, a saved step or "Ask again" only fills the message box: the user sends it |
-| Message box | The five ways on top, the text, then the brain picker, Voice (hold) and Send. Below it one line: it can make mistakes, Esc twice stops it, Your Privacy |
+| Home, on a soft grey panel | Shows until something is said, and after "New task". Mikuda's face and a greeting; three cards with small words: a dark card with the brain and what the chosen way does; the last three tasks, or three to try; a suggested request; four pills of the same width: Connect Chrome, Demo Task, Browse Skills, Memory. A suggestion, a saved step or "Ask again" only fills the message box: the user sends it |
+| Message box | The five ways on top, the text, then "+" for a new task, the brain picker, Voice (hold) and Send. Below it one line: it can make mistakes, Esc twice stops it, Your Privacy |
 | Ctrl+K, or Command+K | Search in tasks, saved steps and commands, or ask Mikuda. The same keys or Esc close it |
 
-Black (white in the dark look) is for the main buttons; blue is for links, the chosen way and counts. Agents and folders come back when there is more than one agent.
+Black (white in the dark look) is for the main buttons; blue is for links, the chosen way and counts. More agents will come in the Agents place.
 
 ## 7. Quick panel (phase 8)
 

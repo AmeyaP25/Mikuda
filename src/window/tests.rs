@@ -558,7 +558,7 @@ fn every_place_and_settings_section_has_its_own_part() {
             .collect()
     };
     let places = named("data-place=\"");
-    assert_eq!(places, ["chats", "past", "saved", "screen"]);
+    assert_eq!(places, ["agents", "chats", "past", "saved", "screen"]);
     for place in places {
         assert!(PAGE.contains(&format!("id=\"pane-{place}\"")), "{place}");
     }
