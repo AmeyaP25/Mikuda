@@ -154,6 +154,21 @@ impl System for Mac {
         }
     }
 
+    fn input_allowed(&self) -> Option<bool> {
+        Some(objc2_core_graphics::CGPreflightListenEventAccess())
+    }
+
+    fn open_input_settings(&self) -> Result<(), String> {
+        // No shell: a fixed address given to `open`.
+        let opened = Command::new("/usr/bin/open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+            .status();
+        match opened {
+            Ok(status) if status.success() => Ok(()),
+            _ => Err("I could not open the Input Monitoring settings.".into()),
+        }
+    }
+
     fn stage(&self, hidden: bool) -> Result<Box<dyn Stage>, String> {
         stage::make(hidden)
     }

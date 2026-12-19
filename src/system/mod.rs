@@ -465,6 +465,14 @@ pub trait System: Send + Sync {
     fn open_microphone_settings(&self) -> Result<(), String> {
         Err("There is no microphone settings page to open here.".into())
     }
+    /// Whether the system lets Mikuda see the user's own keys and mouse.
+    /// None where nothing needs allowing, or it cannot tell.
+    fn input_allowed(&self) -> Option<bool> {
+        None
+    }
+    fn open_input_settings(&self) -> Result<(), String> {
+        Err("There is no such settings page to open here.".into())
+    }
     /// Tell Chrome which program helps Mikuda's add-on, from this file.
     fn add_browser_helper(&self, _name: &str, _file: &Path) -> Result<(), String> {
         Err("Background is not built on this system yet.".into())

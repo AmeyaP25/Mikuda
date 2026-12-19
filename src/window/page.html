@@ -1605,13 +1605,15 @@ $("prefs").addEventListener("click", (event) => { if (event.target === $("prefs"
 /* The first setup, and the settings it shares with the Settings sheet. */
 let setup = null, step = 0, setupSeen = false, trying = false, tryFrom = 0;
 const STEPS = [
-  ["Choose a brain", "The brain understands what you ask. Each one says what it costs, and where your data goes.", "thinking"],
-  ["What is sent", "Exactly what leaves this PC, when, and to whom.", "asking"],
-  ["What your computer allows", "Mikuda only needs the microphone, so you can talk to it.", "listening"],
-  ["Your voice", "Choose how Mikuda hears you, then hold the talk key and speak.", "listening"],
-  ["How it works with you", "Choose how much Mikuda may do. You can stop it at any moment.", "working"],
-  ["Try it", "A safe first task that changes nothing on your PC.", "done"],
+  ["Give access", "Mikuda asks your computer for only what it needs, so it can hear you and see that you are there.", "listening", 2],
+  ["Choose a brain", "The brain understands what you ask. Each one says what it costs, and where your data goes.", "thinking", 0],
+  ["What is sent", "Exactly what leaves this PC, when, and to whom.", "asking", 1],
+  ["Your voice", "Choose how Mikuda hears you, then hold the talk key and speak.", "listening", 3],
+  ["How it works with you", "Choose how much Mikuda may do. You can stop it at any moment.", "working", 4],
+  ["Try it", "A safe first task that changes nothing on your PC.", "done", 5],
 ];
+// The step that says what is sent; a cloud brain needs a yes here.
+const SENT = 2;
 const WAYS = [
   ["do", "Use my mouse", "Mikuda moves the pointer and types while you watch. Touch the mouse and it pauses."],
   ["show", "Show only", "It points at what it would do on the screen, step by step, and changes nothing."],
@@ -1779,26 +1781,33 @@ function sentStep() {
   return box;
 }
 
-function allowStep() {
-  const card = el("div", "card");
+function accessRow(name, why, allowed, page) {
   const row = el("div", "switch");
-  const words = el("span", null, "Microphone");
-  words.append(el("br"), el("span", "quiet small", "So you can talk to Mikuda. The sound becomes text on this PC."));
-  const allowed = setup.microphone;
+  const words = el("span", null, name);
+  words.append(el("br"), el("span", "quiet small", why));
   const right = el("div", "row");
   right.append(allowed === true ? stateMark("ok", "Allowed") : allowed === false ? stateMark("no", "Not yet") : stateMark("off", "Cannot tell"));
   const open = el("button", null, "Open settings");
   open.type = "button";
-  open.addEventListener("click", () => change("microphone-settings"));
+  open.addEventListener("click", () => change(page));
+  right.append(open);
+  row.append(words, right);
+  return row;
+}
+
+function allowStep() {
+  const card = el("div", "card");
+  if (setup.input !== null) {
+    card.append(accessRow("Input Monitoring", "So Mikuda can tell your own mouse and keys from its own. Without it Mikuda cannot act, and its buttons will not work.", setup.input, "input-settings"));
+  }
+  card.append(accessRow("Microphone", "So you can talk to Mikuda. The sound becomes text on this PC.", setup.microphone, "microphone-settings"));
   const again = el("button", null, "Check again");
   again.type = "button";
   again.addEventListener("click", refresh);
-  right.append(open, again);
-  row.append(words, right);
-  card.append(row);
-  const more = el("p", "quiet small", "Nothing else is needed here. Mikuda sees the screen and uses the mouse only while you watch, and only when you ask.");
+  const more = el("p", "quiet small", "Nothing else is needed. Mikuda sees the screen and uses the mouse only while you watch, and only when you ask. After you allow something, you may need to start Mikuda again.");
   const box = el("div");
-  box.append(card, more);
+  box.append(card, el("div", "row"), more);
+  box.children[1].append(again);
   return box;
 }
 
@@ -2045,10 +2054,10 @@ function tryStep() {
   return box;
 }
 
-const BUILDERS = [brainCards, sentStep, allowStep, voiceStep, wayStep, tryStep];
+const BUILDERS = [allowStep, brainCards, sentStep, voiceStep, wayStep, tryStep];
 
 function drawStep() {
-  const [title, line, face] = STEPS[step];
+  const [title, line, face, prop] = STEPS[step];
   $("stepcount").textContent = "Step " + (step + 1) + " of " + STEPS.length;
   $("steptitle").textContent = title;
   $("stepline").textContent = line;
@@ -2056,12 +2065,12 @@ function drawStep() {
   document.querySelectorAll("#marks span").forEach((mark, index) => {
     mark.className = index === step ? "now" : index < step ? "done" : "";
   });
-  document.querySelectorAll(".scene .prop").forEach((prop) => prop.classList.toggle("shown", prop.id === "prop" + step));
+  document.querySelectorAll(".scene .prop").forEach((prop) => prop.classList.toggle("shown", prop.id === "prop" + prop));
   const scroll = $("setupbody").scrollTop;
   $("setupbody").replaceChildren(BUILDERS[step]());
   $("setupbody").scrollTop = scroll;
   $("setupback").hidden = step === 0;
-  const blocked = step === 1 && mustAgree();
+  const blocked = step === SENT && mustAgree();
   $("setupskip").hidden = blocked || step === STEPS.length - 1;
   $("setupnext").disabled = blocked;
   $("setupnext").textContent = step === STEPS.length - 1 ? "Finish" : "Next";
@@ -2069,7 +2078,7 @@ function drawStep() {
 
 function goStep(to) {
   // Never past "what is sent" with a cloud brain and no yes.
-  if (to > 1 && step <= 1 && setup && mustAgree()) { to = 1; }
+  if (to > SENT && step <= SENT && setup && mustAgree()) { to = SENT; }
   step = Math.max(0, Math.min(STEPS.length - 1, to));
   $("setupnote").textContent = "";
   $("setupbody").scrollTop = 0;

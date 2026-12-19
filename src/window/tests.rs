@@ -778,3 +778,17 @@ fn background_is_chosen_with_a_real_press_and_puts_the_add_on_down() {
     assert_eq!(window.answer(&post(&at("way"), "background")).status, 409);
     assert_eq!(state()["way"], "do");
 }
+
+#[test]
+fn the_settings_pages_open_even_before_any_real_press_was_seen() {
+    let (desk, _, window, _) = window();
+    let at = |what: &str| format!("/{}/{what}", window.secret);
+    // No real hand pressed anything: this is the way out of that.
+    assert_eq!(
+        window.answer(&post(&at("microphone-settings"), "")).status,
+        200
+    );
+    assert_eq!(desk.world().opened_microphone_settings, 1);
+    // Other buttons still wait for a real press.
+    assert_eq!(window.answer(&post(&at("ask"), "hello")).status, 403);
+}

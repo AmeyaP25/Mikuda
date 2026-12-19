@@ -681,6 +681,7 @@ impl Window {
             "voiceFiles": voice_files(system),
             "shared": settings::get(system, "shared").as_deref() == Some("screen"),
             "microphone": system.microphone_allowed(),
+            "input": system.input_allowed(),
             "voice": {
                 "ready": self.parts.controls.is_some(),
                 "key": voice.key,
@@ -852,6 +853,14 @@ impl Window {
                     controls.talk(false);
                 }
                 return Answer::text(200, "");
+            }
+            // Opening a fixed settings page is harmless, and it is the way out
+            // when Mikuda cannot see the user's hands yet.
+            ("microphone-settings", _) => {
+                return answered(system.open_microphone_settings());
+            }
+            ("input-settings", _) => {
+                return answered(system.open_input_settings());
             }
             _ => {}
         }
@@ -1158,7 +1167,6 @@ impl Window {
                 answered(changed)
             }
             ("startup", word @ ("on" | "off")) => answered(system.start_with_system(word == "on")),
-            ("microphone-settings", _) => answered(system.open_microphone_settings()),
             ("voice", "girl" | "boy") => {
                 answered(settings::set(&**system, &[("voice", Some(body.into()))]))
             }
