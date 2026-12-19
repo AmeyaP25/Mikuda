@@ -232,3 +232,6 @@ Use `target\release\mikuda.exe app` with Claude Code chosen. Chrome must be inst
 | 121 | Settings > Brain > Keys: save a Sarvam key. Settings > Voice: Use on Cloud: Sarvam, and speak Bangla | Fewer mistakes than the Bangla model, about 1 s. Then turn private mode on and speak: it says private mode is on, and nothing is sent | ⬜ |
 | 122 | Sarvam key saved, private mode off, speaking on: ask in Bangla, with a brain | The Bangla answer is spoken in Bangla (girl: Priya, boy: Shubh). Remove the key: the answer is only shown, never mumbled by the English voice | ⬜ |
 | 123 | Add your own model: a .bin from whisper.cpp, then a .safetensors file | The .bin is added and can be used and removed (its file stays). The other is refused, and says why | ⬜ |
+| 124 | Bangla model or Sarvam in use, no brain: say "ক্রোম খোলো", then "এটা ছোট করো", then "নোটপ্যাড খোলো" | Each is done at once, with no brain, and the answer is in Bangla ("Google Chrome খুলেছি।") | ⬜ |
+| 125 | Say "নিচে স্ক্রল করো", "কপি করো", "নতুন ট্যাব খোলো", "ইউটিউবে বাংলা গান সার্চ করো" | Each is done at once; the search opens YouTube | ⬜ |
+| 126 | Say "৫ মিনিটের টাইমার দাও", then "কত সময় বাকি", then "একটা চিঠি লিখে দাও" | The timer is set and told in Bangla; the letter goes to the brain, and nothing is typed by itself | ⬜ |

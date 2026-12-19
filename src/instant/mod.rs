@@ -3,6 +3,7 @@
 //! `docs/describe/instant-and-direct.md`.
 
 pub mod actions;
+pub mod bangla;
 pub mod direct;
 pub mod files;
 pub mod timers;
@@ -92,6 +93,9 @@ impl Instant {
 
     /// What the request means, if it is a whole, clear command.
     pub fn understand(&self, request: &str) -> Option<Order> {
+        // A clear Bangla command is read as the English one.
+        let english = bangla::english(request);
+        let request = english.as_deref().unwrap_or(request);
         if let Some(ask) = timers::parse(&words::words(request)) {
             return Some(Order::Timer(ask));
         }

@@ -932,7 +932,9 @@ impl Worker {
             return;
         }
         if self.may_act()
-            && let Some(query) = direct::wanted(&instant::words::words(request))
+            && let Some(query) = direct::wanted(&instant::words::words(
+                &instant::bangla::english(request).unwrap_or_else(|| request.to_owned()),
+            ))
             && self.directly(kept, request, &query)
         {
             return;
@@ -1574,7 +1576,15 @@ impl Worker {
         self.instantly_with(
             order.acts(),
             request,
-            |ticket| instant.run(ticket, order),
+            |ticket| {
+                let answer = instant.run(ticket, order)?;
+                // A Bangla command is answered in Bangla.
+                Ok(if instant::bangla::is_bangla(request) {
+                    instant::bangla::answer(&answer)
+                } else {
+                    answer
+                })
+            },
             Some(instant),
         );
     }
