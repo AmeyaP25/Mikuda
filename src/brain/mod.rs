@@ -115,6 +115,14 @@ const BACKGROUND_ASK: &str = "Background is on: the tools work only in Mikuda's 
                               things without one are refused. Never fill in passwords, codes or \
                               card numbers. If it can only be done elsewhere on the computer, say \
                               so, and that they can choose \"Do it\".";
+/// Asked of the brain when it does the first round of a harder repeat.
+const REPEAT_ONCE_ASK: &str = "Do this one time only. Mikuda will then repeat the steps that \
+                               worked by itself, with no brain, so use keys and clicks by name. \
+                               Do not type text and do not click at a place: such steps cannot \
+                               be repeated.";
+/// Said when the brain did the first round, but its steps cannot be repeated.
+const NOT_REPEATABLE: &str = "I did it once, but it needed typing or a click at a place, which I \
+                              never repeat by myself. So I did not repeat it.";
 /// Said when a request would act while the window asks for answers only.
 pub const ANSWER_ONLY: &str =
     "Answer only is on, so I did not do that. Choose \"Do it\" to let me.";
@@ -538,6 +546,35 @@ fn about(acts: bool, main: &str) -> String {
     text
 }
 
+/// Does the steps of a harder repeat, as saved steps are replayed: each read
+/// and checked exactly like a brain's request.
+pub fn player(guard: Arc<Guard>, service: Arc<Service>) -> instant::Player {
+    Arc::new(move |ticket, steps| {
+        let hands = Hands::new(guard.clone(), service.display().clone(), Some(PICTURE));
+        for chunk in steps.chunks(hands::STEPS_AT_MOST) {
+            let call = hands::read(
+                "act",
+                &serde_json::json!({"action": "steps", "steps": chunk}),
+            );
+            let answer = hands.run(ticket, call)?;
+            if answer.failed {
+                let why: String = answer
+                    .text
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(200)
+                    .collect();
+                return Err(Trouble::Refused(format!(
+                    "The steps did not work this time ({why})."
+                )));
+            }
+        }
+        Ok(())
+    })
+}
+
 /// Does the user's requests, one after the other, beside the window.
 pub struct Worker {
     pub guard: Arc<Guard>,
@@ -649,6 +686,11 @@ struct Kept {
     notes: Arc<Notes>,
     /// The last request, if it was cut off before it was finished.
     unfinished: Option<Unfinished>,
+    /// The request is the first round of a harder repeat.
+    repeat_once: bool,
+    /// After that first round: `None` if it did not finish, `Some(None)` if
+    /// its steps may not be repeated, else the app and the steps.
+    learned: Option<Option<(String, Vec<serde_json::Value>)>>,
 }
 
 /// A request that was cut off before it was finished, and what it did.
@@ -910,6 +952,8 @@ impl Worker {
             talk: String::new(),
             notes: Arc::default(),
             unfinished: None,
+            repeat_once: false,
+            learned: None,
         };
         // Open Claude Code or Codex now, so the first message need not wait.
         let saved = Choice::saved(&*self.system);
@@ -954,7 +998,10 @@ impl Worker {
         let guide = !show && self.showing.guide.load(Ordering::Relaxed);
         self.showing.guiding.store(guide, Ordering::Relaxed);
         self.showing.behind.store(false, Ordering::Relaxed);
-        self.story.add(Who::You, request, None);
+        // The first round of a harder repeat is the user's request already.
+        if !kept.repeat_once {
+            self.story.add(Who::You, request, None);
+        }
         // Only for the very next request, and only if it comes soon.
         let now = self.system.now();
         let mut unfinished = kept
@@ -1009,11 +1056,22 @@ impl Worker {
         let behind = self.behind();
         let brain_points =
             (pointing.is_some() || behind) && self.brains && Choice::saved(&*self.system).is_some();
-        if let Some(instant) = &self.instant
+        if !kept.repeat_once
+            && let Some(instant) = &self.instant
             && let Some(order) = instant.understand(request)
             && !(brain_points && order.acts())
         {
             self.instantly(instant, order, request);
+            return;
+        }
+        // "Like this reel and go to the next one every 20 seconds": the
+        // brain does it once, then its steps are repeated with no brain.
+        if !kept.repeat_once
+            && let Some(read) = instant::repeat::harder(&instant::words::words(
+                &instant::bangla::english(request).unwrap_or_else(|| request.to_owned()),
+            ))
+        {
+            self.repeat_harder(kept, request, read);
             return;
         }
         if self.may_act()
@@ -1028,6 +1086,7 @@ impl Worker {
         // the saved steps, with no brain. If they do not work any more, the
         // brain goes on from what they did.
         if self.may_act()
+            && !kept.repeat_once
             && let Some(front) = self.system.front()
             && let Some(routine) = self.routines.find(&front.app, request)
         {
@@ -1131,6 +1190,10 @@ impl Worker {
             asked += "\n\n";
             asked += &facts;
         }
+        if kept.repeat_once {
+            asked += "\n\n";
+            asked += REPEAT_ONCE_ASK;
+        }
         // What Mikuda knows about the app in front. Not in Background, where
         // the front window is not the one worked in.
         if screen
@@ -1213,11 +1276,16 @@ impl Worker {
                 Ending::default()
             });
         hands.let_go();
+        // The first round of a harder repeat: its steps are repeated next.
+        if kept.repeat_once && ending.finished && acts {
+            kept.learned = Some(hands.recorded());
+        }
         // It worked: offer to keep the steps for the next time. They are
         // kept only after a real click on Keep. Nothing is learned in
         // private mode.
         if ending.finished
             && acts
+            && !kept.repeat_once
             && unfinished.is_none()
             && !settings::private(&*self.system)
             && let Some((app, steps)) = hands.recorded()
@@ -1372,6 +1440,90 @@ impl Worker {
             ),
             &done.said,
             Vec::new(),
+        );
+    }
+
+    /// A harder repeat: steps saved for it in this app, or the brain does it
+    /// once and the steps that worked are kept. Then they are repeated with
+    /// no brain, each round through every check (`safety.md` 9 and 12f).
+    fn repeat_harder(
+        &self,
+        kept: &mut Kept,
+        request: &str,
+        read: Result<instant::repeat::Harder, String>,
+    ) {
+        let display = self.service.display();
+        let harder = match read {
+            Ok(harder) => harder,
+            Err(why) => {
+                display.problem(&why);
+                self.story.add(Who::Mikuda, &why, None);
+                return;
+            }
+        };
+        let Some(instant) = self.instant.clone() else {
+            display.problem("Repeating is not built here.");
+            return;
+        };
+        if !self.may_act() {
+            // Says why: answer only, show only, guide or background.
+            self.instantly_with(true, request, |_| Ok(String::new()), None);
+            return;
+        }
+        let saved = self
+            .system
+            .front()
+            .filter(|front| !self.system.is_ours(front))
+            .and_then(|front| self.routines.find(&front.app, &harder.task));
+        let repeat = if let Some(routine) = saved {
+            self.story.add(
+                Who::Note,
+                "Using the steps that worked before, with no brain.",
+                None,
+            );
+            harder.with(routine.steps, false)
+        } else {
+            kept.repeat_once = true;
+            kept.learned = None;
+            let task = harder.task.clone();
+            self.one(kept, &task);
+            kept.repeat_once = false;
+            match kept.learned.take() {
+                // Stopped, taken over or not done: that is the answer.
+                None => return,
+                Some(None) => {
+                    display.problem(NOT_REPEATABLE);
+                    self.story.add(Who::Mikuda, NOT_REPEATABLE, None);
+                    return;
+                }
+                Some(Some((_, steps))) if steps.is_empty() => {
+                    let said = "Nothing was done on the screen, so there is nothing to repeat.";
+                    display.problem(said);
+                    self.story.add(Who::Mikuda, said, None);
+                    return;
+                }
+                Some(Some((app, steps))) => {
+                    // Offered to keep, so next time needs no brain at all.
+                    if !settings::private(&*self.system)
+                        && self.routines.offer(&app, &harder.task, steps.clone())
+                    {
+                        self.story.add(
+                            Who::Keep,
+                            &format!(
+                                "I learned the steps for this in {app}. Keep them, so next time \
+                                 needs no brain?"
+                            ),
+                            None,
+                        );
+                    }
+                    harder.with(steps, true)
+                }
+            }
+        };
+        self.instantly(
+            &instant,
+            Order::Command(instant::words::Command::Repeat(repeat)),
+            request,
         );
     }
 
@@ -1800,6 +1952,9 @@ impl Worker {
         let mut said = String::new();
         let how = match hands.run(ticket, Ok(call)) {
             Ok(answer) if !answer.failed => {
+                if kept.repeat_once {
+                    kept.learned = Some(hands.recorded());
+                }
                 said = format!("Opened \"{shown}\".");
                 display.say(&said);
                 self.guard.finish(ticket);

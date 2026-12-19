@@ -6,8 +6,15 @@
 //! keys that move around a page. Each round checks that the same app is still
 //! in front. The user's hand pauses it, Esc twice stops it, and "continue"
 //! goes on from where it was.
+//!
+//! A harder repeat ("like this reel and go to the next one every 20
+//! seconds") is done once by the brain. The steps that worked (keys, clicks
+//! by name, opening, waiting; never typed text) are then repeated with no
+//! model, each passing every check again.
 
 use std::time::Duration;
+
+use serde_json::Value;
 
 use super::{timers, words};
 use crate::input::Key;
@@ -23,14 +30,16 @@ const MOST_TIMES: u32 = 2000;
 const MOST_LONG: Duration = Duration::from_secs(8 * 3600);
 
 /// What is repeated.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Step {
     /// Positive scrolls up.
     Scroll(i32),
     Keys(String),
+    /// Steps that worked once, each as the brain's `steps` tool takes it.
+    Saved(Vec<Value>),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Repeat {
     pub step: Step,
     /// From the shortest to the longest time between rounds. A random time
@@ -40,6 +49,36 @@ pub struct Repeat {
     pub longest: Duration,
     /// "scroll down", for the bar and the answers.
     pub what: String,
+    /// The first round was already done, by the brain: wait before the next.
+    pub first_done: bool,
+}
+
+/// A repeat the brain must do once first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Harder {
+    /// What to do each time, in the user's words.
+    pub task: String,
+    pub every: (Duration, Duration),
+    pub times: u32,
+    pub longest: Duration,
+}
+
+impl Harder {
+    /// With the steps that did it.
+    pub fn with(self, steps: Vec<Value>, first_done: bool) -> Repeat {
+        let mut what: String = self.task.chars().take(60).collect();
+        if what.len() < self.task.len() {
+            what.push('…');
+        }
+        Repeat {
+            step: Step::Saved(steps),
+            every: self.every,
+            times: self.times,
+            longest: self.longest,
+            what,
+            first_done,
+        }
+    }
 }
 
 impl Repeat {
@@ -307,14 +346,21 @@ fn step(rest: &[&str]) -> Option<Result<(Step, String), String>> {
     }))
 }
 
-/// The words of a repeat, or why it cannot be one. `None` when it is not
-/// a repeat at all.
-pub fn parse(text: &str) -> Option<Result<Repeat, String>> {
+/// A request split around "every …": the other words, the times, and the
+/// limits the user gave.
+struct Split {
+    rest: Vec<String>,
+    every: (u64, u64),
+    times: Option<u64>,
+    longest: Option<u64>,
+}
+
+fn split(text: &str) -> Option<Split> {
     let owned = tokens(text);
     let all: Vec<&str> = owned.iter().map(String::as_str).collect();
     let every = all.iter().position(|word| *word == "every")?;
     let ((short, long), used) = interval(&all, every + 1)?;
-    let mut rest: Vec<&str> = all[..every].to_vec();
+    let mut rest: Vec<String> = all[..every].iter().map(|w| (*w).to_string()).collect();
     let mut after = every + 1 + used;
     let (mut times, mut longest) = (None, None);
     while after < all.len() {
@@ -325,33 +371,115 @@ pub fn parse(text: &str) -> Option<Result<Repeat, String>> {
             }
             after += used;
         } else {
-            rest.push(all[after]);
+            rest.push(all[after].to_string());
             after += 1;
         }
     }
+    Some(Split {
+        rest,
+        every: (short.min(long), short.max(long)),
+        times,
+        longest,
+    })
+}
+
+/// The times between rounds, and the limits, kept in bounds.
+fn bounded(split: &Split) -> Result<((Duration, Duration), u32, Duration), String> {
+    let (short, long) = split.every;
+    let every = (Duration::from_secs(short), Duration::from_secs(long));
+    if every.0 < SOONEST {
+        return Err("At most every 2 seconds, please.".into());
+    }
+    if every.1 > LATEST {
+        return Err("At least once an hour, please.".into());
+    }
+    let times = split
+        .times
+        .map_or(TIMES, |n| n.clamp(1, u64::from(MOST_TIMES)) as u32);
+    let longest = split.longest.map_or(LONGEST, |n| {
+        Duration::from_secs(n).clamp(SOONEST, MOST_LONG)
+    });
+    Ok((every, times, longest))
+}
+
+/// The words of a repeat, or why it cannot be one. `None` when it is not
+/// a repeat at all.
+pub fn parse(text: &str) -> Option<Result<Repeat, String>> {
+    let split = split(text)?;
+    let rest: Vec<&str> = split.rest.iter().map(String::as_str).collect();
     let (step, what) = match step(&rest)? {
         Ok(found) => found,
         Err(why) => return Some(Err(why)),
     };
-    let action = what.as_str();
-    let (short, long) = (short.min(long), short.max(long));
-    let every = (Duration::from_secs(short), Duration::from_secs(long));
-    if every.0 < SOONEST {
-        return Some(Err("At most every 2 seconds, please.".into()));
-    }
-    if every.1 > LATEST {
-        return Some(Err("At least once an hour, please.".into()));
-    }
-    let times = times.map_or(TIMES, |n| n.clamp(1, u64::from(MOST_TIMES)) as u32);
-    let longest = longest.map_or(LONGEST, |n| {
-        Duration::from_secs(n).clamp(SOONEST, MOST_LONG)
-    });
-    Some(Ok(Repeat {
+    Some(bounded(&split).map(|(every, times, longest)| Repeat {
         step,
         every,
         times,
         longest,
-        what: action.to_string(),
+        what,
+        first_done: false,
+    }))
+}
+
+/// Words around the task that say nothing about it.
+const AROUND_TASK: &[&str] = &[
+    "hey",
+    "ok",
+    "okay",
+    "mikuda",
+    "please",
+    "can",
+    "you",
+    "could",
+    "would",
+    "just",
+    "and",
+    "then",
+    "keep",
+    "repeat",
+    "repeating",
+    "on",
+    "again",
+    "automatically",
+    "auto",
+];
+
+/// A repeat that is not a simple one: the brain does it once, and its steps
+/// are repeated. `text` as `words::words` gives it. `None` when it is not a
+/// repeat, or not one Mikuda repeats ("every day" goes to the brain as it is).
+pub fn harder(text: &str) -> Option<Result<Harder, String>> {
+    let split = split(text)?;
+    if split.every.1 > LATEST.as_secs() {
+        return None;
+    }
+    let rest: Vec<&str> = split.rest.iter().map(String::as_str).collect();
+    // A simple one, or one that was refused, is never done by a brain.
+    if step(&rest).is_some() {
+        return None;
+    }
+    let start = rest
+        .iter()
+        .position(|word| !AROUND_TASK.contains(word))
+        .unwrap_or(rest.len());
+    let end = rest
+        .iter()
+        .rposition(|word| !AROUND_TASK.contains(word))
+        .map_or(start, |at| at + 1)
+        .max(start);
+    let task = &rest[start..end];
+    if task
+        .iter()
+        .all(|word| FILLER.contains(word) || *word == "it")
+    {
+        return Some(Err(
+            "Say what to do each time, such as \"click next every 20 seconds\".".into(),
+        ));
+    }
+    Some(bounded(&split).map(|(every, times, longest)| Harder {
+        task: task.join(" "),
+        every,
+        times,
+        longest,
     }))
 }
 
@@ -424,6 +552,41 @@ mod tests {
         assert!(matches!(parse("scroll down every 2 hours"), Some(Err(_))));
         let r = read("scroll down every 10 seconds 100000 times for 100 hours");
         assert_eq!((r.times, r.longest), (MOST_TIMES, MOST_LONG));
+    }
+
+    #[test]
+    fn a_harder_repeat_keeps_the_task_for_the_brain() {
+        let h = harder("like this reel and go to the next one every 20 seconds")
+            .unwrap()
+            .unwrap();
+        assert_eq!(h.task, "like this reel and go to the next one");
+        assert_eq!(h.every, (Duration::from_secs(20), Duration::from_secs(20)));
+        assert_eq!((h.times, h.longest), (TIMES, LONGEST));
+
+        let h = harder("please click next every 15 to 30 seconds 10 times")
+            .unwrap()
+            .unwrap();
+        assert_eq!(h.task, "click next");
+        assert_eq!(h.times, 10);
+        let r = h.with(
+            vec![serde_json::json!({"action": "keys", "keys": "j"})],
+            true,
+        );
+        assert_eq!(r.what, "click next");
+        assert!(r.first_done);
+        assert!(matches!(r.step, Step::Saved(ref steps) if steps.len() == 1));
+
+        // Simple ones, and refused ones, are never for the brain.
+        assert_eq!(harder("scroll down every 20 seconds"), None);
+        assert_eq!(harder("press enter every 10 seconds"), None);
+        // Not a repeat, or not one Mikuda repeats.
+        assert_eq!(harder("summarize every email"), None);
+        assert_eq!(harder("check my mail every day"), None);
+        assert!(matches!(harder("click next every second"), Some(Err(_))));
+        assert!(matches!(
+            harder("please do it every 10 seconds"),
+            Some(Err(_))
+        ));
     }
 
     #[test]

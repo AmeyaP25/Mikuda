@@ -57,11 +57,17 @@ fn refused<T>(why: &str) -> Result<T, Trouble> {
     Err(Trouble::Refused(why.into()))
 }
 
+/// Does saved steps once, each through every check, as a brain's would be.
+/// `Err` when the work is over or a step did not work.
+pub type Player = Arc<dyn Fn(Ticket, &[serde_json::Value]) -> Result<(), Trouble> + Send + Sync>;
+
 /// A repeat on its way, or paused by the user's hand.
 #[derive(Clone)]
 struct Going {
     repeat: repeat::Repeat,
     done: u32,
+    /// Wait before the first round: the brain just did one.
+    rest_first: bool,
     /// Time it ran before this run.
     used: Duration,
     /// The app it works in, from its first round.
@@ -87,6 +93,8 @@ pub struct Instant {
     trail: Option<Arc<Trail>>,
     /// The names of the user's files, for "find my cv".
     finder: Option<Arc<Finder>>,
+    /// Does the steps of a harder repeat.
+    player: Option<Player>,
 }
 
 impl Instant {
@@ -111,7 +119,14 @@ impl Instant {
             paused: Mutex::default(),
             trail: None,
             finder: None,
+            player: None,
         }
+    }
+
+    /// With a way to do saved steps, for harder repeats.
+    pub fn with_player(mut self, player: Player) -> Self {
+        self.player = Some(player);
+        self
     }
 
     /// With what Watch mode noted.
@@ -308,8 +323,9 @@ impl Instant {
             Order::Command(Command::Repeat(repeat)) => self.repeat(
                 ticket,
                 Going {
+                    done: u32::from(repeat.first_done),
+                    rest_first: repeat.first_done,
                     repeat,
-                    done: 0,
                     used: Duration::ZERO,
                     app: None,
                     stops: 0,
@@ -379,6 +395,26 @@ impl Instant {
         let guard = &self.guard;
         let repeat = going.repeat.clone();
         let what = &repeat.what;
+        if going.rest_first {
+            // The brain just did the first round, in the app in front now.
+            going.rest_first = false;
+            if going.app.is_none() {
+                going.app = self
+                    .system
+                    .front()
+                    .filter(|front| !self.system.is_ours(front))
+                    .map(|front| front.app);
+            }
+            guard.step(
+                ticket,
+                &format!(
+                    "Repeating: {what} {} · {} done",
+                    repeat.every_in_words(),
+                    going.done
+                ),
+            );
+            self.rest(ticket, &repeat)?;
+        }
         loop {
             let ran = going.used + self.system.now().saturating_sub(started);
             if going.done >= repeat.times || ran >= repeat.longest {
@@ -413,6 +449,21 @@ impl Instant {
             match &repeat.step {
                 repeat::Step::Scroll(steps) => self.scroll(ticket, *steps)?,
                 repeat::Step::Keys(keys) => self.one(ticket, Action::Keys(keys.clone()), "")?,
+                repeat::Step::Saved(steps) => {
+                    let Some(play) = &self.player else {
+                        return refused("Repeating learned steps is not built here.");
+                    };
+                    match play(ticket, steps) {
+                        Err(Trouble::Refused(why)) => {
+                            return refused(&format!(
+                                "{} So I stopped after {}.",
+                                why.trim_end(),
+                                plural(going.done)
+                            ));
+                        }
+                        other => other?,
+                    }
+                }
             }
             going.done += 1;
             guard.step(
@@ -423,10 +474,16 @@ impl Instant {
                     going.done
                 ),
             );
-            let mut random = [0_u8; 8];
-            let _ = getrandom::fill(&mut random);
-            guard.wait(ticket, repeat.pause(u64::from_le_bytes(random)))?;
+            self.rest(ticket, &repeat)?;
         }
+    }
+
+    /// The time between two rounds.
+    fn rest(&self, ticket: Ticket, repeat: &repeat::Repeat) -> Result<(), Trouble> {
+        let mut random = [0_u8; 8];
+        let _ = getrandom::fill(&mut random);
+        self.guard
+            .wait(ticket, repeat.pause(u64::from_le_bytes(random)))
     }
 
     /// Scroll the middle of the window in front.

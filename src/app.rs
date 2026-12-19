@@ -222,7 +222,8 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
         let instant = Arc::new(
             Instant::new(guard.clone(), system.clone(), timers.clone())
                 .with_trail(trail.clone())
-                .with_finder(finder.clone()),
+                .with_finder(finder.clone())
+                .with_player(crate::brain::player(guard.clone(), service.clone())),
         );
         {
             // Watch mode: notes nothing until the user turns it on.

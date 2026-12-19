@@ -498,6 +498,50 @@ fn saved_steps_are_done_again_with_no_brain() {
 }
 
 #[test]
+fn a_harder_repeat_uses_saved_steps_with_no_brain_through_every_check() {
+    use crate::routines::Routines;
+    let rig = setup();
+    rig.desk.world().things = vec![listed("Export")];
+    let steps = vec![serde_json::json!({"action": "click", "name": "Export"})];
+    assert!(Routines::new(&*rig.desk).keep("notepad", "click export", steps));
+    let service = Service::new(rig.guard.clone(), rig.screen.clone());
+    let instant = rig_instant(&rig).with_player(crate::brain::player(rig.guard.clone(), service));
+    let story = worker(&rig, instant, "click export every 3 seconds 3 times");
+    let clicks = rig
+        .inputs()
+        .iter()
+        .filter(|input| matches!(input, Input::ButtonDown(_)))
+        .count();
+    assert_eq!(clicks, 3, "the same click three times is no circle");
+    let said = rig.screen.said.lock().unwrap().clone();
+    assert!(
+        said.iter().any(|s| s == "Done: click export, 3 times."),
+        "{said:?}"
+    );
+    assert!(
+        story
+            .since(0)
+            .iter()
+            .any(|line| line.text.contains("worked before"))
+    );
+}
+
+#[test]
+fn a_harder_repeat_with_no_brain_and_nothing_saved_repeats_nothing() {
+    let rig = setup();
+    worker(&rig, rig_instant(&rig), "click next every 5 seconds");
+    assert!(rig.inputs().is_empty());
+    assert!(
+        rig.screen
+            .problems
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p.contains("asks no brain"))
+    );
+}
+
+#[test]
 fn saved_steps_that_do_not_work_any_more_are_dropped_and_go_to_the_brain() {
     use crate::routines::Routines;
     let rig = setup();
@@ -537,6 +581,98 @@ fn saved_steps_that_do_not_work_any_more_are_dropped_and_go_to_the_brain() {
     let said = rig.screen.said.lock().unwrap().clone();
     assert!(said.iter().any(|s| s.contains("of 1 request")), "{said:?}");
     assert!(Routines::new(&*rig.desk).find("notepad", "a").is_none());
+}
+
+/// Learned steps, done by a pretend player that counts its rounds and fails
+/// from round `fails_at` on.
+fn run_learned(
+    rig: &Rig,
+    first_done: bool,
+    times: u32,
+    fails_at: u32,
+) -> (Result<String, Trouble>, u32) {
+    let played = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let player: Player = {
+        let played = played.clone();
+        Arc::new(move |_, steps| {
+            assert_eq!(steps.len(), 2);
+            let round = played.fetch_add(1, Ordering::Relaxed) + 1;
+            if round >= fails_at {
+                return Err(Trouble::Refused(
+                    "The steps did not work this time (no button named Next).".into(),
+                ));
+            }
+            Ok(())
+        })
+    };
+    let instant = rig_instant(rig).with_player(player);
+    let harder = repeat::harder("click next and like it every 2 seconds")
+        .unwrap()
+        .unwrap();
+    let mut repeat = harder.with(
+        vec![
+            serde_json::json!({"action": "click", "name": "Next"}),
+            serde_json::json!({"action": "click", "name": "Like"}),
+        ],
+        first_done,
+    );
+    repeat.times = times;
+    let ticket = rig.guard.begin(Source::User).unwrap();
+    let done = instant.run(ticket, Order::Command(Command::Repeat(repeat)));
+    if done.is_ok() {
+        rig.guard.finish(ticket);
+    }
+    (done, played.load(Ordering::Relaxed))
+}
+
+#[test]
+fn learned_steps_are_repeated_with_no_model_after_the_brains_round() {
+    let rig = setup();
+    let start = rig.desk.world().clock;
+    let (done, played) = run_learned(&rig, true, 4, u32::MAX);
+    assert_eq!(done.unwrap(), "Done: click next and like it, 4 times.");
+    // The brain did the first round: three more, each after a rest.
+    assert_eq!(played, 3);
+    assert!(rig.desk.world().clock - start >= ms(6000));
+
+    let rig = setup();
+    let (done, played) = run_learned(&rig, false, 3, u32::MAX);
+    assert_eq!(done.unwrap(), "Done: click next and like it, 3 times.");
+    assert_eq!(played, 3);
+}
+
+#[test]
+fn learned_steps_that_stop_working_end_the_repeat_and_say_so() {
+    let rig = setup();
+    let (done, played) = run_learned(&rig, true, 10, 3);
+    assert_eq!(
+        done,
+        Err(Trouble::Refused(
+            "The steps did not work this time (no button named Next). So I stopped after 3 \
+             times."
+                .into()
+        ))
+    );
+    assert_eq!(played, 3);
+}
+
+#[test]
+fn learned_steps_are_not_repeated_without_a_player() {
+    let rig = setup();
+    let repeat = repeat::harder("click next every 5 seconds")
+        .unwrap()
+        .unwrap()
+        .with(
+            vec![serde_json::json!({"action": "keys", "keys": "j"})],
+            false,
+        );
+    let ticket = rig.guard.begin(Source::User).unwrap();
+    assert!(matches!(
+        rig.instant
+            .run(ticket, Order::Command(Command::Repeat(repeat))),
+        Err(Trouble::Refused(_))
+    ));
+    assert!(rig.inputs().is_empty());
 }
 
 fn rig_instant(rig: &Rig) -> Instant {
