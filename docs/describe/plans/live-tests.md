@@ -313,6 +313,6 @@ On a computer with Linux. Run `mikuda` from a terminal. "X11" means the login sc
 
 | # | Run | Look for | Result |
 |---|---|---|---|
-| 188 | Open a long web page or Instagram Reels in Chrome. Say or type "scroll down every 5 seconds 4 times"; for Reels "press down every 15 to 20 seconds" | It scrolls (or goes to the next reel) on its own, with no brain, and the bar shows "Repeating: … · 2 done" with Stop. It ends with "Done: …, 4 times" | ⬜ |
+| 188 | Open a long web page or Instagram Reels in Chrome. Say or type "scroll down every 5 seconds 4 times"; for Reels "press down every 15 to 20 seconds", and say "hey mikuda look at the reel and set timer for scroll every after 10s" | It scrolls (or goes to the next reel) on its own, with no brain, and the bar shows "Repeating: … · 2 done" with Stop. It ends with "Done: …, 4 times" | ⬜ |
 | 189 | During a repeat, move the mouse; then type "continue"; then during it press Esc twice, and type "continue" again | The mouse pauses it and it says "Paused after N. Say or type "continue" to go on"; continue goes on counting from N; after Esc twice, "continue" is not a command any more | ⬜ |
 | 190 | During a repeat, click another app; then try "press enter every 10 seconds" and "scroll down every second" | It stops and says the first app is not in front any more. Enter is refused before anything happens; every second is refused as too often | ⬜ |

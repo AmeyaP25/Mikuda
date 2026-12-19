@@ -911,3 +911,36 @@ fn a_repeat_that_could_send_or_delete_is_refused_before_anything_happens() {
     assert!(answer.contains("needs your click"), "{answer}");
     assert!(rig.inputs().is_empty());
 }
+
+#[test]
+fn a_repeat_is_understood_as_people_say_it() {
+    let rig = setup();
+    for text in [
+        "hey mikuda look at the reel and set timer for scroll every after 10s will be one scroll",
+        "Hey Mikuda, scroll down every 10 seconds.",
+        "scroll every 10s",
+        "scroll the reels after every 10 sec",
+        "keep scrolling each 10 seconds",
+    ] {
+        match rig.instant.understand(text) {
+            Some(Order::Command(Command::Repeat(repeat))) => {
+                assert_eq!(repeat.what, "scroll down", "{text}");
+                assert_eq!(repeat.every.0, Duration::from_secs(10), "{text}");
+            }
+            _ => panic!("not a repeat: {text}"),
+        }
+    }
+    // Something else in the same sentence goes to the brain, never half done.
+    for text in [
+        "delete this and scroll every 10 seconds",
+        "send a message and scroll down every 10 seconds",
+    ] {
+        assert!(
+            !matches!(
+                rig.instant.understand(text),
+                Some(Order::Command(Command::Repeat(_)))
+            ),
+            "{text}"
+        );
+    }
+}

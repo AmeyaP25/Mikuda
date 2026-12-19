@@ -621,12 +621,6 @@ pub fn parse(text: &str, around: &Around) -> Option<Command> {
         let label = title_case(alias(name));
         return (!ids.is_empty()).then_some(Command::Quit { ids, label });
     }
-    if let Some(read) = super::repeat::parse(words) {
-        return Some(match read {
-            Ok(repeat) => Command::Repeat(repeat),
-            Err(why) => Command::Say(why),
-        });
-    }
     if around.can_continue
         && [
             "continue",

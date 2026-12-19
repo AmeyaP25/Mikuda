@@ -113,6 +113,13 @@ impl Instant {
         // A clear Bangla command is read as the English one.
         let english = bangla::english(request);
         let request = english.as_deref().unwrap_or(request);
+        // Before timers: "set a timer for scroll every 10s" is a repeat.
+        if let Some(read) = repeat::parse(&words::words(request)) {
+            return Some(Order::Command(match read {
+                Ok(repeat) => Command::Repeat(repeat),
+                Err(why) => Command::Say(why),
+            }));
+        }
         if let Some(ask) = timers::parse(&words::words(request)) {
             return Some(Order::Timer(ask));
         }

@@ -157,10 +157,155 @@ fn harmless(chord: &str) -> bool {
 const NOT_ALONE: &str = "I only repeat scrolling and keys that move around, such as down or page \
      down, by myself. Something that could send, delete or close needs your click each time.";
 
+/// Words people say around a repeat that change nothing about it: "hey
+/// Mikuda, look at the reel and set a timer for scroll every 10s".
+const FILLER: &[&str] = &[
+    "hey",
+    "ok",
+    "okay",
+    "mikuda",
+    "please",
+    "can",
+    "you",
+    "could",
+    "would",
+    "just",
+    "look",
+    "looking",
+    "watch",
+    "at",
+    "the",
+    "a",
+    "an",
+    "this",
+    "that",
+    "these",
+    "my",
+    "reel",
+    "reels",
+    "video",
+    "videos",
+    "short",
+    "shorts",
+    "page",
+    "feed",
+    "post",
+    "posts",
+    "instagram",
+    "insta",
+    "facebook",
+    "youtube",
+    "tiktok",
+    "and",
+    "then",
+    "set",
+    "timer",
+    "for",
+    "to",
+    "me",
+    "keep",
+    "repeat",
+    "start",
+    "will",
+    "be",
+    "one",
+    "time",
+    "it",
+    "on",
+    "in",
+    "of",
+    "so",
+    "auto",
+    "automatically",
+    "again",
+    "do",
+    "each",
+];
+
+/// Small words, with "10s" as "10 s", and "each", "every after" and "after
+/// every" as "every".
+fn tokens(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for word in text.to_lowercase().split_whitespace() {
+        let digits: String = word.chars().take_while(char::is_ascii_digit).collect();
+        let rest = &word[digits.len()..];
+        if !digits.is_empty() && !rest.is_empty() && unit(rest).is_some() {
+            out.push(digits);
+            out.push(rest.to_string());
+        } else {
+            out.push(word.to_string());
+        }
+    }
+    let mut merged: Vec<String> = Vec::new();
+    for word in out {
+        let word = if word == "each" {
+            "every".to_string()
+        } else {
+            word
+        };
+        match (merged.last().map(String::as_str), word.as_str()) {
+            (Some("every"), "after") => {}
+            (Some("after"), "every") => *merged.last_mut().unwrap_or(&mut String::new()) = word,
+            _ => merged.push(word),
+        }
+    }
+    merged
+}
+
+/// What to repeat, from the words left over. `None` when a word is not
+/// understood: then it is not read as a repeat at all.
+fn step(rest: &[&str]) -> Option<Result<(Step, String), String>> {
+    let rest: Vec<&str> = rest
+        .iter()
+        .map(|word| match *word {
+            "scrolling" | "scrolls" => "scroll",
+            "pressing" | "presses" => "press",
+            other => other,
+        })
+        .collect();
+    if let Some(at) = rest.iter().position(|word| *word == "press") {
+        if !rest[..at].iter().all(|word| FILLER.contains(word)) {
+            return None;
+        }
+        let keys: Vec<&str> = rest[at + 1..]
+            .iter()
+            .filter(|word| {
+                (*word == &"page" || !FILLER.contains(word))
+                    && !["key", "keys", "arrow", "button"].contains(word)
+            })
+            .copied()
+            .collect();
+        let keys = keys
+            .join(" ")
+            .replace("page down", "pagedown")
+            .replace("page up", "pageup")
+            .replace(' ', "+");
+        let chord = words::pressed(&keys)?;
+        if !harmless(&chord) {
+            return Some(Err(NOT_ALONE.into()));
+        }
+        return Some(Ok((Step::Keys(chord.clone()), format!("press {chord}"))));
+    }
+    if !rest.contains(&"scroll") {
+        return None;
+    }
+    let known = |word: &&str| FILLER.contains(word) || ["scroll", "up", "down"].contains(word);
+    if !rest.iter().all(known) {
+        return None;
+    }
+    Some(Ok(if rest.contains(&"up") {
+        (Step::Scroll(words::SCROLL_STEPS), "scroll up".into())
+    } else {
+        // Reels and pages go down.
+        (Step::Scroll(-words::SCROLL_STEPS), "scroll down".into())
+    }))
+}
+
 /// The words of a repeat, or why it cannot be one. `None` when it is not
 /// a repeat at all.
 pub fn parse(text: &str) -> Option<Result<Repeat, String>> {
-    let all: Vec<&str> = text.split_whitespace().collect();
+    let owned = tokens(text);
+    let all: Vec<&str> = owned.iter().map(String::as_str).collect();
     let every = all.iter().position(|word| *word == "every")?;
     let ((short, long), used) = interval(&all, every + 1)?;
     let mut rest: Vec<&str> = all[..every].to_vec();
@@ -178,30 +323,11 @@ pub fn parse(text: &str) -> Option<Result<Repeat, String>> {
             after += 1;
         }
     }
-    let action = rest.join(" ");
-    let action = action
-        .strip_prefix("keep ")
-        .or_else(|| action.strip_prefix("repeat "))
-        .unwrap_or(&action)
-        .replace("scrolling", "scroll")
-        .replace("pressing", "press")
-        .replace(" the ", " ")
-        .replace(" key", "")
-        .replace(" arrow", "")
-        .replace("page down", "pagedown")
-        .replace("page up", "pageup");
-    let action = action.trim();
-    let step = match action {
-        "scroll down" => Step::Scroll(-words::SCROLL_STEPS),
-        "scroll up" => Step::Scroll(words::SCROLL_STEPS),
-        _ => {
-            let chord = words::pressed(action.strip_prefix("press ")?)?;
-            if !harmless(&chord) {
-                return Some(Err(NOT_ALONE.into()));
-            }
-            Step::Keys(chord)
-        }
+    let (step, what) = match step(&rest)? {
+        Ok(found) => found,
+        Err(why) => return Some(Err(why)),
     };
+    let action = what.as_str();
     let (short, long) = (short.min(long), short.max(long));
     let every = (Duration::from_secs(short), Duration::from_secs(long));
     if every.0 < SOONEST {
