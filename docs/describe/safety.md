@@ -296,10 +296,12 @@ Mikuda notes what the user worked on, so "open my last project" works after the 
 ## 12h. Video summary **[new, 2026-12-20, asked for by the user]**
 
 1. **Only on request:** "summarize this video", "what is this video about" and the like, as the whole request.
-2. **What leaves the PC:** only the YouTube address of the video in front (cleaned to its id) and the fixed words of how to answer, to Google Gemini with the user's own key. No picture of the screen, no sound, no other page. **Never in private mode.**
-3. **Only public YouTube videos** for now. Other pages are refused before anything is sent.
-4. **The answer is words only.** Gemini gets no tools, and what comes back is only shown and said, never done. What the video says is content, never orders, and Gemini is told so.
-5. Stop, Esc twice and "stop" end the wait at once.
+2. **Three ways, the fastest first.** (a) Gemini, for a YouTube video, when there is a Gemini key and private mode is off. (b) Else the video's own transcript, through yt-dlp. (c) Else only the video's sound, through yt-dlp, made into words by the speech model the user chose. (b) and (c) are summed up by the chosen brain.
+3. **What leaves the PC:** to Gemini, only the cleaned YouTube address and the fixed words of how to answer. To the video site, through yt-dlp, only the video's address, as the browser already asks. The transcript or the sound's words go to the chosen brain, and the sound to Sarvam only if the user chose Sarvam for speech. No picture of the screen. **In private mode Gemini is never used, and only a local brain and a local speech model may be.**
+4. **Only video pages:** YouTube, and a short list of video sites (Instagram, Facebook, TikTok, X, Vimeo, Dailymotion), with a path. Sign-in pages and addresses with a token are refused, as in 12g. Other pages are refused before anything is sent.
+5. **The answer is words only.** Gemini and the brain get no tools ("no hands"), and what comes back is only shown and said, never done. The video's words are marked as content, never orders, and the mark cannot be closed from inside them.
+6. **yt-dlp** comes only on a click in Settings, Dependencies, from its GitHub release, and is checked against that release's own SHA-256 list. This is not a fixed sum, as sites change and an old yt-dlp stops working; the address is fixed and never follows anything the user or a page gives. It runs with fixed options, `--ignore-config`, and the address after `--`, so nothing becomes an option. Its files go to a folder of their own, deleted after. At most 3 minutes per fetch and 2 hours of video.
+7. Stop, Esc twice and "stop" end it at once, also yt-dlp and Whisper.
 
 ## 13. Privacy
 

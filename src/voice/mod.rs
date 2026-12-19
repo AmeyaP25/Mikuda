@@ -38,6 +38,50 @@ use crate::{
     ui::{Panel, wording},
 };
 use heard::{Cut, Ears, FOLLOW, How, cut_in, follow_up, hint};
+
+/// One piece of a long sound, as Whisper and Sarvam take it.
+const PIECE_SECONDS: usize = 28;
+
+/// A long sound, such as a video's, as words: in pieces, with the speech
+/// model the user chose. `tell` gets how many pieces are done, of how many.
+pub fn write_down(
+    system: &dyn System,
+    sound: &[f32],
+    stop: &dyn Fn() -> bool,
+    tell: &dyn Fn(usize, usize),
+) -> Result<String, String> {
+    let pieces: Vec<&[f32]> = sound.chunks(PIECE_SECONDS * HEAR_RATE as usize).collect();
+    let ear = models::ear(system)?;
+    let whisper = match &ear {
+        models::Ear::Whisper { model, language } => {
+            let program = ears_file(system)
+                .filter(|program| program.is_file())
+                .ok_or("Get the voice files first, in Settings, Voice.")?;
+            Some(whisper::Whisper::start(system, &program, model, *language)?)
+        }
+        models::Ear::Sarvam { .. } => None,
+    };
+    let mut words = String::new();
+    for (done, piece) in pieces.iter().enumerate() {
+        if stop() {
+            return Err("Stopped.".into());
+        }
+        tell(done, pieces.len());
+        let text = match (&whisper, &ear) {
+            (Some(whisper), _) => whisper.write(piece, "")?,
+            (None, models::Ear::Sarvam { language }) => {
+                sarvam::hear(system, &whisper::wav(piece), *language)?
+            }
+            _ => return Err("No speech model is ready.".into()),
+        };
+        let text = text.trim();
+        if !text.is_empty() {
+            words += text;
+            words.push(' ');
+        }
+    }
+    Ok(words.trim().to_owned())
+}
 use mouth::{Kokoro, Mouth, Voices};
 use settings::{Settings, TalkKey};
 use split::{Splitter, Step, has_speech, loudness, spoken};

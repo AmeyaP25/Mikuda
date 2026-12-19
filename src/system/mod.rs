@@ -462,6 +462,19 @@ pub trait System: Send + Sync {
     fn recent_files(&self) -> Vec<PathBuf> {
         Vec::new()
     }
+    /// The name of yt-dlp's ready-made program for this system, as its
+    /// release names it. None where it is not built.
+    fn video_tool(&self) -> Option<&'static str> {
+        None
+    }
+    /// A sound file as plain sound: one channel, and its rate.
+    fn decode_sound(
+        &self,
+        _file: &Path,
+        _stop: &dyn Fn() -> bool,
+    ) -> Result<(Vec<f32>, u32), String> {
+        Err("Reading a video's sound is not built on this system yet.".into())
+    }
     /// Where finding files by name looks: the user's own folders. Empty
     /// where it is not built.
     fn search_folders(&self) -> Vec<PathBuf> {

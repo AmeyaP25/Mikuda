@@ -480,6 +480,7 @@ impl Window {
             ("GET", "skills") => self.skills(),
             ("GET", "memory") => self.memory(),
             ("GET", "watch") => self.watch(),
+            ("GET", "video") => self.video_tool(),
             ("GET", "setup") => self.setup(),
             ("GET", "screen") => self.screen(),
             ("GET", face) if face.starts_with("face/") => self.face(&face[5..]),
@@ -824,6 +825,20 @@ impl Window {
         }))
     }
 
+    /// yt-dlp: whether it is here, and how its download goes.
+    fn video_tool(&self) -> Answer {
+        use crate::video::tool;
+        let system = &*self.parts.system;
+        let download = tool::progress()
+            .map(|going| json!({"got": going.got, "total": going.total, "problem": going.problem}));
+        Answer::json(&json!({
+            "here": system.video_tool().is_some(),
+            "own": tool::own(system),
+            "found": tool::program(system).is_some(),
+            "download": download,
+        }))
+    }
+
     /// Watch mode: whether it is on, and what it noted, newest first.
     fn watch(&self) -> Answer {
         let system = &*self.parts.system;
@@ -1124,6 +1139,12 @@ impl Window {
                 }
                 _ => Answer::text(404, "That is not in the list any more."),
             },
+            ("video-tool", "get") => answered(crate::video::tool::download(system.clone())),
+            ("video-tool", "stop") => {
+                crate::voice::models::stop(crate::video::tool::ID);
+                Answer::text(200, "")
+            }
+            ("video-tool", "remove") => answered(crate::video::tool::remove(&**system)),
             ("watch-clear", _) => {
                 let count = self.parts.trail.clear();
                 self.story.add(

@@ -3,6 +3,7 @@
 mod app_window;
 mod bin;
 mod browser;
+mod decode;
 mod files;
 mod input;
 mod job;
@@ -294,6 +295,18 @@ impl System for Windows {
 
     fn recent_files(&self) -> Vec<PathBuf> {
         recent::files()
+    }
+
+    fn video_tool(&self) -> Option<&'static str> {
+        Some("yt-dlp.exe")
+    }
+
+    fn decode_sound(
+        &self,
+        file: &Path,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(Vec<f32>, u32), String> {
+        decode::decode(file, stop)
     }
 
     /// The user's own folder, and every other drive of this PC. The drive

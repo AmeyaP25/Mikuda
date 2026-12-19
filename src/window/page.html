@@ -686,6 +686,8 @@ body.quick .ways button svg { display: none; }
         <h3>Voice</h3>
         <div class="filesbox" id="depfiles"></div>
         <div class="card hearbox" id="depears"></div>
+        <h3>Video summary</h3>
+        <div class="card" id="depvideo"></div>
         <h3>Cloud AI: no download</h3>
         <div class="card"><div class="switch"><span>Claude Code, Codex, Gemini, OpenRouter, Command Code and more<br><span class="quiet small">Choose and connect them in Brain. They need no download here.</span></span><button type="button" id="depbrain">Open Brain</button></div></div>
       </section>
@@ -2460,6 +2462,39 @@ function fillSettings() {
   privacy.replaceChildren(privateRow());
   loadMemory();
   loadWatch();
+  loadVideoTool();
+}
+
+/* yt-dlp: gets a video's transcript or sound for "summarize this video". */
+let videoPoll = null;
+async function loadVideoTool() {
+  const box = $("depvideo");
+  const got = await get("video");
+  box.replaceChildren();
+  if (!got) { box.append(el("p", null, "Mikuda does not answer.")); return; }
+  const row = el("div", "switch");
+  const words = el("span", "grow");
+  const right = el("div", "row");
+  words.append(el("b", null, "yt-dlp"), el("br"), el("span", "quiet small", "Free. For \"summarize this video\": it gets the video's own transcript, or only its sound, from YouTube, Instagram, Facebook, TikTok and the like. With a Gemini key, YouTube videos are summed up by Gemini first. From yt-dlp's GitHub, checked against its own list. Get it again now and then: sites change."));
+  const down = got.download;
+  if (!got.here) {
+    right.append(el("span", "quiet small", "Not on this system yet."));
+  } else if (down && !down.problem) {
+    right.append(el("span", "quiet small", "Downloading " + Math.round(down.got / 1e6) + " MB"), smallButton("Stop", () => change("video-tool", "stop")));
+    clearTimeout(videoPoll);
+    videoPoll = setTimeout(loadVideoTool, 700);
+  } else {
+    if (down) { words.append(el("br"), el("span", "state no", down.problem)); }
+    if (got.own) {
+      right.append(stateMark("ok", "Ready"), smallButton("Get it again", async () => { if (await change("video-tool", "get") != null) { loadVideoTool(); } }), sureButton("Delete", async () => { if (await change("video-tool", "remove") != null) { loadVideoTool(); } }));
+    } else if (got.found) {
+      right.append(stateMark("ok", "Yours is used"));
+    } else {
+      right.append(smallButton("Get it", async () => { if (await change("video-tool", "get") != null) { loadVideoTool(); } }, "main"));
+    }
+  }
+  row.append(words, right);
+  box.append(row);
 }
 
 /* Watch mode: what Mikuda noted you worked on, on this PC only. */

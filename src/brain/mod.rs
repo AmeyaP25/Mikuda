@@ -1000,7 +1000,7 @@ impl Worker {
             return;
         }
         if crate::video::asked(&instant::words::words(request)) {
-            self.summarize_video(request);
+            self.summarize_video(kept, request);
             return;
         }
         // An instant command that acts is shown or guided by the brain, when
@@ -1552,73 +1552,179 @@ impl Worker {
         true
     }
 
-    /// "Summarize this video": the YouTube video in front, sent to Gemini by
-    /// its address. Only words come back, and they only are shown and said.
-    fn summarize_video(&self, request: &str) {
+    /// "Summarize this video", in three ways, the fastest first: Gemini
+    /// watches a YouTube video by its address; else the video's own
+    /// transcript; else its sound, made into words on this PC. The last two
+    /// are summed up by the chosen brain with no tools. Only words come back,
+    /// and they only are shown and said.
+    fn summarize_video(&self, kept: &mut Kept, request: &str) {
+        use crate::video::{self, tool};
         let display = self.service.display();
         let start = self.system.now();
-        let video = self
-            .system
-            .front()
-            .and_then(|front| crate::video::page(&*self.system, &front))
-            .and_then(|page| crate::video::youtube(&page));
-        let key = keys::get(&*self.system, Key::Gemini);
-        let why = if settings::private(&*self.system) {
-            Some(settings::PRIVATE.to_string())
-        } else if video.is_none() {
-            Some("Open the YouTube video in Chrome or Edge first, in front. Other videos come later.".into())
-        } else if key.is_none() {
-            Some("Summing up a video needs a Gemini API key. Add one in Settings, Brain.".into())
-        } else {
-            None
-        };
-        if let Some(why) = why {
-            display.problem(&why);
+        let system = &*self.system;
+        let private = settings::private(system);
+        let page = system.front().and_then(|front| video::page(system, &front));
+        let youtube = page.as_deref().and_then(video::youtube);
+        let Some(address) = page.as_deref().and_then(video::video_page) else {
+            display.problem(
+                "Open the video in Chrome or Edge first, in front: YouTube, Instagram, \
+                 Facebook, TikTok and the like.",
+            );
             return;
+        };
+        let gemini = keys::get(system, Key::Gemini).filter(|_| !private);
+        let program = tool::program(system);
+        if youtube.is_none() || gemini.is_none() {
+            // The other ways need yt-dlp and a brain that may read the words.
+            let why = if program.is_none() {
+                Some(if private {
+                    "Get yt-dlp first, in Settings, Dependencies. In private mode Gemini is not used."
+                        .to_string()
+                } else {
+                    "Add a Gemini API key in Settings, Brain, or get yt-dlp in Settings, Dependencies."
+                        .to_string()
+                })
+            } else {
+                match Choice::saved(system) {
+                    None => Some(NO_BRAIN.to_string()),
+                    Some(choice) if choice.cloud() && private => {
+                        Some(settings::PRIVATE.to_string())
+                    }
+                    Some(_) => None,
+                }
+            };
+            if let Some(why) = why {
+                display.problem(&why);
+                return;
+            }
         }
-        let (Some(video), Some(key)) = (video, key) else {
-            return;
-        };
         let Ok(ticket) = self.guard.begin_words() else {
             return;
         };
         display.title(request);
-        display.step("Gemini is watching the video…");
         let bangla = instant::bangla::is_bangla(request);
-        let (send, got) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = send.send(crate::video::ask(&key, &video, bangla));
-        });
-        // Stop and Esc twice end the wait at once.
-        let result = loop {
-            match got.recv_timeout(Duration::from_millis(50)) {
-                Ok(result) => break Some(result),
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if self.guard.is_over(ticket) => {
-                    break None;
+        let over = || self.guard.is_over(ticket);
+        let mut how_name = String::from("video");
+        let mut trouble = None;
+
+        // 1. Gemini, by the address.
+        let mut summary = None;
+        if let (Some(watch), Some(key)) = (&youtube, gemini) {
+            display.step("Gemini is watching the video…");
+            let (send, got) = std::sync::mpsc::channel();
+            let watch = watch.clone();
+            std::thread::spawn(move || {
+                let _ = send.send(video::ask(&key, &watch, bangla));
+            });
+            let result = loop {
+                match got.recv_timeout(Duration::from_millis(50)) {
+                    Ok(result) => break result,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) if over() => {
+                        break Err("Stopped.".into());
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(_) => break Err("That went wrong.".into()),
                 }
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                Err(_) => break Some(Err("That went wrong.".into())),
+            };
+            match result {
+                Ok(text) => {
+                    how_name = format!("{} (video)", video::MODEL);
+                    summary = Some(text);
+                }
+                Err(why) => trouble = Some(why),
             }
-        };
+        }
+
+        // 2. and 3. The video's words, then the chosen brain.
+        if summary.is_none() && !over() {
+            let result = self
+                .video_words(&address, program.as_deref(), &over)
+                .and_then(|(words, way)| {
+                    let choice = Choice::saved(system).ok_or(NO_BRAIN)?;
+                    if choice.cloud() && private {
+                        return Err(settings::PRIVATE.to_string());
+                    }
+                    display.step("Summing it up…");
+                    let longest = if matches!(choice, Choice::Local(_)) {
+                        12_000
+                    } else {
+                        60_000
+                    };
+                    let asked = video::prompt(&words, bangla, longest);
+                    // No hands: the brain gets no tools, so the video's words cannot act.
+                    let ending = self.ask(kept, &choice, ticket, None, &asked, false)?;
+                    how_name = format!("{} ({way})", choice.written());
+                    if ending.answer.trim().is_empty() {
+                        return Err("The brain gave no summary.".into());
+                    }
+                    Ok(ending.answer)
+                });
+            match result {
+                Ok(text) => summary = Some(text),
+                // Say why the first way failed too, as it may be the one to fix.
+                Err(why) => {
+                    trouble = Some(match trouble {
+                        Some(first) if !over() => format!("{first} {why}"),
+                        _ => why,
+                    })
+                }
+            }
+        }
         let took = self.system.now().saturating_sub(start);
-        let (said, how) = match result {
-            None => ("Stopped.".to_string(), "stopped"),
-            Some(Ok(summary)) => {
+        let (said, how) = match (summary, over()) {
+            (_, true) => ("Stopped.".to_string(), "stopped"),
+            (Some(summary), false) => {
                 display.say(&summary);
                 self.guard.finish(ticket);
                 self.story.add(Who::Mikuda, &summary, Some(took));
                 (summary, "finished")
             }
-            Some(Err(why)) => {
+            (None, false) => {
+                let why = trouble.unwrap_or_else(|| "I could not sum up this video.".into());
                 self.guard.give_up(ticket, &why);
                 (why, "refused")
             }
         };
         self.record(
-            &times::Task::plain(crate::video::MODEL, request, took, how),
+            &times::Task::plain(&how_name, request, took, how),
             &said,
             Vec::new(),
         );
+    }
+
+    /// The video's words: its own transcript, else its sound made into words.
+    /// Also which way they came.
+    fn video_words(
+        &self,
+        address: &str,
+        program: Option<&Path>,
+        over: &dyn Fn() -> bool,
+    ) -> Result<(String, &'static str), String> {
+        use crate::video::{self, tool};
+        let display = self.service.display();
+        let system = &*self.system;
+        let program = program.ok_or("Get yt-dlp first, in Settings, Dependencies.")?;
+        display.step("Reading the video's transcript…");
+        // A transcript that cannot be had, for whatever reason, is no
+        // reason to stop: the sound may still be.
+        match tool::transcript(system, program, address, over) {
+            Ok(Some(words)) => return Ok((words, "transcript")),
+            Err(why) if over() => return Err(why),
+            _ => {}
+        }
+        display.step("No transcript. Getting the video's sound…");
+        let (_scratch, file) = tool::sound(system, program, address, over)?;
+        display.step("Reading the sound…");
+        let (sound, rate) = system.decode_sound(&file, over)?;
+        let sound = video::resample(&sound, rate, crate::system::HEAR_RATE);
+        let tell = |done: usize, all: usize| {
+            display.step(&format!("Turning the sound into words… {done} of {all}"));
+        };
+        let words = crate::voice::write_down(system, &sound, over, &tell)?;
+        if words.is_empty() {
+            return Err("I heard no words in this video.".into());
+        }
+        Ok((words, "sound"))
     }
 
     /// Forget the conversation: its notes, its past, and the Claude Code session.
