@@ -56,6 +56,8 @@ use work::Talk;
 
 const CLAUDE: &str = "https://api.anthropic.com/v1/messages";
 const CLAUDE_MODEL: &str = "claude-sonnet-5-5";
+/// The quick Gemini, unless the user names another.
+const GEMINI_MODEL: &str = "gemini-flash-latest";
 const CLAUDE_TIME: Duration = Duration::from_secs(60);
 /// The longest Gemini Live may stay silent while nothing runs.
 const LIVE_TIME: Duration = Duration::from_secs(60);
@@ -300,6 +302,12 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
         ["codex"] => Choice::Codex,
         ["claude"] => Choice::Claude,
         ["gemini-live"] => Choice::GeminiLive,
+        ["gemini"] | ["gemini", _] => {
+            // Tested with a tiny picture first, as in the window.
+            let model = words.get(1).copied().unwrap_or(GEMINI_MODEL);
+            let choice = link::choose(system, link::Service::Gemini, "", model)?;
+            return Ok(format!("Chosen: {}", choice.about()));
+        }
         ["local", path] => {
             let path = std::path::absolute(path).map_err(|_| "That is not a place.")?;
             let files = local_model::find(&path)?;
@@ -310,7 +318,8 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
         }
         _ => {
             return Err(
-                "Use: mikuda brain [claude-code | codex | claude | gemini-live | local <folder>]"
+                "Use: mikuda brain [claude-code | codex | claude | gemini [model] | gemini-live | \
+                 local <folder>]"
                     .into(),
             );
         }
@@ -364,6 +373,13 @@ fn list(system: &dyn System) -> String {
     } else {
         " No Gemini API key yet."
     };
+    let gemini = Choice::Linked(Link {
+        service: link::Service::Gemini,
+        at: String::new(),
+        model: GEMINI_MODEL.into(),
+        sees: true,
+    });
+    add("gemini [model]", &gemini, note);
     add("gemini-live", &Choice::GeminiLive, note);
     let local = match &saved {
         Some(local @ Choice::Local(_)) => local.clone(),

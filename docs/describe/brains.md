@@ -32,6 +32,7 @@ Settings > Brain lists every brain, with Use. Under it, "Connect any other AI":
 
 | Service | Needs | Spoken to in |
 |---|---|---|
+| Google Gemini | The Gemini key, the same as for Gemini Live and video summaries | The OpenAI way, at Google's own address for it; thinking set low, as long thinking makes each step slow. Also `mikuda brain gemini [model]`, `gemini-flash-latest` unless named |
 | OpenRouter | A key | The OpenAI way (Chat Completions) |
 | Command Code | A key from its Studio. Its Go plan has no key access | The OpenAI way; Claude models in the Claude way |
 | OpenAI | A key | The OpenAI way |
@@ -111,6 +112,7 @@ Write it fresh, in our own words. It must say:
 
 - Time limits are in [safety.md](safety.md) section 10.
 - A connection that breaks while **starting** may be tried again once. Never repeat a request whose actions may already have run.
+- **Kept open (phase 7):** one connection to each brain's server stays open up to 90 s between steps and messages, so a reply needs no new handshake. One that the server closed sooner is the "breaks while starting" case above.
 - Say errors in plain words: wrong key, no internet, limit reached, model not found.
 - A reply that stops in the middle is an error. Do not run half an action.
 - When a request is stopped, drop any action that has no result from the conversation, or the service refuses the next request.

@@ -5,7 +5,7 @@ use std::{
     fmt,
     io::{BufRead, BufReader, Read},
     sync::{
-        Arc,
+        Arc, Mutex, OnceLock,
         mpsc::{Receiver, Sender, channel},
     },
     thread,
@@ -109,8 +109,31 @@ pub fn tls() -> TlsConfig {
         .build()
 }
 
+/// How long an open connection to a brain is kept for the next step or
+/// message. A server that closed it sooner costs one quick try again.
+const KEEP_OPEN: Duration = Duration::from_secs(90);
+
+/// One agent for each kind of server, kept while Mikuda runs: its connections
+/// stay open between steps and messages, so a reply needs no new handshake.
 pub(super) fn agent(server: &Server) -> Agent {
+    type Kept = Mutex<Vec<((bool, Duration), Agent)>>;
+    static KEPT: OnceLock<Kept> = OnceLock::new();
+    let kind = (server.cloud, server.limit);
+    let mut kept = KEPT
+        .get_or_init(Kept::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some((_, agent)) = kept.iter().find(|(one, _)| *one == kind) {
+        return agent.clone();
+    }
+    let agent = new_agent(server);
+    kept.push((kind, agent.clone()));
+    agent
+}
+
+fn new_agent(server: &Server) -> Agent {
     let config = Agent::config_builder()
+        .max_idle_age(KEEP_OPEN)
         // The key must never follow a redirect.
         .max_redirects(0)
         .max_redirects_will_error(false)
@@ -383,5 +406,59 @@ mod tests {
         };
         assert!(!format!("{server:?}").contains("very"), "{server:?}");
         assert!(Secret::new("  ").is_none());
+    }
+
+    /// A brain's server is reached over the same connection, step after step.
+    #[test]
+    fn connections_stay_open_between_replies() {
+        use std::{
+            io::Write,
+            net::TcpListener,
+            sync::atomic::{AtomicUsize, Ordering},
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1/models", listener.local_addr().unwrap());
+        let opened = Arc::new(AtomicUsize::new(0));
+        {
+            let opened = opened.clone();
+            thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(stream) = stream else { return };
+                    opened.fetch_add(1, Ordering::Relaxed);
+                    thread::spawn(move || {
+                        let mut reader = BufReader::new(&stream);
+                        loop {
+                            let mut line = String::new();
+                            loop {
+                                line.clear();
+                                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                                    return;
+                                }
+                                if line.trim().is_empty() {
+                                    break;
+                                }
+                            }
+                            let _ = (&stream)
+                                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+                        }
+                    });
+                }
+            });
+        }
+        let server = Server {
+            name: "Test",
+            talks: Talks::Chat,
+            extra: Value::Null,
+            session: None,
+            url: url.clone(),
+            key: None,
+            cloud: false,
+            limit: Duration::from_secs(7),
+        };
+        for _ in 0..3 {
+            let mut answer = agent(&server).get(&url).call().unwrap();
+            assert_eq!(answer.body_mut().read_to_string().unwrap(), "ok");
+        }
+        assert_eq!(opened.load(Ordering::Relaxed), 1);
     }
 }

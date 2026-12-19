@@ -23,6 +23,7 @@ use crate::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Service {
+    Gemini,
     OpenAi,
     OpenRouter,
     CommandCode,
@@ -31,7 +32,8 @@ pub enum Service {
     Own,
 }
 
-pub const ALL: [Service; 5] = [
+pub const ALL: [Service; 6] = [
+    Service::Gemini,
     Service::OpenRouter,
     Service::CommandCode,
     Service::OpenAi,
@@ -68,6 +70,7 @@ impl Service {
 
     pub fn id(self) -> &'static str {
         match self {
+            Self::Gemini => "gemini",
             Self::OpenAi => "openai",
             Self::OpenRouter => "openrouter",
             Self::CommandCode => "commandcode",
@@ -78,6 +81,7 @@ impl Service {
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::Gemini => "Google Gemini",
             Self::OpenAi => "OpenAI",
             Self::OpenRouter => "OpenRouter",
             Self::CommandCode => "Command Code",
@@ -88,6 +92,10 @@ impl Service {
 
     fn about(self) -> &'static str {
         match self {
+            Self::Gemini => {
+                "Gemini models, quick and with a free amount each day. The same key as Gemini \
+                 Live and video summaries. Make a key at aistudio.google.com."
+            }
             Self::OpenAi => "GPT models. Make a key at platform.openai.com.",
             Self::OpenRouter => {
                 "Hundreds of models with one key: Claude, GPT, Gemini, Qwen and more. Make a key \
@@ -107,6 +115,8 @@ impl Service {
 
     fn base(self) -> &'static str {
         match self {
+            // Google's way for programs that speak the OpenAI way.
+            Self::Gemini => "https://generativelanguage.googleapis.com/v1beta/openai",
             Self::OpenAi => "https://api.openai.com/v1",
             Self::OpenRouter => "https://openrouter.ai/api/v1",
             Self::CommandCode => "https://api.commandcode.ai/provider/v1",
@@ -117,6 +127,7 @@ impl Service {
 
     pub fn key(self) -> Option<Key> {
         match self {
+            Self::Gemini => Some(Key::Gemini),
             Self::OpenAi => Some(Key::OpenAi),
             Self::OpenRouter => Some(Key::OpenRouter),
             Self::CommandCode => Some(Key::CommandCode),
@@ -128,6 +139,8 @@ impl Service {
     /// What this service wants beside the conversation.
     fn extra(self) -> Value {
         match self {
+            // Long thinking makes each step slow.
+            Self::Gemini => json!({"reasoning_effort": "low"}),
             // Its newer models refuse the older name for this.
             Self::OpenAi => json!({"max_completion_tokens": 8192}),
             // Long thinking makes each step slow.
@@ -254,6 +267,7 @@ impl Link {
 
     pub fn data(&self) -> &'static str {
         match self.service {
+            Service::Gemini => "Your request, and pictures and text of your screen, go to Google.",
             Service::OpenAi => "Your request, and pictures and text of your screen, go to OpenAI.",
             Service::OpenRouter => {
                 "Your request, and pictures and text of your screen, go to OpenRouter and to the \
@@ -410,8 +424,12 @@ fn listed(service: Service, answer: &Value) -> Vec<Listed> {
     let all = answer["data"].as_array().into_iter().flatten();
     let mut list: Vec<Listed> = all
         .filter_map(|model| {
-            let id = good_name(model["id"].as_str()?)?;
+            let id = model["id"].as_str()?;
+            // Google names them "models/gemini-…"; the name alone is used.
+            let id = good_name(id.strip_prefix("models/").unwrap_or(id))?;
             let chat = match service {
+                // Live and speech models do not take a conversation.
+                Service::Gemini => id.starts_with("gemini") && !id.contains("live"),
                 // A model that cannot use tools cannot work for Mikuda.
                 Service::OpenRouter => has(&model["supported_parameters"], "tools").unwrap_or(true),
                 Service::CommandCode => {
@@ -716,6 +734,39 @@ mod tests {
             ),
             ["gpt-6.1"]
         );
+        assert_eq!(
+            names(
+                Service::Gemini,
+                json!([
+                    {"id": "models/gemini-flash-latest"},
+                    {"id": "models/gemini-embedding-001"},
+                    {"id": "models/gemini-live-1"},
+                    {"id": "models/gemini-2.5-flash-preview-tts"},
+                    {"id": "models/gemma-3-27b-it"},
+                    {"id": "models/gemini-pro-latest"},
+                ])
+            ),
+            ["gemini-flash-latest", "gemini-pro-latest"]
+        );
+    }
+
+    #[test]
+    fn gemini_is_reached_the_openai_way_with_the_gemini_key() {
+        let desk = crate::pretend::Pretend::new();
+        let link = Link::read("gemini sees gemini-flash-latest").unwrap();
+        assert_eq!(link.title(), "Google Gemini: gemini-flash-latest");
+        assert!(link.leaves());
+        assert_eq!(
+            link.server(&desk, "").err().as_deref(),
+            Some("Add your Gemini API key first.")
+        );
+        keys::keep(&desk, Key::Gemini, Some("not-a-real-key-123456")).unwrap();
+        let server = link.server(&desk, "").unwrap();
+        assert_eq!(
+            server.url,
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        );
+        assert_eq!(server.extra, json!({"reasoning_effort": "low"}));
     }
 
     /// With a key that is not real: the lists are public, the answers not.
