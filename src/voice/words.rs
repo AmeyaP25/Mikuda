@@ -1,7 +1,7 @@
 //! Text on its way to the voice: cut into sentences, cleared of markup, and
 //! made of words the voice's word list knows. Kokoro silently skips the rest.
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashSet},
     fmt::Write as _,
 };
 
@@ -94,13 +94,18 @@ fn digits(text: &str, out: &mut Vec<String>) {
     }
 }
 
+/// The only words of two letters that a longer word is cut into, as in
+/// "plugin". The list has many odd ones.
+const SMALL: [&str; 8] = ["by", "go", "in", "my", "no", "on", "to", "up"];
+
 /// A word the list does not have: as two it does, or letter by letter.
 fn unknown(word: &str, known: &HashSet<String>, out: &mut Vec<String>) {
-    let split = (3..word.len().saturating_sub(2))
+    let part = |part: &str| known.contains(part) && (part.len() > 2 || SMALL.contains(&part));
+    let split = (2..word.len().saturating_sub(1))
         .rev()
         .filter(|&i| word.is_char_boundary(i))
         .map(|i| word.split_at(i))
-        .find(|(a, b)| known.contains(*a) && known.contains(*b));
+        .find(|(a, b)| part(a) && part(b));
     match split {
         Some((a, b)) => out.extend([a.to_owned(), b.to_owned()]),
         None => out.extend(word.chars().map(String::from)),
@@ -168,19 +173,63 @@ pub fn speakable(text: &str, known: &HashSet<String>) -> String {
 }
 
 /// Words the list lacks, spelled in its own sounds. The name comes first.
-const OWN: [(&str, &str); 6] = [
+const OWN: [(&str, &str); 35] = [
     ("mikuda", "m i k ˈ u d ə"),
-    ("mikuda's", "m i k ˈ u d ə z"),
+    ("api", "ˌ A p ˌ i ˈ I"),
+    ("canva", "k ˈ æ n v ə"),
+    ("chatgpt", "ʧ ˌ æ t ʤ ˌ i p ˌ i t ˈ i"),
+    ("config", "k ˈ ɑ n f ɪ ɡ"),
     ("ctrl", "k ə n t ɹ ˈ O l"),
+    ("davinci", "d ə v ˈ ɪ n ʧ i"),
     ("esc", "ə s k ˈ A p"),
     ("figma", "f ˈ ɪ ɡ m ə"),
-    ("figma's", "f ˈ ɪ ɡ m ə z"),
+    ("firefox", "f ˈ I ə ɹ f ˌ ɑ k s"),
+    ("github", "ɡ ˈ ɪ t h ˌ ʌ b"),
+    ("gmail", "ʤ ˈ i m ˌ A l"),
+    ("ipad", "ˈ I p ˌ æ d"),
+    ("iphone", "ˈ I f ˌ O n"),
+    ("jpeg", "ʤ ˈ A p ˌ ɛ ɡ"),
+    ("jpg", "ʤ ˈ A p ˌ ɛ ɡ"),
+    ("json", "ʤ ˈ A s ᵊ n"),
+    ("linkedin", "l ˌ ɪ ŋ k t ˈ ɪ n"),
+    ("microsoft", "m ˈ I k ɹ ə s ˌ ɔ f t"),
+    ("openai", "ˌ O p ᵊ n ˌ A ˈ I"),
+    ("photopea", "f ˈ O ɾ O p ˌ i"),
+    ("pinterest", "p ˈ ɪ n t ɹ ə s t"),
+    ("plugin", "p l ˈ ʌ ɡ ˌ ɪ n"),
+    ("popup", "p ˈ ɑ p ˌ ʌ p"),
+    ("priya", "p ɹ ˈ i j ə"),
+    ("reddit", "ɹ ˈ ɛ ɾ ᵻ t"),
+    ("sarvam", "s ˈ ɑ ɹ v ə m"),
+    ("shubh", "ʃ ˈ u b"),
+    ("spotify", "s p ˈ ɑ ɾ ə f ˌ I"),
+    ("tiktok", "t ˈ ɪ k t ˌ ɑ k"),
+    ("vivaldi", "v ᵻ v ˈ ɑ l d i"),
+    ("vscode", "v ˌ i ˌ ɛ s k ˈ O d"),
+    ("whatsapp", "w ˈ ʌ t s ˌ æ p"),
+    ("wifi", "w ˈ I f ˌ I"),
+    ("wikipedia", "w ˌ ɪ k ᵻ p ˈ i d i ə"),
 ];
 
+/// Whether a short word doubles its last letter before an ending, as in
+/// "unpin" and "unpinned".
+fn doubles(word: &str) -> bool {
+    let vowel = |c: u8| b"aeiou".contains(&c);
+    match word.as_bytes() {
+        // "quit" doubles too, but "wait" does not.
+        [.., a, b, c] => {
+            word.len() <= 6 && !vowel(*a) && vowel(*b) && !vowel(*c) && !b"wxy".contains(c)
+        }
+        _ => false,
+    }
+}
+
 /// Lines to add to the word list, which has "open" but not "opens" or
-/// "opened". Also returns every lowercase word the voice then knows.
+/// "opened", and "copy" but not "copied". Also returns every lowercase word
+/// the voice then knows.
 pub fn more_words(list: &str) -> (String, HashSet<String>) {
-    let words: HashMap<&str, &str> = list
+    // In order, so that the same words are made every time.
+    let mut words: BTreeMap<&str, &str> = list
         .lines()
         .filter_map(|line| line.split_once(' '))
         .collect();
@@ -188,13 +237,21 @@ pub fn more_words(list: &str) -> (String, HashSet<String>) {
     let mut more = String::new();
     let mut add = |word: String, sounds: &str, end: &str| {
         if known.insert(word.clone()) {
-            let _ = writeln!(more, "{word} {sounds} {end}");
+            let end = if end.is_empty() {
+                ""
+            } else {
+                &format!(" {end}")
+            };
+            let _ = writeln!(more, "{word} {sounds}{end}");
         }
     };
     for (word, sounds) in OWN {
         add(word.to_owned(), sounds, "");
+        words.entry(word).or_insert(sounds);
     }
-    for (&word, &sounds) in &words {
+    // Words in "e" go first: "pined" is from "pine", not from "pin".
+    let (with_e, others): (Vec<_>, Vec<_>) = words.iter().partition(|(w, _)| w.ends_with('e'));
+    for (&word, &sounds) in with_e.into_iter().chain(others) {
         if word.len() < 2 || !word.bytes().all(|b| b.is_ascii_lowercase()) {
             continue;
         }
@@ -210,7 +267,21 @@ pub fn more_words(list: &str) -> (String, HashSet<String>) {
             _ => "d",
         };
         add(format!("{word}'s"), sounds, s);
-        let plural = if s == "ᵻ z" { "es" } else { "s" };
+        // "copy" gives "copies" and "copied", but "play" gives "plays".
+        let y = word
+            .strip_suffix('y')
+            .filter(|stem| !stem.ends_with(['a', 'e', 'i', 'o', 'u']));
+        if let Some(stem) = y {
+            add(format!("{stem}ies"), sounds, s);
+            add(format!("{stem}ied"), sounds, ed);
+            add(format!("{word}ing"), sounds, "ɪ ŋ");
+            continue;
+        }
+        let plural = if s == "ᵻ z" && !word.ends_with('e') {
+            "es"
+        } else {
+            "s"
+        };
         add(format!("{word}{plural}"), sounds, s);
         if let Some(stem) = word.strip_suffix('e') {
             add(format!("{word}d"), sounds, ed);
@@ -218,6 +289,11 @@ pub fn more_words(list: &str) -> (String, HashSet<String>) {
         } else {
             add(format!("{word}ed"), sounds, ed);
             add(format!("{word}ing"), sounds, "ɪ ŋ");
+            if doubles(word) {
+                let end = &word[word.len() - 1..];
+                add(format!("{word}{end}ed"), sounds, ed);
+                add(format!("{word}{end}ing"), sounds, "ɪ ŋ");
+            }
         }
     }
     (more, known)
@@ -254,6 +330,37 @@ mod tests {
             assert!(more.lines().any(|l| l == line), "{line}");
         }
         assert!(known.contains("mikuda") && known.contains("open"));
+    }
+
+    #[test]
+    fn endings_that_change_the_spelling_are_known_too() {
+        let list = "copy k ˈ ɑ p i\nplay p l ˈ A\nunpin ʌ n p ˈ ɪ n\n\
+            pin p ˈ ɪ n\npine p ˈ I n\nimage ˈ ɪ m ɪ ʤ";
+        let (more, known) = more_words(list);
+        for line in [
+            "copied k ˈ ɑ p i d",
+            "copies k ˈ ɑ p i z",
+            "copying k ˈ ɑ p i ɪ ŋ",
+            "played p l ˈ A d",
+            "unpinned ʌ n p ˈ ɪ n d",
+            "pined p ˈ I n d",
+            "images ˈ ɪ m ɪ ʤ ᵻ z",
+            "plugins p l ˈ ʌ ɡ ˌ ɪ n z",
+            "github's ɡ ˈ ɪ t h ˌ ʌ b z",
+        ] {
+            assert!(more.lines().any(|l| l == line), "{line}");
+        }
+        assert!(!known.contains("copyed") && !known.contains("plaied"));
+        assert_eq!(speakable("Copied!", &known), "copied!");
+    }
+
+    #[test]
+    fn short_joined_words_are_cut_in_two() {
+        let known = ["sign", "in", "screen", "on", "xq", "zap"]
+            .map(str::to_owned)
+            .into();
+        assert_eq!(speakable("signin onscreen", &known), "sign in on screen");
+        assert_eq!(speakable("zapxq", &known), "z a p x q");
     }
 
     #[test]
