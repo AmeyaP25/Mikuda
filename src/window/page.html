@@ -743,10 +743,13 @@ body.quick .ways button svg { display: none; }
       <section class="part" id="part-privacy">
         <h2>Privacy</h2>
         <div class="card" id="setprivate"></div>
+        <h3>Watch mode</h3>
+        <div class="card" id="setwatch"></div>
         <h3>Memory</h3>
         <div class="card" id="setmemory"></div>
         <div class="card">
           <p><b>Memory.</b> In memory.md in Mikuda's folder on this PC, one fact per line. Edit it in any text editor. Say "remember that …" to add, "forget …" to take out.</p>
+          <p><b>Watch mode.</b> Off until you turn it on. Then the apps, files and web pages you work on, with their times, in watch.jsonl in Mikuda's folder on this PC, for 30 days. Never pictures, typing or what is in a page. Never sent anywhere. "Forget everything" clears it too.</p>
           <p><b>History.</b> The last 200 tasks, in history.jsonl in Mikuda's folder on this PC. Clear it in History, or say "forget everything", which also clears the memory.</p>
           <p><b>Task times.</b> One line per task in task-times.csv in the same folder, so speed is measured. It holds the words of each request. Delete the file to empty it.</p>
           <p><b>Saved steps.</b> In saved-steps.json, kept only after you click Keep. Say "forget the saved steps" to delete them all.</p>
@@ -2456,6 +2459,40 @@ function fillSettings() {
   const privacy = $("setprivate");
   privacy.replaceChildren(privateRow());
   loadMemory();
+  loadWatch();
+}
+
+/* Watch mode: what Mikuda noted you worked on, on this PC only. */
+async function loadWatch() {
+  const box = $("setwatch");
+  const got = await get("watch");
+  box.replaceChildren();
+  if (!got) { box.append(el("p", null, "Mikuda does not answer.")); return; }
+  box.append(switchRow("Watch mode", "Mikuda notes the apps, files and web pages you work on, with no AI, so you can say \"open my last project\" after the PC was off. Private windows, passwords, sign-in and bank pages are left out.", got.on, false, async (on) => {
+    if (await change("watch", on ? "on" : "off") != null) { loadWatch(); }
+  }));
+  if (got.on && got.private) { box.append(el("p", "quiet small", "Private mode is on, so nothing is noted now.")); }
+  const visits = got.visits || [];
+  if (!visits.length) {
+    box.append(el("p", "quiet small", got.on ? "Nothing noted yet. Work for a moment, then look again." : "Nothing noted."));
+    return;
+  }
+  box.append(el("p", "quiet small", "Newest first. Say \"open my last project\", \"open the last video\" or \"where was I\"."));
+  for (const visit of visits) {
+    const line = el("div", "switch");
+    const words = el("span", null, visit.label);
+    words.append(el("br"), el("span", "quiet small", when(visit.from) + " · " + visit.place));
+    const forget = el("button", "danger plain small", "Remove");
+    forget.type = "button";
+    forget.setAttribute("aria-label", "Remove: " + visit.label);
+    forget.addEventListener("click", async () => { if (await change("watch-forget", String(visit.from)) != null) { loadWatch(); } });
+    line.append(words, forget);
+    box.append(line);
+  }
+  const row = el("div", "row");
+  row.style.padding = "10px 0";
+  row.append(sureButton("Clear all", async () => { if (await change("watch-clear") != null) { loadWatch(); } }));
+  box.append(row);
 }
 
 /* Memory: what the user asked Mikuda to remember, in a file on this PC. */

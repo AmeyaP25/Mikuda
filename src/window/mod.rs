@@ -60,6 +60,8 @@ const QUIET: Duration = Duration::from_secs(120);
 const SCREEN: u32 = 960;
 const PAGE: &str = include_str!("page.html");
 /// The looks the page may have.
+/// The most Watch mode lines the window shows.
+const WATCH_SHOWN: usize = 200;
 const THEMES: [&str; 3] = ["system", "light", "dark"];
 /// Spoken when the user tries the voice in the setup.
 const VOICE_TEST: &str = "Hi, I am Mikuda. This is how I sound.";
@@ -254,6 +256,8 @@ pub struct Parts {
     pub web: Arc<Web>,
     /// The last tasks, kept on this PC.
     pub history: Arc<History>,
+    /// What Watch mode noted, kept on this PC.
+    pub trail: Arc<crate::trail::Trail>,
     pub routines: Arc<Routines>,
     /// What Mikuda knows about apps.
     pub skills: Arc<Skills>,
@@ -475,6 +479,7 @@ impl Window {
             ("GET", "routines") => self.routines(),
             ("GET", "skills") => self.skills(),
             ("GET", "memory") => self.memory(),
+            ("GET", "watch") => self.watch(),
             ("GET", "setup") => self.setup(),
             ("GET", "screen") => self.screen(),
             ("GET", face) if face.starts_with("face/") => self.face(&face[5..]),
@@ -819,6 +824,25 @@ impl Window {
         }))
     }
 
+    /// Watch mode: whether it is on, and what it noted, newest first.
+    fn watch(&self) -> Answer {
+        let system = &*self.parts.system;
+        let visits: Vec<Value> = self
+            .parts
+            .trail
+            .all()
+            .iter()
+            .take(WATCH_SHOWN)
+            .map(crate::trail::Visit::view)
+            .collect();
+        Answer::json(&json!({
+            "on": settings::on(system, crate::trail::SETTING) == Some(true),
+            "private": settings::private(system),
+            "count": self.parts.trail.count(),
+            "visits": visits,
+        }))
+    }
+
     /// A picture of the monitor the front window is on, taken now.
     fn screen(&self) -> Answer {
         let system = &self.parts.system;
@@ -1081,6 +1105,34 @@ impl Window {
                 Ok(false) => Answer::text(404, "That is not in the memory any more."),
                 Err(why) => Answer::text(409, &why),
             },
+            ("watch", word @ ("on" | "off")) => {
+                let value = (word == "on").then(|| "true".to_string());
+                let changed = settings::set(&**system, &[(crate::trail::SETTING, value)]);
+                if changed.is_ok() {
+                    let note = if word == "on" {
+                        "Watch mode is on: I note the apps, files and pages you work on, on this PC only."
+                    } else {
+                        "Watch mode is off."
+                    };
+                    self.story.add(Who::Note, note, None);
+                }
+                answered(changed)
+            }
+            ("watch-forget", from) => match from.parse::<u64>() {
+                Ok(from) if self.parts.trail.forget(from, system.calendar()) => {
+                    Answer::text(200, "")
+                }
+                _ => Answer::text(404, "That is not in the list any more."),
+            },
+            ("watch-clear", _) => {
+                let count = self.parts.trail.clear();
+                self.story.add(
+                    Who::Note,
+                    &format!("Watch mode list cleared: {count} lines."),
+                    None,
+                );
+                Answer::text(200, "")
+            }
             ("memory-clear", _) => {
                 let count = self.parts.memory.clear();
                 self.story

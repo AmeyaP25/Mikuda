@@ -1554,6 +1554,9 @@ impl Worker {
         if everything {
             self.history.clear();
             self.memory.clear();
+            if let Some(instant) = &self.instant {
+                instant.forget_trail();
+            }
             if let Some(jobs) = &self.jobs {
                 jobs.forget_kept();
             }

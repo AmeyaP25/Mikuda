@@ -980,3 +980,96 @@ fn a_repeat_is_understood_as_people_say_it() {
         );
     }
 }
+
+/// What Watch mode noted, newest last.
+fn noted(rig: Rig, visits: Vec<crate::trail::Visit>) -> Rig {
+    let trail = Arc::new(crate::trail::Trail::none());
+    for visit in visits {
+        trail.note(visit);
+    }
+    let Rig {
+        desk,
+        screen,
+        guard,
+        instant,
+        _dir,
+        root,
+        drawer,
+    } = rig;
+    Rig {
+        desk,
+        screen,
+        guard,
+        instant: instant.with_trail(trail),
+        _dir,
+        root,
+        drawer,
+    }
+}
+
+fn seen(from: u64, what: crate::trail::What) -> crate::trail::Visit {
+    crate::trail::Visit {
+        from,
+        until: from + 60,
+        app: "notepad".into(),
+        title: "plan.txt - Notepad".into(),
+        what,
+    }
+}
+
+#[test]
+fn the_last_project_opens_again_with_the_usual_checks() {
+    use crate::trail::What;
+    let rig = setup();
+    let plan = rig.select("plan.txt");
+    let rig = noted(
+        rig,
+        vec![
+            seen(100, What::Page("https://youtube.com/watch?v=cats".into())),
+            seen(200, What::File(plan.clone())),
+        ],
+    );
+    assert_eq!(
+        rig.run("open my last project"),
+        Ok("Opened plan.txt.".into())
+    );
+    assert_eq!(*rig.drawer.opened.lock().unwrap(), vec![plan.clone()]);
+    assert!(
+        rig.screen.asked.lock().unwrap().is_empty(),
+        "a text file asks nothing"
+    );
+
+    assert!(rig.run("open the last video").is_ok());
+    assert_eq!(
+        rig.desk.world().opened,
+        vec![Launch::Website("https://youtube.com/watch?v=cats".into())]
+    );
+
+    // A file that is gone is not opened.
+    fs::remove_file(&plan).unwrap();
+    assert!(matches!(
+        rig.run("open my last project"),
+        Err(Trouble::Refused(_))
+    ));
+    assert_eq!(rig.drawer.opened.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_program_from_the_trail_asks_first() {
+    use crate::trail::What;
+    let rig = setup();
+    let program = rig.select("setup.exe");
+    let rig = noted(rig, vec![seen(100, What::File(program))]);
+    assert_eq!(rig.run("open my last project"), Err(Trouble::Ended));
+    assert_eq!(rig.screen.asked.lock().unwrap().len(), 1);
+    assert!(rig.drawer.opened.lock().unwrap().is_empty());
+}
+
+#[test]
+fn with_nothing_noted_it_says_why() {
+    let rig = noted(setup(), Vec::new());
+    let said = rig.run("where was i").unwrap();
+    assert!(said.contains("Watch mode is off"), "{said}");
+    // Without Watch mode at all, it is not an instant command.
+    assert!(setup().instant.understand("open my last project").is_none());
+}

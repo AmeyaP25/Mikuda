@@ -111,6 +111,11 @@ pub enum Command {
     Repeat(super::repeat::Repeat),
     /// Go on with the repeat the user's hand paused.
     Continue,
+    /// Open a file Watch mode noted: see `trail`.
+    Reopen {
+        path: std::path::PathBuf,
+        label: String,
+    },
 }
 
 impl Command {
@@ -696,6 +701,7 @@ pub fn done(command: &Command) -> String {
         Command::File(_) => String::new(),
         Command::Repeat(repeat) => format!("Repeated {}.", repeat.what),
         Command::Continue => "Went on.".into(),
+        Command::Reopen { label, .. } => format!("Opened {label}."),
         Command::Quit { label, .. } => format!("Closed {label}."),
         Command::Window {
             label,

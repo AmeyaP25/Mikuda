@@ -106,6 +106,8 @@ pub struct World {
     pub beeps: u32,
     /// Files, in a temporary folder of the test.
     pub drawer: Option<&'static Drawer>,
+    /// What the system lists as used lately, newest first.
+    pub recent: Vec<PathBuf>,
     pub ours: Vec<String>,
     pub abilities: Abilities,
     /// The pretend safe store for keys.
@@ -213,6 +215,7 @@ impl Pretend {
             microphones: Vec::new(),
             microphone_device: None,
             bin_here: false,
+            recent: Vec::new(),
             folder: None,
             knows_voices: false,
             mac_voice: false,
@@ -610,6 +613,10 @@ impl System for Pretend {
 
     fn files(&self) -> Option<&dyn Files> {
         Some(self.world().drawer?)
+    }
+
+    fn recent_files(&self) -> Vec<PathBuf> {
+        self.world().recent.clone()
     }
 
     fn recycle_bin_here(&self, _file: &Path) -> bool {

@@ -11,6 +11,7 @@ mod names;
 mod native_window;
 mod open;
 mod open_windows;
+mod recent;
 mod room;
 mod screen;
 mod seal;
@@ -289,6 +290,10 @@ impl System for Windows {
 
     fn files(&self) -> Option<&dyn Files> {
         Some(&files::Explorer)
+    }
+
+    fn recent_files(&self) -> Vec<PathBuf> {
+        recent::files()
     }
 
     /// A drive of this PC: not a USB stick, a network drive or a CD.

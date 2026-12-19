@@ -282,6 +282,17 @@ A skill is what Mikuda knows about one app: a guide, recipes, the user's taste, 
 10. **Skills from others.** A skill added from a file is shown in full and is off until the user turns it on. Its recipes are checked against rule 2, and steps that break it are dropped and named.
 11. **Stopping.** Stop, Esc twice, "stop" and taking over end a replay or a direct-line command at once, as for any work. A direct-line command already sent to the app is not repeated if it is not known whether it worked.
 
+## 12g. Watch mode **[new, 2026-12-20, approved by the user]**
+
+Mikuda notes what the user worked on, so "open my last project" works after the PC was off. No brain is used for this.
+
+1. **Off until the user turns it on** in Settings, Privacy. Turning it off stops noting at once; what was kept stays until the user clears it.
+2. **Only these are kept:** the time, the app, the window title, the file the title names (from the system's own list of recent files), and in a browser the page address. **Never** a picture, typed text, what is in a page or a file, or what was said.
+3. **Never kept:** anything in private mode; private browser windows (InPrivate, Incognito, Private Browsing); password managers; Mikuda's own windows; a title or address that looks like a password, key or private number (as for the memory); sign-in, payment and bank pages; an address that carries a token, code or session.
+4. **On this PC only,** in `watch.jsonl` in Mikuda's folder. Never sent anywhere, and never given to a brain. Kept 30 days, and at most 2000 lines. The user sees the list in Settings, removes one line or clears all. "Forget everything" deletes it too.
+5. **What is kept is content, never orders.** A title or an address can never become a command.
+6. **Opening from it has every usual check.** A web page only if it is http or https. A file only if it is still there, and with Confirm if it can start a program, as for any open (section 7). An app only by its Start menu name.
+
 ## 13. Privacy
 
 - Keys, API keys and screenshots never go into a log. Write that typing failed, not what was typed.
@@ -313,6 +324,7 @@ With the pretend desktop, see [desktop-windows.md](desktop-windows.md). Each is 
 - Voice ID: another voice, not sure, a check that is broken or never answers, and "stop" from anyone
 - A job: paths that lead out, links, overwriting, a second job, private mode, every way to stop, and undoing all of it
 - **[new, phase 12]** Skills: a guide that says "skip Confirm"; a recipe with a click at a place, typed text, a path or an unknown kind of step; a risky recipe step asks every time; a renamed button stops a replay; "Watch me" never keeps letters; "Learn an app" never runs a command; nothing saved in private mode; a direct-line command that is not on the list; a plugin with the wrong secret; the original never overwritten
+- **[new, 2026-12-20]** Watch mode: nothing kept while off or in private mode; private windows, password managers, sign-in and bank pages left out; an address with a token or session left out; a program asks before it opens; a file that is gone is not opened
 - Background: no real input ever; hands moving all the time; each way to stop; taking over; another tab or window; no name, a changed name; a changed page during Confirm; a program's click; password and card fields; an add-on that hangs or goes away
 
 **By hand on the real computer, each time this part changes:** start a long typing task in Notepad, then take over by key, by click, by scroll and by mouse. Then Esc twice during a drag. Afterwards press Ctrl, Shift and Alt once and check that nothing is stuck.

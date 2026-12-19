@@ -24,6 +24,7 @@ use crate::{
     act::{self, Action, Request},
     guard::{Guard, Ticket, Trouble},
     system::{Launch, System, WindowAction},
+    trail::{self, Trail, Want, What},
 };
 use actions::{Kept, Undone};
 use files::Ask;
@@ -81,6 +82,8 @@ pub struct Instant {
     busy: Arc<AtomicBool>,
     /// A repeat the user's hand paused.
     paused: Mutex<Option<Going>>,
+    /// What Watch mode noted, for "open my last project".
+    trail: Option<Arc<Trail>>,
 }
 
 impl Instant {
@@ -103,6 +106,20 @@ impl Instant {
             fresh: Mutex::default(),
             began: Mutex::default(),
             paused: Mutex::default(),
+            trail: None,
+        }
+    }
+
+    /// With what Watch mode noted.
+    pub fn with_trail(mut self, trail: Arc<Trail>) -> Self {
+        self.trail = Some(trail);
+        self
+    }
+
+    /// "Forget everything" deletes it too.
+    pub fn forget_trail(&self) {
+        if let Some(trail) = &self.trail {
+            trail.clear();
         }
     }
 
@@ -115,6 +132,11 @@ impl Instant {
         // A clear Bangla command is read as the English one.
         let english = bangla::english(request);
         let request = english.as_deref().unwrap_or(request);
+        if let Some(trail) = &self.trail
+            && let Some(want) = trail::asked(&words::words(request))
+        {
+            return Some(Order::Command(self.reopening(trail, want)));
+        }
         // Before timers: "set a timer for scroll every 10s" is a repeat.
         if let Some(read) = repeat::parse(&words::words(request)) {
             return Some(Order::Command(match read {
@@ -127,6 +149,62 @@ impl Instant {
         }
         self.around(|around| words::parse(request, around))
             .map(Order::Command)
+    }
+
+    /// What to open again from what Watch mode noted. Titles and addresses
+    /// are only shown and opened, never read as orders.
+    fn reopening(&self, trail: &Trail, want: Want) -> Command {
+        let Some(visit) = trail.last(want) else {
+            let why = if !trail::on(&*self.system) && trail.count() == 0 {
+                "Watch mode is off, so I do not know what you worked on. Turn it on in Settings, Privacy."
+            } else {
+                match want {
+                    Want::Video => "I have not seen you watch a video yet.",
+                    Want::Page => "I have not seen you on a web page yet.",
+                    Want::Project | Want::Any => "I have not seen you work on anything yet.",
+                }
+            };
+            return Command::Say(why.into());
+        };
+        let label = visit.label();
+        match &visit.what {
+            What::File(path) => Command::Reopen {
+                path: path.clone(),
+                label,
+            },
+            What::Page(address) => Command::Open {
+                launch: Launch::Website(address.clone()),
+                label,
+            },
+            What::App => {
+                let apps = self.apps.get().map_or(&[][..], Vec::as_slice);
+                match trail::app_launch(&visit, apps) {
+                    Some(launch) => Command::Open { launch, label },
+                    None => Command::Say(format!(
+                        "Last you worked in {label}, but I cannot find it in the Start menu."
+                    )),
+                }
+            }
+        }
+    }
+
+    /// Open a file Watch mode noted, if it is still there. As any open: a
+    /// file that can start a program asks first.
+    fn reopen(&self, ticket: Ticket, path: std::path::PathBuf) -> Result<String, Trouble> {
+        if self.system.files().is_none() {
+            return refused("Opening files is not built on this system yet.");
+        }
+        if self.busy.load(Ordering::Relaxed) {
+            return refused("I am still finishing the last file action.");
+        }
+        let name = actions::names([&path].into_iter());
+        if !path.exists() {
+            return refused(&format!(
+                "{name} is not there any more, so I did not open it."
+            ));
+        }
+        let plan = actions::Plan::new(actions::Op::Open(vec![path]), format!("Opened {name}."));
+        self.carry_out(ticket, plan, true)
     }
 
     /// The app a longer request begins with, and its name.
@@ -163,6 +241,7 @@ impl Instant {
             Order::Timer(ask) => Ok(self.timers.handle(ask)),
             Order::Command(Command::Say(answer)) => Ok(answer),
             Order::Command(Command::File(ask)) => self.files(ticket, ask),
+            Order::Command(Command::Reopen { path, .. }) => self.reopen(ticket, path),
             Order::Command(Command::Repeat(repeat)) => self.repeat(
                 ticket,
                 Going {
@@ -362,7 +441,11 @@ impl Instant {
                 }
                 return Ok(self.closed(ticket, &ids, done));
             }
-            Command::Say(_) | Command::File(_) | Command::Repeat(_) | Command::Continue => {}
+            Command::Say(_)
+            | Command::File(_)
+            | Command::Reopen { .. }
+            | Command::Repeat(_)
+            | Command::Continue => {}
         }
         Ok(done)
     }

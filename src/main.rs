@@ -27,6 +27,7 @@ mod settings;
 mod skills;
 mod speed;
 mod system;
+mod trail;
 mod trial;
 mod ui;
 mod voice;

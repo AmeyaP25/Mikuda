@@ -457,6 +457,11 @@ pub trait System: Send + Sync {
     fn recycle_bin_here(&self, _file: &Path) -> bool {
         false
     }
+    /// Files and folders the system lists as used lately, newest first.
+    /// Empty where it keeps no such list.
+    fn recent_files(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
     /// `None` where file actions are not built.
     fn files(&self) -> Option<&dyn Files> {
         None

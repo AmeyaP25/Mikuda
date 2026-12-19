@@ -189,6 +189,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     let service = Service::new(guard.clone(), Arc::new(panel.clone()));
     let story: Arc<Story> = panel.story().clone();
     let history = Arc::new(History::new(&*system));
+    let trail = Arc::new(crate::trail::Trail::new(&*system));
     // The way of working chosen last time.
     let way = settings::get(&*system, "way");
     let answer_only = Arc::new(AtomicBool::new(false));
@@ -217,7 +218,14 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     if mode.works() {
         ui.answers = true;
         let timers = Arc::new(Timers::new(system.clone()));
-        let instant = Arc::new(Instant::new(guard.clone(), system.clone(), timers.clone()));
+        let instant = Arc::new(
+            Instant::new(guard.clone(), system.clone(), timers.clone()).with_trail(trail.clone()),
+        );
+        {
+            // Watch mode: notes nothing until the user turns it on.
+            let (system, trail, over) = (system.clone(), trail.clone(), over.clone());
+            thread::spawn(move || crate::trail::follow(system, trail, over));
+        }
         {
             let (system, guard, panel, over) =
                 (system.clone(), guard.clone(), panel.clone(), over.clone());
@@ -291,6 +299,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             jobs: mode.works().then(|| jobs.clone()),
             web: service.web().clone(),
             history: history.clone(),
+            trail: trail.clone(),
             routines: routines.clone(),
             skills: skills.clone(),
             memory: memory.clone(),
