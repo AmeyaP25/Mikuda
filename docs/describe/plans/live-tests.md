@@ -237,3 +237,6 @@ Use `target\release\mikuda.exe app` with Claude Code chosen. Chrome must be inst
 | 126 | Say "৫ মিনিটের টাইমার দাও", then "কত সময় বাকি", then "একটা চিঠি লিখে দাও" | The timer is set and told in Bangla; the letter goes to the brain, and nothing is typed by itself | ⬜ |
 | 127 | Figma open with a reference picture: "draw a clock like the reference" | The brain plans it from one look; the numbers, ticks and hands go in with few answers (task-times.csv: replies about 3 to 5, all well under the 100.5 s and 23 replies before). Move the Figma window while it works: it stops and looks again | ⬜ |
 | 128 | In Figma: "remove the clock", then "undo" | It is removed with no Confirm box, and comes back with undo. In Notepad, Delete still asks | ⬜ |
+| 129 | In Figma, with a picture of a dashboard on the canvas: "copy this dashboard" | It measures the picture, makes a frame of a desktop size, puts a colour sheet above it, then pastes the design as SVG in one go. The layers can be changed; colours, lines and text sizes match. Note whether the texts are real text | ⬜ |
+| 130 | Same picture: "make a new design based on this" | The same layout, spacing and colours, with other content; as fast as 129 | ⬜ |
+| 131 | In Figma: "make all the lines of the clock thicker" | The lines are chosen together with shift+click and changed once | ⬜ |

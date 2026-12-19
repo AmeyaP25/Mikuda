@@ -1886,3 +1886,68 @@ fn steps_may_be_written_short() {
         }
     }
 }
+
+#[test]
+fn shift_is_held_for_a_click_and_let_go() {
+    use crate::input::{Button, Key};
+    let rig = rig();
+    let look = hands::read("look", &json!({}));
+    rig.hands.run(rig.ticket, look).unwrap();
+    let steps = json!({"action": "steps", "picture": 1, "steps": [
+        "click 0.3 0.3 Line 1",
+        "shift+click 0.3 0.4 Line 2",
+    ]});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("act", &steps))
+        .unwrap();
+    assert!(!answer.failed, "{}", answer.text);
+    let sent: Vec<Input> = rig
+        .desk
+        .world()
+        .sent
+        .iter()
+        .map(|(_, input)| *input)
+        .filter(|input| !matches!(input, Input::MoveTo(..)))
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            Input::ButtonDown(Button::Left),
+            Input::ButtonUp(Button::Left),
+            Input::KeyDown(Key::Shift),
+            Input::ButtonDown(Button::Left),
+            Input::ButtonUp(Button::Left),
+            Input::KeyUp(Key::Shift),
+        ]
+    );
+    for held in ["Alt", "Win", "Delete"] {
+        let click = json!({"action": "click", "picture": 1, "x": 0.5, "y": 0.5, "name": "Line", "held": held});
+        assert!(hands::read("act", &click).is_err(), "{held}");
+    }
+}
+
+#[test]
+fn measuring_gives_numbers_and_no_picture() {
+    let rig = rig();
+    let measure = json!({"measure": ["0.5 0.5", "0.1 0.1 0.4 0.4"]});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("look", &measure))
+        .unwrap();
+    assert!(answer.pictures.is_empty());
+    assert!(
+        answer.text.contains("- 0.5 0.5: colour "),
+        "{}",
+        answer.text
+    );
+    assert!(answer.text.contains("100%"), "{}", answer.text);
+    for wrong in [
+        json!({"measure": []}),
+        json!({"measure": ["2 2"]}),
+        json!({"measure": [5]}),
+        json!({"measure": ["0.5 0.5"], "monitor": "all"}),
+    ] {
+        assert!(hands::read("look", &wrong).is_err(), "{wrong}");
+    }
+}

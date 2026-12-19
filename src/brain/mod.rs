@@ -430,6 +430,11 @@ fn about(acts: bool) -> String {
          step, click a thing that has a name by its name alone; give each step that changes the page or window \
          an expect with a few words of the title or of something that should then show, so \
          Mikuda checks it without asking you. Field contents are never read, so do not expect them.\n\
+         - To copy a design or match one, measure it: look with measure gives exact colours, \
+         sizes and how thick lines and letters are, for up to 40 places at once. Never guess \
+         a colour or a thickness.\n\
+         - Do not stop to ask whether to go on with what was asked. When one way does not work, \
+         undo it and try another at once; ask only when you need an answer to continue.\n\
          - For a drawing or a design, plan the whole of it from one look at the reference and \
          the canvas: work out every place yourself (such as the 12 numbers around a clock \
          face, every tick and both hands) and send it all in one act with steps, up to 50, \
@@ -1017,6 +1022,12 @@ impl Worker {
         // was cut off is never simple.
         let quick = matches!(choice, Choice::Claude | Choice::ClaudeCode)
             && unfinished.is_none()
+            && !quick::goes_on(request)
+            // In a design app even short requests need a good eye.
+            && !self
+                .system
+                .front()
+                .is_some_and(|front| crate::risk::design_app(&front.app, &front.title))
             && quick::simple(request);
         let mut hands = Hands::new(
             self.guard.clone(),
@@ -1531,6 +1542,7 @@ impl Worker {
                 button: Button::Left,
                 times: 1,
                 name: name.clone(),
+                held: Vec::new(),
             },
             picture: Some(glance.shot.id),
             reason: format!("The user asked for \"{shown}\"."),

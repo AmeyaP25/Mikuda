@@ -14,6 +14,7 @@ mod jpeg;
 mod keys;
 mod live;
 mod mcp;
+mod measure;
 mod memory;
 mod notes;
 mod risk;

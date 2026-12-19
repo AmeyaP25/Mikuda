@@ -451,6 +451,7 @@ impl Hands {
     ) -> Result<Answer, Trouble> {
         let size = self.picture_size();
         match call {
+            Call::Measure { .. } => refused("Measuring does not work in Background."),
             Call::Look { size: wanted, .. } => {
                 if let Some(wanted) = wanted {
                     self.size
@@ -531,6 +532,7 @@ impl Hands {
                                 button,
                                 times,
                                 name: thing.name.split_whitespace().collect::<Vec<_>>().join(" "),
+                                held: Vec::new(),
                             }
                         }),
                     }
@@ -734,11 +736,15 @@ impl Hands {
                     _ => self.web_do(ticket, behind, "hover", json!({"x": x, "y": y})),
                 }
             }
+            Action::Click { held, .. } if !held.is_empty() => Err(Trouble::Refused(
+                "In Background no key can be held for a click.".into(),
+            )),
             Action::Click {
                 at,
                 button,
                 times,
                 name,
+                ..
             } => {
                 let (shot, url) = behind.shot(picture)?;
                 let (x, y) = shot.monitor.place(at.0, at.1);

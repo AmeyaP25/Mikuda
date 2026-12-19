@@ -279,8 +279,10 @@ pub fn told(action: &Action, window: Option<&str>) -> String {
             name,
             button,
             times,
+            held,
             ..
         } => {
+            let keys: String = held.iter().map(|key| format!("{key:?}+")).collect();
             let how = match (button, times) {
                 (crate::input::Button::Right, _) => "Right-click",
                 (crate::input::Button::Middle, _) => "Middle-click",
@@ -288,7 +290,7 @@ pub fn told(action: &Action, window: Option<&str>) -> String {
                 (_, 3) => "Triple-click",
                 _ => "Click",
             };
-            format!("{how} {}", quote(name))
+            format!("{keys}{how} {}", quote(name))
         }
         Action::Drag { name, .. } => format!("Drag {}", quote(name)),
         Action::Scroll { steps, .. } => {
@@ -382,6 +384,7 @@ mod tests {
             button: Button::Left,
             times: 1,
             name: "Funny   Cats\nCompilation".into(),
+            held: Vec::new(),
         };
         assert_eq!(words(&click).0, "Clicking \"Funny Cats Compilation\"");
         let long = Action::Type("x".repeat(100));
@@ -414,6 +417,7 @@ mod tests {
             button: Button::Left,
             times: 2,
             name: "Report.docx".into(),
+            held: Vec::new(),
         };
         assert_eq!(told(&click, None), "Double-click \"Report.docx\"");
         assert_eq!(told(&Action::Keys("Ctrl+T".into()), None), "Press Ctrl+T");

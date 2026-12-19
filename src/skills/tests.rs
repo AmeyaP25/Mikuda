@@ -185,3 +185,41 @@ fn parts_keep_their_order_and_size() {
     assert!(small.chars().count() <= 30);
     assert!(small.starts_with("Intro."));
 }
+
+#[test]
+fn an_unchanged_old_guide_is_renewed_and_a_changed_one_is_kept() {
+    let (_dir, desk) = folder();
+    let skills = Skills::new(&desk);
+    let guide = skills.folder().unwrap().join("figma").join(GUIDE);
+    fs::write(&guide, "My own way of working.").unwrap();
+    Skills::new(&desk);
+    assert_eq!(
+        fs::read_to_string(&guide).unwrap(),
+        "My own way of working."
+    );
+    // One that came with an older version is known by its sum.
+    let old = Ready {
+        id: "x",
+        name: "X",
+        apps: &[],
+        titles: &[],
+        design: false,
+        guide: "",
+        former: &["2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"],
+    };
+    assert!(old.was("hello"));
+    assert!(!old.was("hello there"));
+}
+
+#[test]
+fn copying_a_reference_gets_the_way_to_do_it_and_the_tools_always_go() {
+    let (_dir, desk) = folder();
+    let skills = Skills::new(&desk);
+    skills.turn("figma", true).unwrap();
+    let front = pretend::front("1", "figma");
+    let copy = skills.in_words(&front, "copy this dashboard").unwrap();
+    assert!(copy.contains("Colour sheet"), "{copy}");
+    let clock = skills.in_words(&front, "create a new clock").unwrap();
+    assert!(clock.contains("O ellipse"), "{clock}");
+    assert!(clock.contains("SVG"), "{clock}");
+}

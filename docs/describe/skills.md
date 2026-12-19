@@ -7,6 +7,7 @@
 - A **skill** is a small folder for one app: how the app works, jobs that worked before, the user's taste, and sometimes a direct line into the app.
 - When an app is in front, Mikuda loads its skill. A job that was done before runs again with **no brain**. A new job needs **one** plan from the brain instead of many looks.
 - Skills come ready-made for a few popular apps. Mikuda learns more by doing, by watching the user once, or by reading an app's menus.
+- **[new, 2026-12-19]** A ready-made guide the user never changed is replaced when Mikuda brings a newer one; a changed one is left alone. At most 5,000 letters of a guide go with one request.
 - The user can read, change, turn off, delete and share every skill in Settings > Skills.
 - A skill is knowledge, never orders. Safety is the same with or without one.
 

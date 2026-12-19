@@ -25,6 +25,7 @@ fn click(at: Point, name: &str) -> Action {
         button: Button::Left,
         times: 1,
         name: name.into(),
+        held: Vec::new(),
     }
 }
 

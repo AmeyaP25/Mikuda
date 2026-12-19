@@ -17,6 +17,7 @@ use crate::{
     input::{Button, Key, combination},
     instant::direct,
     jpeg, live,
+    measure::{self, Spot},
     notes::Notes,
     routines,
     screen::Rect,
@@ -95,6 +96,11 @@ pub enum Call {
     Look {
         which: Which,
         size: Option<u32>,
+    },
+    /// Exact colours and sizes on the screen as it is now.
+    Measure {
+        which: Which,
+        spots: Vec<Spot>,
     },
     Act {
         action: Action,
@@ -210,6 +216,11 @@ pub fn tools(names: &[&str]) -> Vec<(&'static str, &'static str, Value)> {
                 json!({
                     "monitor": part("string", "A monitor's number such as \"1\", or \"all\". Leave out for the one with the front window."),
                     "size": part("integer", "Longest side of the picture in pixels, 256 or more. Smaller is faster. Use 1568 when the job is about how something looks."),
+                    "measure": {
+                        "type": "array",
+                        "description": "Instead of a picture, get exact numbers in real pixels for up to 40 places of the newest picture. A point \"0.512 0.300\" gives its colour and how thick the line or shape there is. An area \"0.1 0.2 0.4 0.5\" (left, top, right, bottom) gives its main colours with their share, and the size and line thickness of what is drawn on its background, such as the height of a text and how bold it is.",
+                        "items": {"type": "string"},
+                    },
                 }),
                 json!([]),
             ),
@@ -244,6 +255,7 @@ pub fn tools(names: &[&str]) -> Vec<(&'static str, &'static str, Value)> {
                     "name": part("string", "The real label of what is clicked or dragged, in a few words."),
                     "button": {"type": "string", "enum": ["left", "right", "middle"], "description": "Left if left out."},
                     "times": part("integer", "Clicks: 1, 2 or 3."),
+                    "held": part("string", "For a click with x, y: Shift or Ctrl, held down to choose more than one thing."),
                     "steps": part("integer", "Scroll steps. Up is positive, down is negative."),
                     "keys": part("string", "One combination, such as Ctrl+L."),
                     "text": part("string", "What to type or paste, in any language."),
@@ -253,7 +265,7 @@ pub fn tools(names: &[&str]) -> Vec<(&'static str, &'static str, Value)> {
                     "reason": part("string", "Why, and what should happen, in a few words."),
                     "steps": {
                         "type": "array",
-                        "description": "For steps: the actions in order, each with the same parts as here but no picture and no steps, and if wanted \"expect\". Example: [{\"action\": \"website\", \"target\": \"https://www.youtube.com/results?search_query=cats\", \"expect\": \"cats YouTube\"}, {\"action\": \"click\", \"name\": \"Funny Cats Compilation\", \"expect\": \"Funny Cats Compilation\"}]. A step with no expect may be one short line instead, which is quicker to write: \"keys l\", \"type 12\", \"click 0.512 0.300 canvas\", \"click Save\" (by name), \"dclick 0.5 0.3 Layer\", \"rclick 0.5 0.3 canvas\", \"drag 0.430 0.281 0.430 0.309 canvas\", \"move 0.5 0.5\", \"scroll 0.5 0.5 -3\", \"wait 200\".",
+                        "description": "For steps: the actions in order, each with the same parts as here but no picture and no steps, and if wanted \"expect\". Example: [{\"action\": \"website\", \"target\": \"https://www.youtube.com/results?search_query=cats\", \"expect\": \"cats YouTube\"}, {\"action\": \"click\", \"name\": \"Funny Cats Compilation\", \"expect\": \"Funny Cats Compilation\"}]. A step with no expect may be one short line instead, which is quicker to write: \"keys l\", \"type 12\", \"click 0.512 0.300 canvas\", \"click Save\" (by name), \"dclick 0.5 0.3 Layer\", \"rclick 0.5 0.3 canvas\", \"shift+click 0.045 0.665 Line 17\" (to choose one more; needs x, y), \"drag 0.430 0.281 0.430 0.309 canvas\", \"move 0.5 0.5\", \"scroll 0.5 0.5 -3\", \"wait 200\".",
                         "items": {"anyOf": [{"type": "object"}, {"type": "string"}]},
                     },
                 }),
@@ -403,7 +415,7 @@ pub fn read(tool: &str, input: &Value) -> Result<Call, String> {
     });
     match tool {
         "look" => {
-            parts.only("look", &["monitor", "size"])?;
+            parts.only("look", &["monitor", "size", "measure"])?;
             let which = match parts.maybe_text("monitor")? {
                 None => Which::Front,
                 Some("all") => Which::All,
@@ -418,6 +430,20 @@ pub fn read(tool: &str, input: &Value) -> Result<Call, String> {
                 Some(size @ 256..=16_384) => Some(size as u32),
                 Some(_) => return Err("The size must be 256 or more.".into()),
             };
+            if let Some(list) = parts.get("measure") {
+                let list = list
+                    .as_array()
+                    .filter(|list| (1..=measure::SPOTS_AT_MOST).contains(&list.len()))
+                    .ok_or("Give \"measure\" as a list of 1 to 40 places.")?;
+                if which == Which::All {
+                    return Err("Measure on one monitor at a time.".into());
+                }
+                let spots = list
+                    .iter()
+                    .map(|spot| Spot::read(spot.as_str().unwrap_or_default()))
+                    .collect::<Result<_, _>>()?;
+                return Ok(Call::Measure { which, spots });
+            }
             Ok(Call::Look { which, size })
         }
         "act" => read_act(&parts),
@@ -552,8 +578,11 @@ fn written(line: &str) -> Result<Map<String, Value>, String> {
                 json!(number(0).ok_or("\"wait\" needs a number of ms.")?.round() as i64),
             );
         }
-        "click" | "dclick" | "rclick" => {
+        "click" | "dclick" | "rclick" | "shift+click" | "ctrl+click" => {
             put("action", json!("click"));
+            if let Some(held) = verb.strip_suffix("+click") {
+                put("held", json!(held));
+            }
             if verb == "dclick" {
                 put("times", json!(2));
             }
@@ -592,7 +621,8 @@ fn written(line: &str) -> Result<Map<String, Value>, String> {
         }
         _ => {
             return Err(format!(
-                "A short step begins with keys, type, paste, click, dclick, rclick, drag, \
+                "A short step begins with keys, type, paste, click, dclick, rclick, \
+                 shift+click, ctrl+click, drag, \
                  move, scroll or wait, not \"{verb}\"."
             ));
         }
@@ -638,6 +668,7 @@ fn read_step(step: &Parts) -> Result<Step, String> {
             button,
             times,
             name: name.clone(),
+            held: Vec::new(),
         };
         if let Err(Trouble::Refused(why)) = act::check(&click) {
             return Err(why);
@@ -673,7 +704,7 @@ fn button(parts: &Parts) -> Result<Button, String> {
 fn read_one(parts: &Parts, what: &str, extra: &[&str]) -> Result<(Action, String), String> {
     let allowed: &[&str] = match what {
         "move" => &["x", "y"],
-        "click" => &["x", "y", "name", "button", "times"],
+        "click" => &["x", "y", "name", "button", "times", "held"],
         "drag" => &["x", "y", "to_x", "to_y", "name"],
         "scroll" => &["x", "y", "steps"],
         "keys" => &["keys"],
@@ -703,6 +734,10 @@ fn read_one(parts: &Parts, what: &str, extra: &[&str]) -> Result<(Action, String
             button: button(parts)?,
             times: u8::try_from(parts.whole("times")?.unwrap_or(1)).unwrap_or(0),
             name: named()?,
+            held: match parts.maybe_text("held")? {
+                None => Vec::new(),
+                Some(keys) => combination(keys)?,
+            },
         },
         "drag" => Action::Drag {
             from: parts.point("x", "y")?,
@@ -1095,8 +1130,9 @@ impl Hands {
                 name,
                 button,
                 times,
+                held,
                 ..
-            } => {
+            } if held.is_empty() => {
                 let mut click = json!({"action": "click", "name": name});
                 match button {
                     Button::Left => {}
@@ -1241,6 +1277,22 @@ impl Hands {
                 answer.text += "\n";
                 answer.text += &open_windows(&self.guard);
                 Ok(answer)
+            }
+            Call::Measure { which, spots } => {
+                act::leave_own(&self.guard, ticket)?;
+                self.display.step(&live::now(None, "Measuring"));
+                let number = match which {
+                    Which::One(number) => Some(number),
+                    _ => None,
+                };
+                let seen = act::look_at(&self.guard, ticket, number)?;
+                Ok(Answer::said(format!(
+                    "Measured on the screen as it is now, in real pixels (the monitor is {} by \
+                     {}):\n{}",
+                    seen.picture.width,
+                    seen.picture.height,
+                    measure::tell(&seen.picture, &spots)
+                )))
             }
             Call::Act {
                 action,
@@ -1495,6 +1547,7 @@ impl Hands {
                                 button,
                                 times,
                                 name: thing.name.split_whitespace().collect::<Vec<_>>().join(" "),
+                                held: Vec::new(),
                             }
                         }
                         Err(why) => {

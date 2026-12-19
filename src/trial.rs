@@ -184,6 +184,7 @@ fn notepad(guard: &Guard, ticket: Ticket, what: &str) -> Result<(), Trouble> {
         button: Button::Left,
         times: 1,
         name: "Text editor".into(),
+        held: Vec::new(),
     })?;
     let line = "Hello from Mikuda. বাংলা 😀 ";
     match what {

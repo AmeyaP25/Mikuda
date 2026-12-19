@@ -54,6 +54,8 @@ pub enum Action {
         times: u8,
         /// What is being clicked, in a few words.
         name: String,
+        /// Shift or Ctrl, held down meanwhile: to choose more than one thing.
+        held: Vec<Key>,
     },
     Drag {
         from: Point,
@@ -120,6 +122,11 @@ pub fn check(action: &Action) -> Result<(), Trouble> {
         Action::Click { times, .. } if !(1..=3).contains(times) => {
             refused("Click 1, 2 or 3 times.")
         }
+        Action::Click { held, .. }
+            if !held.iter().all(|key| matches!(key, Key::Shift | Key::Ctrl)) =>
+        {
+            refused("Only Shift and Ctrl can be held for a click.")
+        }
         Action::Scroll { steps: 0, .. } => refused("Scroll at least 1 step."),
         Action::Scroll { steps, .. } if steps.unsigned_abs() > 100 => {
             refused("Scroll at most 100 steps.")
@@ -140,8 +147,12 @@ pub fn sameness(action: &Action) -> Option<Sameness> {
         Action::Look | Action::Wait(_) => return None,
         Action::Move(at) => ("move".to_string(), Some(*at)),
         Action::Click {
-            at, button, times, ..
-        } => (format!("click {button:?} {times}"), Some(*at)),
+            at,
+            button,
+            times,
+            held,
+            ..
+        } => (format!("click {button:?} {times} {held:?}"), Some(*at)),
         Action::Drag { from, to, .. } => (format!("drag {to:?}"), Some(*from)),
         Action::Scroll { at, steps } => (format!("scroll {steps}"), Some(*at)),
         other => (format!("{other:?}"), None),
@@ -561,14 +572,25 @@ fn perform(
     match action {
         Action::Look | Action::Wait(_) => Ok(()),
         Action::Move(_) => glide(guard, ticket, monitors, targets[0], pace),
-        Action::Click { button, times, .. } => {
+        Action::Click {
+            button,
+            times,
+            held,
+            ..
+        } => {
             glide(guard, ticket, monitors, targets[0], pace)?;
             same_front()?;
+            for key in held {
+                guard.send(ticket, Input::KeyDown(*key))?;
+            }
             for _ in 0..*times {
                 guard.send(ticket, Input::ButtonDown(*button))?;
                 guard.wait(ticket, Duration::from_millis(20))?;
                 guard.send(ticket, Input::ButtonUp(*button))?;
                 guard.wait(ticket, Duration::from_millis(60))?;
+            }
+            for key in held.iter().rev() {
+                guard.send(ticket, Input::KeyUp(*key))?;
             }
             Ok(())
         }

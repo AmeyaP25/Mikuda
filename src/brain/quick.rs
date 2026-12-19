@@ -58,6 +58,17 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether it only says to go on with what was talked about, such as "Okay,
+/// go ahead". How hard that is, these words do not tell.
+pub fn goes_on(request: &str) -> bool {
+    const WORDS: [&str; 16] = [
+        "ok", "okay", "yes", "yeah", "sure", "please", "go", "ahead", "on", "do", "it", "continue",
+        "proceed", "again", "try", "now",
+    ];
+    let words = words(request);
+    !words.is_empty() && words.iter().all(|word| WORDS.contains(&word.as_str()))
+}
+
 /// Whether the quick model may do this request.
 pub fn simple(request: &str) -> bool {
     let words = words(request);
@@ -93,6 +104,16 @@ mod tests {
             "open the first 2 videos",
         ] {
             assert!(simple(request), "{request}");
+        }
+    }
+
+    #[test]
+    fn only_going_on_is_known() {
+        for request in ["Okay, go ahead", "yes", "continue", "try again"] {
+            assert!(goes_on(request), "{request}");
+        }
+        for request in ["", "go to gmail.com", "open youtube"] {
+            assert!(!goes_on(request), "{request}");
         }
     }
 

@@ -139,7 +139,11 @@ impl Hands {
         let told = match (action, &real) {
             (
                 Action::Click {
-                    at, button, times, ..
+                    at,
+                    button,
+                    times,
+                    held,
+                    ..
                 },
                 Some(real),
             ) => live::told(
@@ -148,6 +152,7 @@ impl Hands {
                     button: *button,
                     times: *times,
                     name: real.clone(),
+                    held: held.clone(),
                 },
                 None,
             ),
@@ -379,6 +384,7 @@ impl Hands {
                                 button,
                                 times,
                                 name: thing.name.split_whitespace().collect::<Vec<_>>().join(" "),
+                                held: Vec::new(),
                             }
                         }
                         // Show only: what is not on the screen yet is named.

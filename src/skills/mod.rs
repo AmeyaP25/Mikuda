@@ -13,6 +13,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::{memory, settings, system::Front, system::System};
 
@@ -27,7 +28,7 @@ const TASTE: &str = "taste.md";
 /// put down again.
 const PUT_DOWN: &str = "ready-made.json";
 /// Most of a guide sent with one request, in characters.
-const SENT_AT_MOST: usize = 2_500;
+const SENT_AT_MOST: usize = 5_000;
 /// Most of a guide or a taste kept, in characters.
 pub const KEPT_AT_MOST: usize = 12_000;
 /// Browsers, whose tabs are told apart by their title.
@@ -43,6 +44,18 @@ struct Ready {
     titles: &'static [&'static str],
     design: bool,
     guide: &'static str,
+    /// SHA-256 of guides that came with older versions. One the user never
+    /// changed is replaced by the new one; a changed one is left alone.
+    former: &'static [&'static str],
+}
+
+impl Ready {
+    /// Whether `guide` is one that came with an older version, unchanged.
+    fn was(&self, guide: &str) -> bool {
+        let sum = Sha256::digest(guide.replace('\r', "").as_bytes());
+        let sum: String = sum.iter().map(|byte| format!("{byte:02x}")).collect();
+        self.former.contains(&sum.as_str())
+    }
 }
 
 const READY: [Ready; 3] = [
@@ -53,6 +66,7 @@ const READY: [Ready; 3] = [
         titles: &["– figma", "- figma"],
         design: true,
         guide: include_str!("ready/figma.md"),
+        former: &["015ddbe1a814f7d6c018c10862ee6a1938a01ad89a4019d94916579cce5b6f18"],
     },
     Ready {
         id: "photoshop",
@@ -61,6 +75,7 @@ const READY: [Ready; 3] = [
         titles: &[],
         design: true,
         guide: include_str!("ready/photoshop.md"),
+        former: &[],
     },
     Ready {
         id: "google-sheets",
@@ -69,6 +84,7 @@ const READY: [Ready; 3] = [
         titles: &["- google sheets"],
         design: false,
         guide: include_str!("ready/google-sheets.md"),
+        former: &[],
     },
 ];
 
@@ -168,6 +184,11 @@ impl Skills {
         let mut changed = false;
         for ready in &READY {
             if done.iter().any(|id| id == ready.id) {
+                let guide = folder.join(ready.id).join(GUIDE);
+                if fs::read_to_string(&guide).is_ok_and(|old| ready.was(&old)) {
+                    // Not renewed only means it is tried again next time.
+                    let _ = fs::write(&guide, ready.guide);
+                }
                 continue;
             }
             let skill = Skill {
