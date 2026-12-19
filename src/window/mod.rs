@@ -27,7 +27,8 @@ use tiny_skia::{Color, Pixmap};
 use crate::{
     brain::{self, Choice, Showing},
     character::face::{Face, Mood, character},
-    guard::{Guard, State},
+    control_check,
+    guard::{Display, Guard, State},
     history::History,
     jpeg,
     keys::{self, Found, Key},
@@ -682,6 +683,10 @@ impl Window {
             "shared": settings::get(system, "shared").as_deref() == Some("screen"),
             "microphone": system.microphone_allowed(),
             "input": system.input_allowed(),
+            "screen": system.screen_allowed(),
+            "control": system.control_allowed(),
+            "controlTest": system.control_checked(),
+            "acts": self.parts.guard.may_act(),
             "voice": {
                 "ready": self.parts.controls.is_some(),
                 "speaks": system.speaks(),
@@ -862,6 +867,12 @@ impl Window {
             }
             ("input-settings", _) => {
                 return answered(system.open_input_settings());
+            }
+            ("screen-settings", _) => {
+                return answered(system.open_screen_settings());
+            }
+            ("control-settings", _) => {
+                return answered(system.open_control_settings());
             }
             _ => {}
         }
@@ -1215,6 +1226,35 @@ impl Window {
                     return Answer::text(409, "I cannot speak here yet.");
                 }
                 self.parts.panel.announce(VOICE_TEST);
+                Answer::text(200, "")
+            }
+            ("control-test", _) => {
+                if system.control_checked().is_none() {
+                    return Answer::text(409, "No control test is needed here.");
+                }
+                if [
+                    system.screen_allowed(),
+                    system.control_allowed(),
+                    system.input_allowed(),
+                ]
+                .contains(&Some(false))
+                {
+                    return Answer::text(409, "Allow the rows above first.");
+                }
+                if !matches!(guard.state(), State::Ready | State::Paused | State::Stopped) {
+                    return Answer::text(409, "I am busy. Stop me first, or wait.");
+                }
+                let (guard, panel) = (guard.clone(), self.parts.panel.clone());
+                thread::spawn(move || match control_check::run(&guard, &panel) {
+                    Ok(words) => {
+                        panel.story().add(Who::Note, words, None);
+                        panel.announce(words);
+                    }
+                    Err(why) => {
+                        panel.story().add(Who::Note, &why, None);
+                        panel.problem(&why);
+                    }
+                });
                 Answer::text(200, "")
             }
             ("first-try", _) => {

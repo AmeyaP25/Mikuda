@@ -138,6 +138,22 @@ pub struct Around<'a> {
 }
 
 fn keys(chord: &str, main: &str) -> String {
+    if main == "cmd" {
+        let mac = match chord {
+            "mod+y" => "cmd+shift+z",
+            "mod+tab" => "ctrl+tab",
+            "mod+shift+tab" => "ctrl+shift+tab",
+            "f5" => "cmd+r",
+            "alt+left" => "cmd+[",
+            "alt+right" => "cmd+]",
+            "win+d" => "f11",
+            "alt+tab" => "cmd+tab",
+            _ => "",
+        };
+        if !mac.is_empty() {
+            return mac.into();
+        }
+    }
     chord.replace("mod", main)
 }
 

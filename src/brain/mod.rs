@@ -409,7 +409,8 @@ pub struct Ending {
     pub finished: bool,
 }
 
-fn about(acts: bool) -> String {
+/// `main` is the key for copy and paste here: "ctrl" or "cmd".
+fn about(acts: bool, main: &str) -> String {
     let mut text = String::from(
         "You are Mikuda, a friendly helper on this person's own computer.\n\
          - Your words are read out loud and shown on a small bar of one line. Answer like a \
@@ -499,6 +500,12 @@ fn about(acts: bool) -> String {
     } else {
         "- You cannot see or use the computer yet. If you are asked to, say so in one sentence."
     };
+    if acts && main == "cmd" {
+        text += "\n- This is a Mac. Use Cmd wherever Ctrl is named here: Cmd+C, Cmd+V, Cmd+Z, \
+                 Cmd+T, Cmd+W, Cmd+L, Cmd+1 to Cmd+9. Only Ctrl+Tab stays Ctrl+Tab. Apps are \
+                 named as in the Applications folder. The menus along the top of the screen are \
+                 in the list too: open one by its name.";
+    }
     text
 }
 
@@ -873,9 +880,13 @@ impl Worker {
         {
             let acts = self.may_act();
             if saved == Some(Choice::Codex) {
-                let _ = kept.codex.warm_up(&about(acts), acts);
+                let _ = kept
+                    .codex
+                    .warm_up(&about(acts, self.system.main_key()), acts);
             } else {
-                let _ = kept.code.warm_up(&about(acts), acts);
+                let _ = kept
+                    .code
+                    .warm_up(&about(acts, self.system.main_key()), acts);
             }
             kept.choice = saved;
         }
@@ -1722,7 +1733,7 @@ impl Worker {
     ) -> Result<Ending, String> {
         let (server, model) = match choice {
             Choice::ClaudeCode => {
-                let about = about(hands.is_some());
+                let about = about(hands.is_some(), self.system.main_key());
                 return Ok(kept.code.run(
                     &self.guard,
                     ticket,
@@ -1733,7 +1744,7 @@ impl Worker {
                 ));
             }
             Choice::Codex => {
-                let about = about(hands.is_some());
+                let about = about(hands.is_some(), self.system.main_key());
                 return Ok(kept.codex.run(
                     &self.guard,
                     ticket,
@@ -1764,7 +1775,7 @@ impl Worker {
                     url: live::URL,
                     key: Some(&key),
                     model: live::MODEL,
-                    about: &about(hands.is_some()),
+                    about: &about(hands.is_some(), self.system.main_key()),
                     past: &kept.past,
                     limit: LIVE_TIME,
                 };
@@ -1784,7 +1795,7 @@ impl Worker {
             server: &server,
             model,
             quick: (quick && choice == &Choice::Claude).then_some(quick::QUICK_API),
-            about: &about(hands.is_some()),
+            about: &about(hands.is_some(), self.system.main_key()),
             past: &kept.past,
         };
         Ok(talk.run(ticket, request))

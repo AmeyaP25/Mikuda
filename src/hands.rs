@@ -969,7 +969,9 @@ fn list_of(shot: &Shot, things: Vec<Thing>, title: &str) -> Listed {
             continue;
         }
         let (x, y) = thing.area.middle();
-        if !shot.monitor.area.contains(x, y) || !front.area.contains(x, y) {
+        // Menus may lie outside the window, on a Mac always.
+        let inside = front.area.contains(x, y) || thing.kind == "menu item";
+        if !shot.monitor.area.contains(x, y) || !inside {
             continue;
         }
         listed.found.push(thing.clone());

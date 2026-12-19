@@ -4,11 +4,15 @@
 //! the screens edge to edge in pixels, and every place is turned into points
 //! only at the last moment.
 
-use std::{ptr::NonNull, sync::mpsc, time::Duration};
+use std::{
+    ptr::NonNull,
+    sync::{Mutex, MutexGuard, mpsc},
+    time::{Duration, Instant},
+};
 
 use block2::RcBlock;
 use objc2::AnyThread;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2_app_kit::NSWorkspace;
 use objc2_core_foundation::{CFArray, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
@@ -100,7 +104,7 @@ impl Screens {
             .map_or(1.0, |i| self.points[i].scale)
     }
 
-    fn rect(&self, area: CGRect) -> Rect {
+    pub fn rect(&self, area: CGRect) -> Rect {
         let (x, y) = self.to_pixels(area.origin);
         let scale = self.scale_at(area.origin);
         Rect {
@@ -156,7 +160,33 @@ fn content() -> Result<Retained<SCShareableContent>, String> {
     })
 }
 
-pub fn capture(monitor: &Monitor) -> Result<Picture, String> {
+/// What a picture of one monitor holds. Asking macOS for it takes longer than
+/// the picture itself, so it is kept for a moment.
+struct Ready {
+    monitor: Monitor,
+    filter: Retained<SCContentFilter>,
+    at: Instant,
+}
+
+// SAFETY: the filter is never changed after it was made.
+unsafe impl Send for Ready {}
+
+static READY: Mutex<Vec<Ready>> = Mutex::new(Vec::new());
+const KEPT: Duration = Duration::from_secs(10);
+
+fn ready() -> MutexGuard<'static, Vec<Ready>> {
+    READY.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The monitor without Mikuda's own windows, and whether it was kept.
+fn filter(monitor: &Monitor) -> Result<(Retained<SCContentFilter>, bool), String> {
+    {
+        let mut ready = ready();
+        ready.retain(|kept| kept.at.elapsed() < KEPT);
+        if let Some(kept) = ready.iter().find(|kept| kept.monitor == *monitor) {
+            return Ok((kept.filter.clone(), true));
+        }
+    }
     let content = content()?;
     // SAFETY: plain questions to objects the system gave.
     let display = unsafe { content.displays() }
@@ -169,21 +199,49 @@ pub fn capture(monitor: &Monitor) -> Result<Picture, String> {
         .into_iter()
         .filter(|app| unsafe { app.processID() } as u32 == std::process::id())
         .collect();
-    let (width, height) = (monitor.area.width, monitor.area.height);
-    // SAFETY: new objects, set up before they are used.
-    let (filter, config) = unsafe {
-        let filter = SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
+    // SAFETY: a new object from objects the system gave.
+    let filter = unsafe {
+        SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
             SCContentFilter::alloc(),
             &display,
             // Mikuda's own windows stay out of the picture.
             &NSArray::from_retained_slice(&ours),
             &NSArray::<SCWindow>::new(),
-        );
+        )
+    };
+    // Without Mikuda in it, one of its windows could show up later.
+    if !ours.is_empty() {
+        ready().push(Ready {
+            monitor: monitor.clone(),
+            filter: filter.clone(),
+            at: Instant::now(),
+        });
+    }
+    Ok((filter, false))
+}
+
+pub fn capture(monitor: &Monitor) -> Result<Picture, String> {
+    autoreleasepool(|_| {
+        let (filter_now, kept) = filter(monitor)?;
+        match picture(monitor, &filter_now) {
+            Err(_) if kept => {
+                ready().clear();
+                picture(monitor, &filter(monitor)?.0)
+            }
+            done => done,
+        }
+    })
+}
+
+fn picture(monitor: &Monitor, filter: &SCContentFilter) -> Result<Picture, String> {
+    let (width, height) = (monitor.area.width, monitor.area.height);
+    // SAFETY: a new object, set up before it is used.
+    let config = unsafe {
         let config = SCStreamConfiguration::new();
         config.setWidth(width as usize);
         config.setHeight(height as usize);
         config.setShowsCursor(false);
-        (filter, config)
+        config
     };
     let pixels = wait(|tx| {
         let block = RcBlock::new(move |image: *mut CGImage, _: *mut NSError| {
@@ -195,7 +253,7 @@ pub fn capture(monitor: &Monitor) -> Result<Picture, String> {
         // SAFETY: the block lives as long as the system needs it.
         unsafe {
             SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(
-                &filter,
+                filter,
                 &config,
                 Some(&block),
             );
@@ -274,6 +332,10 @@ pub struct Listed {
 
 /// The normal windows on screen, front first. Titles need Screen Recording.
 pub fn listed() -> Vec<Listed> {
+    autoreleasepool(|_| list())
+}
+
+fn list() -> Vec<Listed> {
     let options =
         CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
     let Some(list) = CGWindowListCopyWindowInfo(options, 0) else {
@@ -313,12 +375,11 @@ pub fn listed() -> Vec<Listed> {
 }
 
 pub fn front() -> Option<Front> {
-    let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
-    let pid = app.processIdentifier();
-    let name = app
-        .localizedName()
-        .map(|n| n.to_string())
-        .unwrap_or_default();
+    let (pid, name) = autoreleasepool(|_| {
+        let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+        let name = app.localizedName().map(|name| name.to_string());
+        Some((app.processIdentifier(), name.unwrap_or_default()))
+    })?;
     let window = listed().into_iter().find(|window| window.pid == pid)?;
     let screens = Screens::now();
     Some(Front {

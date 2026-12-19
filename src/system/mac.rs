@@ -1,8 +1,11 @@
 //! Mac. Inside Mikuda everything is in real pixels; macOS counts in points,
 //! so places are turned into points only at the last moment.
 
+mod allowed;
 mod app_window;
+mod apps;
 mod input;
+mod names;
 mod screen;
 mod sound;
 mod stage;
@@ -13,25 +16,37 @@ mod watch;
 use std::{
     path::PathBuf,
     process::{Child, Command},
-    sync::mpsc::{Sender, SyncSender},
+    sync::{
+        Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Sender, SyncSender},
+    },
     time::{Duration, Instant},
 };
 
 use super::{
-    Abilities, Caught, CloseAsked, Front, Launch, OpenWindow, Shell, Stage, System, Touch,
+    Abilities, Caught, CloseAsked, Front, Launch, OpenWindow, Shell, Stage, System, Thing, Touch,
     WindowAction, single_file,
 };
 use crate::{
     guard::Inbox,
     input::Input,
-    screen::{Monitor, Picture},
+    screen::{Monitor, Picture, Rect},
+    settings,
     voice::settings::TalkKey,
 };
 
-const NOT_BUILT: &str = "That is not built on Mac yet.";
-
 /// Our private mark on everything we send: "MKDA".
 const MARK: i64 = 0x4D4B_4441;
+
+/// The check of the user's hands runs now, so it may move the mouse.
+static CHECKING: AtomicBool = AtomicBool::new(false);
+/// What macOS allows, asked at most once a second: it is asked for often.
+static KNOWN: Mutex<Option<(Instant, Abilities)>> = Mutex::new(None);
+
+fn known() -> MutexGuard<'static, Option<(Instant, Abilities)>> {
+    KNOWN.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 pub struct Mac;
 
@@ -60,9 +75,28 @@ impl System for Mac {
         "Mac"
     }
 
-    /// Built, not yet tried on a real Mac: "no" until it is.
+    /// "No" until the check in the setup has shown, on this Mac, that the
+    /// user's hand stops Mikuda. See `control_check`.
     fn abilities(&self) -> Abilities {
-        Abilities::NONE
+        const FRESH: Duration = Duration::from_secs(1);
+        let mut known = known();
+        let mut can = match *known {
+            Some((at, can)) if at.elapsed() < FRESH => can,
+            _ => {
+                let on = CHECKING.load(Ordering::Relaxed) || self.control_checked() == Some(true);
+                let can = Abilities {
+                    see: on && allowed::screen(),
+                    control: on && allowed::control(),
+                    watch_user: on && allowed::input(),
+                    browse: false,
+                };
+                *known = Some((Instant::now(), can));
+                can
+            }
+        };
+        // The watcher must have known a real hand as one since Mikuda started.
+        can.watch_user &= watch::hand_seen();
+        can
     }
 
     fn now(&self) -> Duration {
@@ -110,17 +144,28 @@ impl System for Mac {
         watch::touches()
     }
 
-    fn name_at(&self, _: i32, _: i32) -> Option<String> {
-        None
+    fn name_at(&self, x: i32, y: i32) -> Option<String> {
+        names::name_at(x, y)
+    }
+
+    fn area_at(&self, x: i32, y: i32) -> Option<Rect> {
+        names::area_at(x, y)
+    }
+
+    fn things(&self, window: &Front) -> Option<Vec<Thing>> {
+        names::in_window(window)
     }
 
     fn windows(&self) -> Vec<OpenWindow> {
-        let front = screen::front().map(|front| front.id);
+        // Mikuda's own window is never listed, so the first one is the window
+        // the user had before it.
+        let ours = app_window::ours().map(|(pid, _)| pid);
         screen::listed()
             .into_iter()
-            .filter(|window| !window.title.is_empty())
-            .map(|window| OpenWindow {
-                front: front.as_deref() == Some(window.number.to_string().as_str()),
+            .filter(|window| !window.title.is_empty() && Some(window.pid) != ours)
+            .enumerate()
+            .map(|(at, window)| OpenWindow {
+                front: at == 0,
                 id: window.number.to_string(),
                 title: window.title,
                 app: window.app,
@@ -129,23 +174,28 @@ impl System for Mac {
             .collect()
     }
 
-    fn window(&self, _: WindowAction, _: &str) -> bool {
-        false
+    fn window(&self, action: WindowAction, id: &str) -> bool {
+        names::act(action, id)
     }
 
     fn open(&self, launch: &Launch) -> Result<(), String> {
-        launch.check()?;
-        // No shell: the name is one word given to `open`, never a command.
-        let mut open = Command::new("/usr/bin/open");
-        match launch {
-            Launch::Website(address) => open.arg(address),
-            Launch::App(name) => open.arg("-a").arg(name),
-            Launch::Entry(_) => return Err(NOT_BUILT.into()),
-        };
-        match open.status() {
-            Ok(status) if status.success() => Ok(()),
-            _ => Err(format!("I could not open \"{}\".", launch.target())),
-        }
+        apps::open(launch)
+    }
+
+    fn apps(&self) -> Vec<(String, Launch)> {
+        apps::list()
+    }
+
+    fn is_ours(&self, front: &Front) -> bool {
+        app_window::ours().is_some_and(|(pid, _)| {
+            screen::listed()
+                .iter()
+                .any(|window| window.pid == pid && window.number.to_string() == front.id)
+        })
+    }
+
+    fn text_app(&self) -> &'static str {
+        "TextEdit"
     }
 
     fn keep_with_us(&self, child: &Child) {
@@ -207,18 +257,36 @@ impl System for Mac {
     }
 
     fn input_allowed(&self) -> Option<bool> {
-        Some(objc2_core_graphics::CGPreflightListenEventAccess())
+        Some(allowed::input())
     }
 
     fn open_input_settings(&self) -> Result<(), String> {
-        // No shell: a fixed address given to `open`.
-        let opened = Command::new("/usr/bin/open")
-            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
-            .status();
-        match opened {
-            Ok(status) if status.success() => Ok(()),
-            _ => Err("I could not open the Input Monitoring settings.".into()),
-        }
+        allowed::open_input()
+    }
+
+    fn screen_allowed(&self) -> Option<bool> {
+        Some(allowed::screen())
+    }
+
+    fn open_screen_settings(&self) -> Result<(), String> {
+        allowed::open_screen()
+    }
+
+    fn control_allowed(&self) -> Option<bool> {
+        Some(allowed::control())
+    }
+
+    fn open_control_settings(&self) -> Result<(), String> {
+        allowed::open_control()
+    }
+
+    fn control_checked(&self) -> Option<bool> {
+        Some(settings::get(self, "control_checked").as_deref() == Some("true"))
+    }
+
+    fn checking_control(&self, on: bool) {
+        CHECKING.store(on, Ordering::Relaxed);
+        *known() = None;
     }
 
     fn stage(&self, hidden: bool) -> Result<Box<dyn Stage>, String> {

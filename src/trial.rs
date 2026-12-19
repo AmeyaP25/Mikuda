@@ -115,17 +115,17 @@ struct Steps<'a> {
 
 impl Steps<'_> {
     fn in_notepad(&self) -> bool {
-        self.seen
-            .shot
-            .front
-            .as_ref()
-            .is_some_and(|front| front.app.eq_ignore_ascii_case("notepad"))
+        self.seen.shot.front.as_ref().is_some_and(|front| {
+            front
+                .app
+                .eq_ignore_ascii_case(self.guard.system().text_app())
+        })
     }
 
     fn do_one(&mut self, action: Action) -> Result<(), Trouble> {
         if !self.in_notepad() && !matches!(action, Action::Open(_)) {
             return Err(Trouble::Refused(
-                "Notepad is not in front, so I did nothing.".into(),
+                "The text editor is not in front, so I did nothing.".into(),
             ));
         }
         let request = Request {
@@ -169,7 +169,7 @@ fn notepad(guard: &Guard, ticket: Ticket, what: &str) -> Result<(), Trouble> {
         ticket,
         seen,
     };
-    steps.do_one(Action::Open(Launch::App("notepad".into())))?;
+    steps.do_one(Action::Open(Launch::App(guard.system().text_app().into())))?;
     for _ in 0..50 {
         if steps.in_notepad() {
             break;
@@ -178,7 +178,7 @@ fn notepad(guard: &Guard, ticket: Ticket, what: &str) -> Result<(), Trouble> {
         steps.seen = look(guard, ticket)?;
     }
     // A new empty tab: Notepad may have opened the user's old text.
-    steps.do_one(Action::Keys("Ctrl+N".into()))?;
+    steps.do_one(Action::Keys(format!("{}+n", guard.system().main_key())))?;
     steps.do_one(Action::Click {
         at: steps.inside(0.5, 0.5),
         button: Button::Left,

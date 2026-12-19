@@ -17,7 +17,7 @@ use crate::system::System;
 const FILE: &str = "settings.toml";
 const BROKEN: &str = "settings.broken.toml";
 /// The names there may be, in the order they are written.
-pub const NAMES: [&str; 17] = [
+pub const NAMES: [&str; 18] = [
     "brain",
     "models_folder",
     "wake_word",
@@ -35,6 +35,8 @@ pub const NAMES: [&str; 17] = [
     "setup",
     // "true" once the user asked for the Chrome add-on.
     "add_on",
+    // "true" once the user saw that their hand stops Mikuda on this Mac.
+    "control_checked",
     // The picture sizes `mikuda try sizes` measured best, per brain.
     "picture_claude",
     "picture_local",

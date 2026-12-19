@@ -38,6 +38,9 @@ static UNSEEN: Mutex<Option<Instant>> = Mutex::new(None);
 /// macOS switched the tap off.
 static OFF: AtomicBool = AtomicBool::new(false);
 
+/// A real hand was seen, and known as one.
+static HAND: AtomicBool = AtomicBool::new(false);
+
 /// Where Mikuda's own windows are, in pixels, set by them.
 static OURS: Mutex<Vec<Rect>> = Mutex::new(Vec::new());
 /// Clicks on Mikuda, for its own windows.
@@ -62,6 +65,10 @@ fn on_mikuda(x: i32, y: i32) -> bool {
 /// Called before we send, so that not seeing it can be noticed.
 pub fn expect_ours() {
     lock(&UNSEEN).get_or_insert_with(Instant::now);
+}
+
+pub fn hand_seen() -> bool {
+    HAND.load(Ordering::Relaxed)
 }
 
 pub fn alive() -> bool {
@@ -96,6 +103,7 @@ fn heard(kind: CGEventType, event: &CGEvent) {
     }
     // A real hand's events come from no program.
     let from = if field(CGEventField::EventSourceUnixProcessID) == 0 {
+        HAND.store(true, Ordering::Relaxed);
         Whose::User
     } else {
         Whose::Program

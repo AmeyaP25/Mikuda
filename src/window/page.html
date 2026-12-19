@@ -1305,7 +1305,7 @@ function show(now) {
   $("state").textContent = name;
   $("me").title = "Mikuda: " + name;
   $("lamp").className = "lamp " + (now.problem ? "bad" : LAMPS[now.state] || "");
-  $("doing").textContent = now.words || (now.acts ? "" : "I only answer here. I am not allowed to use this computer yet.");
+  $("doing").textContent = now.words || (now.acts ? "" : (setup && setup.controlTest != null ? "I only answer here. To let me use this computer, open First setup, Give access." : "I only answer here. I am not allowed to use this computer yet."));
   if (now.state !== state) {
     state = now.state;
     running = state === "running" ? Date.now() : null;
@@ -1803,10 +1803,31 @@ function accessRow(name, why, allowed, page) {
   return row;
 }
 
+/* Mikuda may act only after the user's hand stopped it once. */
+function testRow() {
+  const row = el("div", "switch");
+  const words = el("span", null, "Control test");
+  words.append(el("br"), el("span", "quiet small", "Control stays off until this passed. Take your hands off: Mikuda moves only the pointer. When its bar says so, move the mouse to stop it."));
+  const right = el("div", "row");
+  const ready = setup.screen && setup.control && setup.input;
+  right.append(setup.controlTest ? stateMark("ok", setup.acts ? "Control is on" : "Passed") : stateMark("no", "Not yet"));
+  const start = smallButton(setup.controlTest ? "Test again" : "Start test", async () => { if (await change("control-test") != null) { pollAccess(40); } }, setup.controlTest ? null : "main");
+  start.disabled = !ready;
+  right.append(start);
+  row.append(words, right);
+  return row;
+}
+
 function allowStep() {
   const card = el("div", "card");
   if (setup.input !== null) {
     card.append(accessRow("Input Monitoring", "So Mikuda can tell your own mouse and keys from its own. Without it, it cannot act.", setup.input, "input-settings"));
+  }
+  if (setup.screen !== null) {
+    card.append(accessRow("Screen Recording", "So Mikuda can see the screen while it works for you. It records no video.", setup.screen, "screen-settings"));
+  }
+  if (setup.control !== null) {
+    card.append(accessRow("Accessibility", "So Mikuda can click, type, and read the names of buttons.", setup.control, "control-settings"));
   }
   if (setup.microphone !== null) {
     card.append(accessRow("Microphone", "So you can talk to Mikuda. The sound becomes text on this PC.", setup.microphone, "microphone-settings"));
@@ -1817,10 +1838,13 @@ function allowStep() {
     none.append(words);
     card.append(none);
   }
+  if (setup.controlTest !== null) { card.append(testRow()); }
   const again = el("button", null, "Check again");
   again.type = "button";
   again.addEventListener("click", refresh);
-  const more = el("p", "quiet small", "Nothing else is needed. Mikuda sees the screen and uses the mouse only while you watch, and only when you ask. After you allow something, you may need to start Mikuda again.");
+  const more = el("p", "quiet small", setup.controlTest === null
+    ? "Nothing else is needed. Mikuda sees the screen and uses the mouse only while you watch, and only when you ask. After you allow something, you may need to start Mikuda again."
+    : "Mikuda sees the screen and uses the mouse only while you watch, and only when you ask. After you allow something, quit Mikuda and open it again. If a row stays at Not yet although it is on in System Settings, remove Mikuda from that list with the minus button and allow it again.");
   const box = el("div");
   box.append(card, el("div", "row"), more);
   box.children[1].append(again);

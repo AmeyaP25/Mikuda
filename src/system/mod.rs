@@ -490,6 +490,34 @@ pub trait System: Send + Sync {
     fn open_input_settings(&self) -> Result<(), String> {
         Err("There is no such settings page to open here.".into())
     }
+    /// Whether the system lets Mikuda take pictures of the screen. None where
+    /// nothing needs allowing.
+    fn screen_allowed(&self) -> Option<bool> {
+        None
+    }
+    fn open_screen_settings(&self) -> Result<(), String> {
+        Err("There is no such settings page to open here.".into())
+    }
+    /// Whether the system lets Mikuda click and type. None where nothing needs
+    /// allowing.
+    fn control_allowed(&self) -> Option<bool> {
+        None
+    }
+    fn open_control_settings(&self) -> Result<(), String> {
+        Err("There is no such settings page to open here.".into())
+    }
+    /// Whether the user did the check that their hand stops Mikuda. None where
+    /// none is needed. Without it Mikuda does not act.
+    fn control_checked(&self) -> Option<bool> {
+        None
+    }
+    /// That check begins or ends. Only while it runs may Mikuda move the mouse
+    /// before the check was passed.
+    fn checking_control(&self, _on: bool) {}
+    /// The system's simple text editor, for `mikuda try`.
+    fn text_app(&self) -> &'static str {
+        "notepad"
+    }
     /// Tell Chrome which program helps Mikuda's add-on, from this file.
     fn add_browser_helper(&self, _name: &str, _file: &Path) -> Result<(), String> {
         Err("Background is not built on this system yet.".into())
@@ -530,7 +558,7 @@ pub struct Abilities {
 
 impl Abilities {
     /// For the systems that are not tried yet, and for tests.
-    #[cfg_attr(windows, allow(dead_code))]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub const NONE: Self = Self {
         see: false,
         control: false,

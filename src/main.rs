@@ -2,6 +2,7 @@ mod act;
 mod app;
 mod brain;
 mod character;
+mod control_check;
 mod craft;
 mod doctor;
 mod door;

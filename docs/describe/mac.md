@@ -36,6 +36,8 @@ macOS asks for each, and each has its own page in System Settings:
 
 A listener that only reads. macOS **switches it off** if it is too slow. Treat that as "I cannot see the user's hands" and stop.
 
+**The control test** (`src/control_check.rs`, in the setup's Give access). Until it passed on this Mac, `Abilities` is "no" and Mikuda does not act. It goes through the guard: Mikuda moves only the pointer to two places and checks that it arrived, then asks the user to move the mouse. It passes only when that real hand paused it. Nobody moving within 20 s, another program's input, or Stop do not pass. It is kept in the setting `control_checked`. Also each time Mikuda starts, it must have seen a real hand once before it acts. It does not check clicks and typing.
+
 ## 5. Windows on screen
 
 - All window work must be on the program's **first** thread. Start the rest on another one.
@@ -47,6 +49,10 @@ A listener that only reads. macOS **switches it off** if it is too slow. Treat t
 ## 6. Needs its own Mac version
 
 Open windows, selected files, Trash, undo, clock times for reminders, talk key, app list, voice library and one-at-a-time.
+
+- **Names of things** (`src/system/mac/names.rs`): asked through Accessibility, 100 ms for one, 700 ms for a window with its menus. Chrome and apps made like it name what is in a page only after they were asked to, so the first look may have fewer names. What is in a field is never read.
+- **Mikuda's own window is a Chrome with its own profile.** macOS takes it for the user's Chrome, so "open Chrome" and websites start the user's own beside it (`open -n`). It is never listed as an open window and closes with Mikuda.
+- A minimized window is not listed; opening its app brings it back.
 
 ## 7. How to test
 

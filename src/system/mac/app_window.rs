@@ -4,16 +4,30 @@
 
 use std::{
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
+    sync::Mutex,
 };
 
-use super::Mac;
+use super::{Mac, together};
 use crate::system::System;
 
 const BROWSERS: [&str; 2] = [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
 ];
+
+/// The browser Mikuda's window runs in, and its app.
+static OURS: Mutex<Option<(Child, PathBuf)>> = Mutex::new(None);
+
+/// Its process number and its app, while it runs.
+pub fn ours() -> Option<(i32, PathBuf)> {
+    let mut ours = OURS.lock().unwrap_or_else(|e| e.into_inner());
+    let (child, app) = ours.as_mut()?;
+    match child.try_wait() {
+        Ok(None) => Some((child.id() as i32, app.clone())),
+        _ => None,
+    }
+}
 
 /// Always a browser window: false.
 pub fn open(first: &str) -> Result<bool, String> {
@@ -41,7 +55,7 @@ fn app(browser: &Path, address: &str) -> Result<(), String> {
         .big_folder()
         .ok_or("I have no place for my window's files.")?
         .join("window");
-    Command::new(browser)
+    let child = Command::new(browser)
         .arg(format!("--app={address}"))
         .arg(format!("--user-data-dir={}", profile.display()))
         .args([
@@ -61,5 +75,9 @@ fn app(browser: &Path, address: &str) -> Result<(), String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| "The browser did not start, so I have no window.")?;
+    // It closes with Mikuda.
+    together::keep(&child);
+    let bundle = browser.ancestors().nth(3).unwrap_or(browser).to_owned();
+    *OURS.lock().unwrap_or_else(|e| e.into_inner()) = Some((child, bundle));
     Ok(())
 }

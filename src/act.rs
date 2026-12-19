@@ -563,6 +563,11 @@ fn press(guard: &Guard, ticket: Ticket, keys: &[Key]) -> Result<(), Trouble> {
     Ok(())
 }
 
+/// The key for copy, paste and the like: Ctrl, or Command on a Mac.
+fn main_key(guard: &Guard) -> Key {
+    Key::named(guard.system().main_key()).unwrap_or(Key::Ctrl)
+}
+
 fn perform(
     guard: &Guard,
     ticket: Ticket,
@@ -591,7 +596,16 @@ fn perform(
         } => {
             glide(guard, ticket, monitors, targets[0], pace)?;
             same_front()?;
-            for key in held {
+            // Choosing more than one thing needs Command on a Mac; Control
+            // would make it a right click.
+            let held: Vec<Key> = held
+                .iter()
+                .map(|key| match key {
+                    Key::Ctrl => main_key(guard),
+                    other => *other,
+                })
+                .collect();
+            for key in &held {
                 guard.send(ticket, Input::KeyDown(*key))?;
             }
             for _ in 0..*times {
@@ -649,7 +663,7 @@ fn perform(
             guard.check(ticket)?;
             guard.system().copy(text).or_else(refused)?;
             same_front()?;
-            press(guard, ticket, &[Key::Ctrl, Key::Char('v')])
+            press(guard, ticket, &[main_key(guard), Key::Char('v')])
         }
         Action::Open(launch) => {
             guard.check(ticket)?;

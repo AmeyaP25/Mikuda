@@ -102,6 +102,8 @@ pub struct World {
     pub starts_with_system: bool,
     pub microphone_allowed: Option<bool>,
     pub opened_microphone_settings: u32,
+    /// The control test runs.
+    pub checking: bool,
     /// What Chrome was told about the add-on's helper.
     pub helpers: Vec<(String, PathBuf)>,
     pub browsers_started: u32,
@@ -212,6 +214,7 @@ impl Pretend {
             starts_with_system: false,
             microphone_allowed: Some(true),
             opened_microphone_settings: 0,
+            checking: false,
             abilities: Abilities {
                 see: true,
                 control: true,
@@ -523,6 +526,10 @@ impl System for Pretend {
 
     fn microphone_allowed(&self) -> Option<bool> {
         self.world().microphone_allowed
+    }
+
+    fn checking_control(&self, on: bool) {
+        self.world().checking = on;
     }
 
     fn open_microphone_settings(&self) -> Result<(), String> {
