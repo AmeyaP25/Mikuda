@@ -81,6 +81,8 @@ pub struct World {
     /// The microphones there are, and the one last opened.
     pub microphones: Vec<(String, String)>,
     pub microphone_device: Option<String>,
+    /// Deleted files can be taken back here. Off unless a test says so.
+    pub bin_here: bool,
     /// Where settings and timers go. None means nowhere.
     pub folder: Option<PathBuf>,
     /// Whether Voice ID is built here. Its model is then in the folder too.
@@ -210,6 +212,7 @@ impl Pretend {
             opened_microphone: 0,
             microphones: Vec::new(),
             microphone_device: None,
+            bin_here: false,
             folder: None,
             knows_voices: false,
             mac_voice: false,
@@ -607,6 +610,10 @@ impl System for Pretend {
 
     fn files(&self) -> Option<&dyn Files> {
         Some(self.world().drawer?)
+    }
+
+    fn recycle_bin_here(&self, _file: &Path) -> bool {
+        self.world().bin_here
     }
 
     fn local_time(&self) -> Option<u32> {

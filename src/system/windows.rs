@@ -291,6 +291,32 @@ impl System for Windows {
         Some(&files::Explorer)
     }
 
+    /// A drive of this PC: not a USB stick, a network drive or a CD.
+    fn recycle_bin_here(&self, file: &std::path::Path) -> bool {
+        use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+        const FIXED: u32 = 3;
+        let std::path::Component::Prefix(prefix) = file
+            .components()
+            .next()
+            .unwrap_or(std::path::Component::CurDir)
+        else {
+            return false;
+        };
+        // Only "C:" and the like: a network path has no Recycle Bin.
+        if !matches!(
+            prefix.kind(),
+            std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
+        ) {
+            return false;
+        }
+        let root: Vec<u16> = format!("{}\\", prefix.as_os_str().to_string_lossy())
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        // SAFETY: the name ends in a zero and lives through the call.
+        unsafe { GetDriveTypeW(root.as_ptr()) == FIXED }
+    }
+
     fn local_time(&self) -> Option<u32> {
         let mut now = windows_sys::Win32::Foundation::SYSTEMTIME::default();
         // SAFETY: fills the structure passed to it.

@@ -404,7 +404,16 @@ fn needs_confirm(
                 .filter_map(|(x, y)| guard.system().name_at(*x, *y))
                 .filter(|name| !name.trim().is_empty())
                 .collect();
-            let risky = real.iter().find(|name| risk::risky_name(name));
+            // In a design app removing an element is undone with Ctrl+Z, so
+            // a Delete button there asks nothing (safety.md section 7).
+            let risky_here = |name: &str| {
+                if design {
+                    risk::risky_in_design(name)
+                } else {
+                    risk::risky_name(name)
+                }
+            };
+            let risky = real.iter().find(|name| risky_here(name));
             if let Some(real) = risky {
                 // Only a plain click on one thing, by the name Windows gives,
                 // and the model's name and reason for it. The window's title
@@ -420,7 +429,7 @@ fn needs_confirm(
                 ) && shot.front.is_some()
                     && risk::only_seen(real, &[name, &request.reason]);
                 Some(format!("Click \"{}\"", short(real)))
-            } else if reason || risk::risky_name(name) {
+            } else if reason || risky_here(name) {
                 Some(format!("Click \"{}\"", short(name)))
             } else if matches!(request.action, Action::Click { .. })
                 && !surface(name)

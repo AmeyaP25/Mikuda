@@ -306,14 +306,32 @@ pub fn design_app(app: &str, title: &str) -> bool {
         })
 }
 
-/// A risky name in a design app: removing is not, everything else is.
+/// Removing these is not undone with Ctrl+Z, or it empties the trash.
+const NOT_UNDONE: &[&str] = &[
+    "account",
+    "team",
+    "workspace",
+    "organization",
+    "organisation",
+    "member",
+    "members",
+    "subscription",
+    "plan",
+    "empty",
+    "permanently",
+    "forever",
+];
+
+/// A risky name in a design app: removing an element, layer or clip is not,
+/// as Ctrl+Z brings it back. Removing an account, a team or for ever is, and
+/// so is everything else that is risky.
 pub fn risky_in_design(name: &str) -> bool {
     let rest: Vec<&str> = NAMES
         .iter()
         .filter(|word| !LOST.contains(word))
         .copied()
         .collect();
-    has(name, &rest)
+    has(name, &rest) || (has(name, LOST) && has(name, NOT_UNDONE))
 }
 
 /// Delete or Backspace alone, with no other key.

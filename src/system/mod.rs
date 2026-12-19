@@ -451,6 +451,12 @@ pub trait System: Send + Sync {
     fn is_ours(&self, _front: &Front) -> bool {
         false
     }
+    /// Whether this file is on a drive of this computer with a Recycle Bin
+    /// (on a Mac the Trash), so a delete can be taken back. False for USB and
+    /// network drives, and where it cannot be told.
+    fn recycle_bin_here(&self, _file: &Path) -> bool {
+        false
+    }
     /// `None` where file actions are not built.
     fn files(&self) -> Option<&dyn Files> {
         None

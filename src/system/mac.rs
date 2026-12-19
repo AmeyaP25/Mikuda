@@ -177,6 +177,11 @@ impl System for Mac {
         Some(&files::Finder)
     }
 
+    /// Outside disks and network shares are under /Volumes.
+    fn recycle_bin_here(&self, file: &std::path::Path) -> bool {
+        file.is_absolute() && !file.starts_with("/Volumes")
+    }
+
     fn knows_voices(&self) -> bool {
         true
     }

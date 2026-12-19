@@ -968,6 +968,34 @@ fn in_a_design_app_removing_asks_nothing_but_the_rest_still_asks() {
     assert_eq!(with(Action::Keys("Backspace".into()), ""), Ok(()));
     assert!(with(Action::Keys("Shift+Delete".into()), "").is_err());
     assert!(with(Action::Keys("Delete".into()), "pay for the plan").is_err());
+    // A Delete or Remove button on an element asks nothing either, but one
+    // that deletes an account or empties the trash still asks.
+    let mut at = 0.1;
+    let mut button = |name: &str| {
+        at += 0.05;
+        let whole = Rect {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 720,
+        };
+        desk.world().names = vec![(whole, name.into())];
+        with(click((at, 0.5), name), "")
+    };
+    for name in ["Delete", "Remove layer", "Move to trash", "Delete clip"] {
+        assert_eq!(button(name), Ok(()), "{name}");
+    }
+    for name in [
+        "Delete account",
+        "Empty trash",
+        "Delete forever",
+        "Remove member",
+        "Share",
+        "Publish",
+    ] {
+        assert!(button(name).is_err(), "{name}");
+    }
+    desk.world().names.clear();
     // A web page called Figma is not Figma; a browser tab of Figma is.
     desk.world().front = Some(crate::pretend::front("2", "chrome"));
     desk.world().front.as_mut().unwrap().title = "How to use Figma - Google Search".into();

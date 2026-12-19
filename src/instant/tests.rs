@@ -166,6 +166,39 @@ fn a_delete_needs_a_real_confirm_and_can_be_undone() {
 }
 
 #[test]
+fn up_to_20_files_on_a_drive_with_a_recycle_bin_go_there_with_no_question() {
+    let rig = setup();
+    rig.desk.world().bin_here = true;
+    let file = rig.select("report.txt");
+    // A question would be refused here, so what is done asked nothing.
+    *rig.screen.no_button.lock().unwrap() = true;
+    let said = rig.run("delete these").unwrap();
+    assert!(!file.exists() && said.contains("undo"), "{said}");
+    assert!(rig.screen.asked.lock().unwrap().is_empty());
+    rig.run("undo").unwrap();
+    assert!(file.exists());
+
+    // More than 20 still asks.
+    let folder = rig.root.join("work");
+    let many: Vec<PathBuf> = (0..21)
+        .map(|n| {
+            let file = folder.join(format!("{n}.txt"));
+            fs::write(&file, "kept").unwrap();
+            file
+        })
+        .collect();
+    *rig.drawer.selected.lock().unwrap() = Ok(many.clone());
+    assert!(rig.run("delete these").is_err());
+    assert!(many.iter().all(|file| file.exists()));
+
+    // On a USB or network drive it still asks.
+    rig.desk.world().bin_here = false;
+    let file = rig.select("report.txt");
+    assert!(rig.run("delete these").is_err());
+    assert!(file.exists());
+}
+
+#[test]
 fn nothing_but_a_real_confirm_deletes() {
     let nobody: [fn(&Pretend); 4] = [
         |_| {},

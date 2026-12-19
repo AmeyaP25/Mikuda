@@ -36,6 +36,8 @@ pub const NOT_ALLOWED: &str = "I understood, but I am not allowed to use this co
 const FINISHING: Duration = Duration::from_secs(10);
 /// How long a window gets to close before the answer says it may be waiting.
 const CLOSING: Duration = Duration::from_secs(1);
+/// At most this many things go to the Recycle Bin with no question.
+const QUIET_RECYCLE: usize = 20;
 
 pub enum Order {
     Timer(timers::Ask),
@@ -440,7 +442,7 @@ impl Instant {
             })?;
             found.map_err(Trouble::Refused)?
         };
-        self.carry_out(ticket, plan)
+        self.carry_out(ticket, plan, true)
     }
 
     /// Take back a task from the history, with the same checks and Confirm
@@ -455,7 +457,7 @@ impl Instant {
         }
         let mut plan = undone.plan().map_err(Trouble::Refused)?;
         plan.undoes = self.kept().number_of(&undone.undo);
-        self.carry_out(ticket, plan)
+        self.carry_out(ticket, plan, false)
     }
 
     /// Recycle what a job suggested, after the job, with Confirm as always.
@@ -472,7 +474,12 @@ impl Instant {
             return refused("I am still finishing the last file action.");
         }
         let done = format!("Moved {} to the Recycle Bin.", actions::names(files.iter()));
-        self.carry_out(ticket, actions::Plan::new(actions::Op::Trash(files), done))
+        // What a job chose to recycle always asks: the brain chose it, not the user.
+        self.carry_out(
+            ticket,
+            actions::Plan::new(actions::Op::Trash(files), done),
+            false,
+        )
     }
 
     fn fresh(&self) -> MutexGuard<'_, Option<Undone>> {
@@ -485,10 +492,18 @@ impl Instant {
         self.fresh().take()
     }
 
-    fn carry_out(&self, ticket: Ticket, plan: actions::Plan) -> Result<String, Trouble> {
+    /// `said` is true when the user's own words asked for exactly this.
+    fn carry_out(
+        &self,
+        ticket: Ticket,
+        plan: actions::Plan,
+        said: bool,
+    ) -> Result<String, Trouble> {
         let touched = plan.touches();
         let before = actions::look(&touched);
-        let (question, asks, undoes) = (plan.question(), plan.asks(), plan.undoes);
+        // Files the Recycle Bin can give back are recycled with no question.
+        let quiet = said && plan.asks() && self.takes_back(&plan.op);
+        let (question, asks, undoes) = (plan.question(), plan.asks() && !quiet, plan.undoes);
         let done = plan.done.clone();
         let number = self.kept().keep(plan);
         if asks {
@@ -524,9 +539,19 @@ impl Instant {
         let (result, undone) = result;
         *self.fresh() = undone;
         match result {
+            Ok(note) if quiet => Ok(format!("{done}{note} Say \"undo\" to bring it back.")),
             Ok(note) => Ok(format!("{done}{note}")),
             Err(why) => Err(Trouble::Refused(why)),
         }
+    }
+
+    /// Up to 20 things, all on a drive whose Recycle Bin can give them back:
+    /// recycled with no question (safety.md section 7, 2026-12-20). More, or on
+    /// a USB or network drive, still asks.
+    fn takes_back(&self, op: &actions::Op) -> bool {
+        matches!(op, actions::Op::Trash(files)
+            if (1..=QUIET_RECYCLE).contains(&files.len())
+                && files.iter().all(|file| self.system.recycle_bin_here(file)))
     }
 }
 
