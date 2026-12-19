@@ -5,6 +5,8 @@ use tiny_skia::{Path, PathBuilder, Pixmap};
 
 use super::{
     art::{self, Tint},
+    fun::Fun,
+    props,
     shapes::{fill, line, round},
 };
 
@@ -42,6 +44,12 @@ pub struct Face {
     pub beat: u16,
     /// The whole character, while it pops up for the first time.
     pub appear: i16,
+    /// A fun face, shown only while idle.
+    pub fun: Option<Fun>,
+    /// Headphones on, while other sound plays.
+    pub headphones: bool,
+    /// The head swinging side to side, in half points.
+    pub sway: i8,
 }
 fn points(points: &[(f32, f32)]) -> Option<Path> {
     let mut path = PathBuilder::new();
@@ -73,23 +81,54 @@ pub fn character(pixels: &mut Pixmap, at: (f32, f32), width: f32, mood: Mood, fa
     // The head leans towards what it looks at, ahead of the cloud behind it.
     let look = (f32::from(face.look.0) * s, f32::from(face.look.1) * s);
     let head = (
-        centre.0 + look.0 * 0.9,
+        centre.0 + look.0 * 0.9 + f32::from(face.sway) * 0.5 * s,
         centre.1 + look.1 * 0.9 + f32::from(face.bob) * 0.5 * s,
     );
     let turn = f32::from(face.turn) / 10.;
     art::place(pixels, &layers.cloud, centre, appear, turn);
     art::place(pixels, &layers.head, head, grow, 0.);
-    eyes(
-        pixels,
-        (head.0 + look.0 * 0.6, head.1 + look.1 * 0.6),
-        mood,
-        face.blink,
-        width / art::BOX * grow,
-    );
+    let k = width / art::BOX * grow;
+    let between = (head.0 + look.0 * 0.6, head.1 + look.1 * 0.6);
+    // Fun faces only while nothing else needs showing.
+    let fun = face.fun.filter(|_| mood == Mood::Idle);
+    let headphones = face.headphones && fun.is_some_and(|fun| fun != Fun::Sleepy);
+    if headphones || fun == Some(Fun::Music) {
+        props::headphones(pixels, head, k);
+    }
+    let shown = match fun {
+        Some(Fun::Music) => Look::Closed,
+        Some(Fun::Happy | Fun::Dance) => Look::Smiling,
+        Some(Fun::Sleepy) => Look::Sleepy,
+        _ => Look::Mood(mood, face.blink),
+    };
+    eyes(pixels, between, shown, k);
+    let middle = (between.0, between.1 - 20. * k);
+    match fun {
+        Some(Fun::Happy | Fun::Dance) => props::cheeks(pixels, middle, k),
+        Some(Fun::Cool) => props::sunglasses(pixels, middle, k),
+        _ => {}
+    }
+    match fun {
+        Some(Fun::Music | Fun::Dance) => props::notes(pixels, head, k, face.beat),
+        Some(Fun::Sleepy) => props::zeds(pixels, head, k, face.beat),
+        _ => {}
+    }
+}
+
+/// How the eyes look.
+#[derive(Clone, Copy)]
+enum Look {
+    Mood(Mood, bool),
+    /// Shut and content, listening to music.
+    Closed,
+    /// Smiling arcs.
+    Smiling,
+    /// Nearly shut.
+    Sleepy,
 }
 
 /// `k` is pixels to a unit of the picture the body is measured in.
-fn eyes(pixels: &mut Pixmap, head: (f32, f32), mood: Mood, blink: bool, k: f32) {
+fn eyes(pixels: &mut Pixmap, head: (f32, f32), look: Look, k: f32) {
     let middle = head.1 - 20. * k;
     // The shapes are drawn on a head 88 wide.
     let s = k * 6.4;
@@ -133,6 +172,21 @@ fn eyes(pixels: &mut Pixmap, head: (f32, f32), mood: Mood, blink: bool, k: f32) 
                 PUPIL,
                 5. * s,
             );
+        };
+        let (mood, blink) = match look {
+            Look::Mood(mood, blink) => (mood, blink),
+            Look::Closed => {
+                arc(pixels, -2., 3.);
+                continue;
+            }
+            Look::Smiling => {
+                arc(pixels, 3., -5.);
+                continue;
+            }
+            Look::Sleepy => {
+                capsule(pixels, 12., 7., 3.);
+                continue;
+            }
         };
         match mood {
             _ if blink => capsule(pixels, 11., 4., 0.),

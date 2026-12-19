@@ -14,7 +14,10 @@ mod tests;
 
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex, MutexGuard, OnceLock},
+    sync::{
+        Arc, Mutex, MutexGuard, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -24,7 +27,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::{
     character::{
         face::{Face, Mood, character},
-        motion::{motion, turned},
+        fun::{Fun, Moments},
+        motion::{fun_motion, motion, turned},
     },
     guard::{Asked, Display, Drawing, Guard, Press, READ_FIRST, Snapshot, State, Whose},
     live,
@@ -108,6 +112,10 @@ struct Shared {
     site: Option<String>,
     /// What this work is about, in a few words.
     title: Option<String>,
+    /// A fun face asked for in words, not yet seen by the window thread.
+    fun_asked: Option<Fun>,
+    /// The fun face shown now, for the app window.
+    fun_shown: Option<Fun>,
 }
 
 /// What the guard tells the window.
@@ -185,6 +193,11 @@ impl Panel {
             shared.problem.clone(),
             shared.said.as_ref().map(|said| said.words.clone()),
         )
+    }
+
+    /// The fun face shown now, if any.
+    pub fn fun(&self) -> Option<Fun> {
+        self.lock().fun_shown
     }
 
     /// False when the window thread has not run for a while.
@@ -303,6 +316,10 @@ impl Display for Panel {
         self.lock().site = Some(name.into());
     }
 
+    fn play(&self, fun: Fun) {
+        self.lock().fun_asked = Some(fun);
+    }
+
     fn aim(&self, places: &[(i32, i32)], area: Option<Rect>) -> bool {
         let now = self.system.now();
         let mut shared = self.lock();
@@ -355,6 +372,8 @@ pub struct Pill {
 #[derive(Clone)]
 pub struct View {
     pub mood: Mood,
+    /// A fun face, only while idle.
+    pub fun: Option<Fun>,
     pub words: Option<Words>,
     pub cursor: Option<Shown>,
     pub pill: Option<Pill>,
@@ -420,6 +439,14 @@ pub struct Ui {
     pub answers: bool,
     /// How loud the user speaks, for the head.
     voice: u8,
+    /// What chooses a fun face, and the one shown.
+    moments: Moments,
+    fun: Option<Fun>,
+    /// The fun face whose message was shown last.
+    noted: Option<Fun>,
+    /// Whether other apps play sound, as last found beside this thread.
+    sound: Arc<Sound>,
+    sound_looked: Duration,
     pub busy: bool,
 }
 
@@ -478,6 +505,14 @@ impl Ui {
             quick: false,
             answers: false,
             voice: 0,
+            moments: Moments {
+                used: now,
+                ..Moments::default()
+            },
+            fun: None,
+            noted: None,
+            sound: Arc::default(),
+            sound_looked: Duration::ZERO,
             busy: false,
         };
         ui.first_place();
@@ -979,6 +1014,7 @@ impl Ui {
             State::Ready if done => Mood::Done,
             State::Ready => Mood::Idle,
         };
+        let fun = self.choose_fun(mood, now, said.is_some() || self.note.is_some());
 
         let mut words = Words {
             kind: Kind::Busy,
@@ -1134,6 +1170,7 @@ impl Ui {
         };
         View {
             mood,
+            fun,
             words: shown.then_some(words),
             cursor,
             pill,
@@ -1305,7 +1342,7 @@ impl Ui {
         let elapsed = now.saturating_sub(self.last).as_secs_f32().min(0.1);
         self.last = now;
 
-        let face = self.face(view.mood, now, elapsed);
+        let face = self.face(view.mood, view.fun, now, elapsed);
         let key = (face, view.mood, self.at, self.hover);
         if self.drawn_face.as_ref() != Some(&key) {
             let room = layout::room(self.at, s);
@@ -1440,8 +1477,79 @@ impl Ui {
         self.stage.pass_through(Piece::Bar, bar.is_some_and(under));
     }
 
-    fn face(&mut self, mood: Mood, now: Duration, elapsed: f32) -> Face {
-        let mut face = Face::default();
+    /// The fun face to show now, if any. `busy_bar`: the bar already says
+    /// something, so a fun face starting adds no words.
+    fn choose_fun(&mut self, mood: Mood, now: Duration, busy_bar: bool) -> Option<Fun> {
+        let asked = self.panel.lock().fun_asked.take();
+        if let Some(fun) = asked {
+            self.moments.asked = Some((fun, now));
+        }
+        if self.hover || matches!(mood, Mood::Listening | Mood::Editing) {
+            self.moments.woke(now);
+        } else if mood != Mood::Idle {
+            self.moments.busy(now);
+        }
+        if mood == Mood::Done {
+            self.moments.done = Some(now);
+        }
+        self.listen_for_sound(now);
+        let fun = if mood == Mood::Idle {
+            self.moments.pick(now)
+        } else {
+            None
+        };
+        // Music and sleep start by themselves, so they say why, once: not
+        // again when work hid them for a while.
+        if let Some(started @ (Fun::Music | Fun::Sleepy)) = fun
+            && self.noted != Some(started)
+        {
+            if !busy_bar {
+                self.say(started.note());
+            }
+            self.noted = Some(started);
+        }
+        if mood == Mood::Idle && fun.is_none() {
+            self.noted = None;
+        }
+        self.fun = fun;
+        self.panel.lock().fun_shown = fun;
+        fun
+    }
+
+    /// Every few seconds, look beside this thread whether other apps play
+    /// sound. Only how loud, never what.
+    fn listen_for_sound(&mut self, now: Duration) {
+        if now.saturating_sub(self.sound_looked) < SOUND_LOOK {
+            return;
+        }
+        self.sound_looked = now;
+        self.moments
+            .heard(self.sound.playing.load(Ordering::Relaxed), now);
+        if self.sound.looking.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let (system, sound) = (self.system.clone(), self.sound.clone());
+        let looked = std::thread::Builder::new()
+            .name("sound".into())
+            .spawn(move || {
+                sound
+                    .playing
+                    .store(system.others_playing(), Ordering::Relaxed);
+                sound.looking.store(false, Ordering::Relaxed);
+            });
+        if looked.is_err() {
+            self.sound.looking.store(false, Ordering::Relaxed);
+        }
+    }
+
+    fn face(&mut self, mood: Mood, fun: Option<Fun>, now: Duration, elapsed: f32) -> Face {
+        let mut face = Face {
+            fun,
+            headphones: self.moments.headphones(now),
+            // Still notes and Z's, without animations.
+            beat: if fun.is_some() { 130 } else { 0 },
+            ..Face::default()
+        };
         if mood == Mood::Thinking {
             face.beat = (now.as_millis() % 1100 * 1000 / 1100) as u16;
         }
@@ -1461,6 +1569,10 @@ impl Ui {
         self.angle = turned(self.angle, mood, elapsed);
         face.turn = (self.angle * 10.0) as u16;
         face.blink = mood == Mood::Idle && millis % 4200 < 130;
+        if let Some(fun) = fun {
+            (face.bob, face.sway, face.beat) = fun_motion(fun, millis);
+            face.blink = false;
+        }
         face
     }
 }
@@ -1489,3 +1601,13 @@ fn arrow_room(tip: (i32, i32), s: f32) -> Rect {
 }
 
 const TAU_3: f32 = std::f32::consts::TAU * 3.0;
+
+/// How often to look whether other apps play sound.
+const SOUND_LOOK: Duration = Duration::from_secs(2);
+
+/// Whether other apps play sound, found beside the window thread.
+#[derive(Default)]
+struct Sound {
+    playing: AtomicBool,
+    looking: AtomicBool,
+}

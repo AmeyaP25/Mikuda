@@ -346,3 +346,14 @@ On a computer with Linux. Run `mikuda` from a terminal. "X11" means the login sc
 | 218 | The first time 216 runs with a cloud brain | The chat says once that the words heard go to that brain, and the sound stays on this PC. Not again the next time | ⬜ |
 | 219 | Start a harder repeat from saved steps (208), then change the page so the clicked button gets another name (or open another reel site in the same browser) | The chat says "Asking the brain to look again"; the brain does it once, the repeat goes on and counts on, and new steps are offered to Keep. After 3 such times it stops and says so | ⬜ |
 | 220 | Play an Instagram reel that loops, say "what is this reel saying", wait 20 s, then say "Mikuda, stop" | The hearing ends at once and a summary of what was heard comes. Then try the Stop button during the hearing: it ends everything with no summary | ⬜ |
+
+## Fun faces
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 221 | With Mikuda idle, play a song on YouTube or Spotify for 10 s; keep it playing for 2 minutes; then pause it | After about 4 s headphones go on, the eyes close and the head nods, notes float up, and the bar says "Vibing to your song 🎶" once. After 1 minute it dances with the headphones on for about 15 s each minute. About 8 s after the pause the headphones come off. Mikuda's own spoken answers never put them on | ⬜ |
+| 222 | Say or type "Mikuda, dance"; then "be cool"; then "thank you" | "Let's dance! 💃" and it swings side to side for about 12 s; "Feeling cool 😎" with sunglasses for about 30 s; "You're welcome! 😊" with smiling eyes and pink cheeks. No brain is used (History shows no brain time); nothing is clicked or typed | ⬜ |
+| 223 | Say "নাচো" and "ধন্যবাদ" | The same as "dance" and "thank you" | ⬜ |
+| 224 | Leave Mikuda unused for 10 minutes, with no song playing; then move the mouse over it | It gets sleepy: eyes nearly shut, Z's float up, and the bar says "Zzz… call me when you need me". With the mouse over it, it wakes at once | ⬜ |
+| 225 | During a fun face, ask for real work ("open calculator"); and during the song of 221 | The fun face goes away at once and the usual moods show (listening, thinking, working, done). After the work, it is happy for about 5 s, then the song's headphones come back | ⬜ |
+| 226 | Open the app window during 221 and 222 | The small faces in the window show the same fun face | ⬜ |

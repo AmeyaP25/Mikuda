@@ -385,3 +385,38 @@ fn background_by_words_works_only_from_do_it_and_once_it_is_set_up() {
         assert_eq!(way(&desk), before, "{other}");
     }
 }
+
+#[test]
+fn the_worker_plays_a_fun_face_with_no_brain_and_does_nothing_else() {
+    use crate::character::fun::Fun;
+    let (desk, screen, guard) = pretend::rig();
+    let dir = tempfile::tempdir().unwrap();
+    desk.world().folder = Some(dir.path().to_owned());
+    let story = Arc::new(Story::default());
+    let worker = Worker {
+        guard: guard.clone(),
+        service: Service::new(guard.clone(), screen.clone()),
+        system: desk.clone(),
+        instant: None,
+        brains: false,
+        story: story.clone(),
+        history: Arc::new(History::new(&*desk)),
+        answer_only: Arc::default(),
+        showing: Arc::default(),
+        routines: Arc::new(Routines::new(&*desk)),
+        skills: Arc::new(crate::skills::Skills::none()),
+        memory: Arc::new(crate::memory::Memory::new(&*desk)),
+        controls: None,
+        jobs: None,
+    };
+    for request in ["Mikuda, dance!", "Thank you."] {
+        let (ask, asked) = channel();
+        ask.send(request.to_owned()).unwrap();
+        drop(ask);
+        worker.run(&asked);
+    }
+    assert_eq!(*screen.played.lock().unwrap(), [Fun::Dance, Fun::Happy]);
+    let said = screen.said.lock().unwrap().clone();
+    assert_eq!(said, ["Let's dance! 💃", "You're welcome! 😊"]);
+    assert!(desk.world().sent.is_empty());
+}

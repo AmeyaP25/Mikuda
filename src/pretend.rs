@@ -685,6 +685,8 @@ pub struct Screen {
     /// Every place Show only or Guide pointed at, and whether it was risky.
     pub pointed: Mutex<Vec<(Rect, bool)>>,
     pub sites: Mutex<Vec<String>>,
+    /// Fun faces asked for.
+    pub played: Mutex<Vec<crate::character::fun::Fun>>,
     /// Runs as soon as a question is shown.
     pub on_ask: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -731,6 +733,10 @@ impl Display for Screen {
 
     fn site(&self, name: &str) {
         self.sites.lock().unwrap().push(name.into());
+    }
+
+    fn play(&self, fun: crate::character::fun::Fun) {
+        self.played.lock().unwrap().push(fun);
     }
 
     fn point(&self, at: Option<(Rect, bool)>) {

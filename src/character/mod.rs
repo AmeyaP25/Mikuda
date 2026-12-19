@@ -2,5 +2,7 @@
 
 pub mod art;
 pub mod face;
+pub mod fun;
 pub mod motion;
+pub mod props;
 pub mod shapes;

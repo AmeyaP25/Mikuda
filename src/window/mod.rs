@@ -26,7 +26,10 @@ use tiny_skia::{Color, Pixmap};
 
 use crate::{
     brain::{self, Choice, Showing, link, local_files},
-    character::face::{Face, Mood, character},
+    character::{
+        face::{Face, Mood, character},
+        fun::{self, Fun},
+    },
     control_check,
     guard::{Display, Guard, State},
     history::History,
@@ -226,7 +229,7 @@ const MOODS: [Mood; 10] = [
 ];
 
 /// The character alone, as a picture with a clear background.
-fn face(mood: Mood) -> Option<Vec<u8>> {
+fn face(mood: Mood, fun: Option<Fun>) -> Option<Vec<u8>> {
     let s = 2.0;
     let size = (120.0 * s) as u32;
     let mut pixels = Pixmap::new(size, size)?;
@@ -234,6 +237,7 @@ fn face(mood: Mood) -> Option<Vec<u8>> {
     let middle = size as f32 / 2.0;
     let face = Face {
         beat: 130,
+        fun,
         ..Face::default()
     };
     character(&mut pixels, (middle, middle), 90.0 * s, mood, face, s);
@@ -606,7 +610,10 @@ impl Window {
         };
         Answer::json(&json!({
             "state": name,
-            "mood": mood_name(mood(state, problem.is_some())),
+            "mood": match (mood(state, problem.is_some()), self.parts.panel.fun()) {
+                (Mood::Idle, Some(fun)) => fun.name(),
+                (mood, _) => mood_name(mood),
+            },
             "words": words,
             "question": question,
             "problem": problem,
@@ -882,10 +889,15 @@ impl Window {
     }
 
     fn face(&self, name: &str) -> Answer {
-        let Some(mood) = MOODS.into_iter().find(|mood| mood_name(*mood) == name) else {
+        let fun = fun::ALL.into_iter().find(|fun| fun.name() == name);
+        let Some(mood) = MOODS
+            .into_iter()
+            .find(|mood| mood_name(*mood) == name)
+            .or(fun.map(|_| Mood::Idle))
+        else {
             return Answer::text(404, "Not here.");
         };
-        match face(mood) {
+        match face(mood, fun) {
             Some(body) => Answer {
                 status: 200,
                 kind: "image/png",

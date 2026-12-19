@@ -12,7 +12,10 @@ use super::{
     wording,
 };
 use crate::{
-    character::face::{Face, Mood, character},
+    character::{
+        face::{Face, Mood, character},
+        fun::{self, Fun},
+    },
     guard::{Drawing, Shape},
     screen::Rect,
     system::System,
@@ -139,6 +142,7 @@ fn view(mood: Mood, at: (i32, i32), s: f32, time: Duration) -> View {
     };
     View {
         mood,
+        fun: None,
         words: (mood != Mood::Idle).then_some(words),
         cursor: tip.map(|tip| Shown {
             tip,
@@ -403,16 +407,41 @@ pub fn pictures(system: &dyn System, folder: &str) -> Result<(), String> {
             .map_err(|_| failed())?;
         println!("Wrote {}", file.display());
     }
+    // The fun faces, and dancing with headphones while a song plays.
+    let funs = fun::ALL
+        .iter()
+        .map(|fun| (fun.name().to_string(), Some(*fun), false))
+        .chain([("dance-song".to_string(), Some(Fun::Dance), true)]);
+    for (name, fun, headphones) in funs {
+        let face = Face {
+            beat: 130,
+            fun,
+            headphones,
+            ..Face::default()
+        };
+        let file = Path::new(folder).join(format!("mikuda-fun-{name}.png"));
+        large_with(Mood::Idle, face)
+            .ok_or_else(failed)?
+            .save_png(&file)
+            .map_err(|_| failed())?;
+        println!("Wrote {}", file.display());
+    }
     Ok(())
 }
 
 fn large(mood: Mood) -> Option<Pixmap> {
+    large_with(
+        mood,
+        Face {
+            beat: 130,
+            ..Face::default()
+        },
+    )
+}
+
+fn large_with(mood: Mood, face: Face) -> Option<Pixmap> {
     let s = 5.0;
     let mut pixels = Pixmap::new(600, 600)?;
-    let face = Face {
-        beat: 130,
-        ..Face::default()
-    };
     character(&mut pixels, (300.0, 300.0), 90.0 * s, mood, face, s);
     Some(pixels)
 }

@@ -230,8 +230,14 @@ fn the_brain_picker_stays_open_while_chosen_from() {
 #[test]
 fn every_face_is_drawn() {
     for mood in MOODS {
-        let png = face(mood).unwrap();
+        let png = face(mood, None).unwrap();
         assert!(png.starts_with(b"\x89PNG"), "{}", mood_name(mood));
+    }
+    for fun in crate::character::fun::ALL {
+        let png = face(Mood::Idle, Some(fun)).unwrap();
+        assert!(png.starts_with(b"\x89PNG"), "{}", fun.name());
+        // A fun face looks different from the plain one.
+        assert_ne!(png, face(Mood::Idle, None).unwrap(), "{}", fun.name());
     }
 }
 

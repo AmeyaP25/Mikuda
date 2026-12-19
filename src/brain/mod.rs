@@ -1064,6 +1064,10 @@ impl Worker {
         {
             return;
         }
+        if let Some((fun, said)) = crate::character::fun::asked(request) {
+            self.play_fun(fun, said, request);
+            return;
+        }
         if let Some(change) = setting_words::read(request) {
             self.change_setting(kept, change, request);
             return;
@@ -1468,6 +1472,25 @@ impl Worker {
                 },
             ),
             &done.said,
+            Vec::new(),
+        );
+    }
+
+    /// A fun face asked for in words. Only the look changes; no brain.
+    fn play_fun(&self, fun: crate::character::fun::Fun, said: &str, request: &str) {
+        let start = self.system.now();
+        let Ok(ticket) = self.guard.begin_words() else {
+            return;
+        };
+        let display = self.service.display();
+        display.play(fun);
+        display.say(said);
+        self.guard.finish(ticket);
+        let took = self.system.now().saturating_sub(start);
+        self.story.add(Who::Mikuda, said, Some(took));
+        self.record(
+            &times::Task::plain("fun", request, took, "finished"),
+            said,
             Vec::new(),
         );
     }
