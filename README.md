@@ -104,6 +104,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\build.ps1
 node site/build.cjs
 ```
 
+## Help make it better
+
+Try a [live test](docs/describe/plans/live-tests.md) on your computer, report a bug, or send code: [CONTRIBUTING.md](CONTRIBUTING.md) says how. Safety problems go in a private report, see [SECURITY.md](SECURITY.md).
+
 ## Plans
 
 - [What Mikuda will be](docs/describe/README.md)
