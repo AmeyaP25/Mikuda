@@ -80,17 +80,22 @@ pub fn ask(server: &Arc<Server>, body: Value) -> Receiver<Got> {
     take
 }
 
-fn agent(server: &Server) -> Agent {
-    let tls = TlsConfig::builder()
+/// The system's own HTTPS. Every agent that leaves this PC must be given it:
+/// ureq's default is not built in, and panics at the first https address.
+pub fn tls() -> TlsConfig {
+    TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
         .root_certs(RootCerts::PlatformVerifier)
-        .build();
+        .build()
+}
+
+fn agent(server: &Server) -> Agent {
     let config = Agent::config_builder()
         // The key must never follow a redirect.
         .max_redirects(0)
         .max_redirects_will_error(false)
         .http_status_as_error(false)
-        .tls_config(tls)
+        .tls_config(tls())
         .user_agent("mikuda")
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_global(Some(server.limit));

@@ -193,6 +193,38 @@ fn unpack(
     Ok(())
 }
 
+/// The other name of the same download. When only the English model is
+/// missing, the voice files and that model are one file, shown in two places.
+fn twin(system: &dyn System, id: &str) -> Option<&'static str> {
+    if !gone(system).is_empty() || english(system).is_none() {
+        return None;
+    }
+    match id {
+        PACK => Some(models::FIRST),
+        models::FIRST => Some(PACK),
+        _ => None,
+    }
+}
+
+/// How a download goes, also when it was started under its other name.
+pub fn progress(system: &dyn System, id: &str) -> Option<models::Progress> {
+    let other = twin(system, id);
+    if let Some(other) = other
+        && models::is_going(other)
+    {
+        return models::progress(other);
+    }
+    models::progress(id).or_else(|| models::progress(other?))
+}
+
+/// Stop a download, also when it was started under its other name.
+pub fn stop(system: &dyn System, id: &str) {
+    models::stop(id);
+    if let Some(other) = twin(system, id) {
+        models::stop(other);
+    }
+}
+
 /// Start fetching all that is missing, beside everything else.
 pub fn download(system: Arc<dyn System>) -> Result<(), String> {
     let total = size(&*system);
@@ -287,6 +319,19 @@ mod tests {
         let stop = AtomicBool::new(false);
         install(&desk, &stop, &|_| {}, &pretend_grab).unwrap();
         assert_eq!(super::super::missing(&desk), None);
+    }
+
+    #[test]
+    fn the_english_model_has_two_names_only_when_it_is_all_that_is_missing() {
+        let (desk, dir) = desk();
+        // The rest is missing too: not the same download.
+        assert_eq!(twin(&desk, PACK), None);
+        let ears = dir.path().join("ears");
+        fs::write(&ears, "").unwrap();
+        desk.world().ears = Some(ears);
+        assert_eq!(twin(&desk, PACK), Some(models::FIRST));
+        assert_eq!(twin(&desk, models::FIRST), Some(PACK));
+        assert_eq!(twin(&desk, "bangla"), None);
     }
 
     #[test]

@@ -1191,12 +1191,12 @@ impl Window {
             },
             ("hearing-download", id) => answered(models::download(system.clone(), id)),
             ("voice-files", "stop") => {
-                models::stop(pack::PACK);
+                pack::stop(&**system, pack::PACK);
                 Answer::text(200, "")
             }
             ("voice-files", _) => answered(pack::download(system.clone())),
             ("hearing-stop", id) => {
-                models::stop(id);
+                pack::stop(&**system, id);
                 Answer::text(200, "")
             }
             ("hearing-add", line) => {
@@ -1261,7 +1261,7 @@ fn voice_files(system: &dyn System) -> Value {
     if size == 0 {
         return Value::Null;
     }
-    let download = models::progress(pack::PACK)
+    let download = pack::progress(system, pack::PACK)
         .map(|going| json!({"got": going.got, "total": going.total, "problem": going.problem}));
     json!({"size": models::size_in_words(size), "download": download})
 }
@@ -1277,7 +1277,7 @@ fn hearing(system: &dyn System) -> Value {
                 Kind::Own(path) => ("own", Some(path.display().to_string())),
                 Kind::Cloud => ("cloud", None),
             };
-            let download = models::progress(&model.id).map(
+            let download = pack::progress(system, &model.id).map(
                 |going| json!({"got": going.got, "total": going.total, "problem": going.problem}),
             );
             json!({

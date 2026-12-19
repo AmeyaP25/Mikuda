@@ -62,7 +62,7 @@ Settings > Voice > Speech to text, and the setup's voice step. Code: `src/voice/
 | Cloud: Sarvam | none | | `saaras:v4`; fewest mistakes in Bangla; needs a Sarvam key |
 | Your own | a whisper.cpp `.bin` | | Added by name, language and path; kept in `hearing-models.txt` |
 
-- **Nothing downloads until the user clicks Download.** A download goes beside its place first, and is used only when its size and SHA-256 are right. Stop, or a broken download, leaves nothing behind.
+- **Nothing downloads until the user clicks Download.** A download goes beside its place first, and is used only when its size and SHA-256 are right. When the line breaks, or gives nothing for 15 s, it goes on from where it was; after 4 tries in a row with nothing new it stops and says so. Stop, or a broken download, leaves nothing behind.
 - A file the user adds must start like every whisper.cpp model (`lmgg`). Other formats (.safetensors, .onnx, .nemo, .gguf) are refused with a reason. Removing it only forgets it; the file stays.
 - The choice is the `hearing` setting. Whisper is started again with the new model and language at the next sentence; no restart.
 - Plain Whisper is weak in Bangla: in one test of 1,001 Bangla clips, Whisper large-v3 got about 72 of 100 words wrong. Sarvam got about 18, and the Bangla Whisper Medium about 14 on clean read speech (FLEURS, another test).

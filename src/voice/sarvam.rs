@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::models::Language;
 use crate::{
-    brain::messages::Secret,
+    brain::messages::{Secret, tls},
     keys::{self, Key},
     settings,
     system::{SAY_RATE, System},
@@ -28,6 +28,7 @@ const NO_KEY: &str = "Add your Sarvam key first, in Settings, Voice.";
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
+        .tls_config(tls())
         .timeout_global(Some(ONE_TIME))
         // Errors are read here, not thrown.
         .http_status_as_error(false)
@@ -302,5 +303,12 @@ mod tests {
             Err(settings::PRIVATE)
         );
         assert_eq!(say(&desk, "হ্যালো", true), Err(settings::PRIVATE));
+    }
+
+    #[test]
+    fn it_uses_the_https_that_is_built_in() {
+        let agent = agent();
+        let provider = agent.config().tls_config().provider();
+        assert_eq!(provider, ureq::tls::TlsProvider::NativeTls);
     }
 }

@@ -6,19 +6,21 @@
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Read, Write},
+    io::{self, Read, Write},
+    panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use sha2::{Digest, Sha256};
 
 use crate::{
+    brain::messages::tls,
     keys::{self, Key},
     settings,
     system::System,
@@ -443,7 +445,9 @@ pub(super) fn begin(
                 going.progress.got = got;
             }
         };
-        let done = work(&stop, &tell);
+        // If it crashes, the user must see that, not a percent that stands still.
+        let done = catch_unwind(AssertUnwindSafe(|| work(&stop, &tell)))
+            .unwrap_or_else(|_| Err("The download failed. Try again.".into()));
         let mut going = going();
         match done {
             // Done: the file itself now says it is there.
@@ -467,27 +471,113 @@ pub(super) fn grab(
     stop: &AtomicBool,
     tell: &dyn Fn(u64),
 ) -> Result<(), String> {
-    fetch(url, &mut |reader| {
-        save(reader, to, size, sha256, stop, tell)
-    })
+    let agent = agent();
+    let mut open = |from| open(&agent, url, from);
+    let mut steady = Steady {
+        open: &mut open,
+        stop,
+        size,
+        got: 0,
+        reader: None,
+        tries: 0,
+        wait: Duration::from_secs(1),
+    };
+    save(&mut steady, to, size, sha256, stop, tell)
 }
 
-/// Ask for the file and hand its bytes on.
-fn fetch(
-    url: &str,
-    take: &mut dyn FnMut(&mut dyn Read) -> Result<(), String>,
-) -> Result<(), String> {
-    let agent = ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(20)))
+/// No limit for the whole download, as a slow line may take an hour. But a
+/// line that gives nothing for `SILENCE` counts as broken.
+fn agent() -> ureq::Agent {
+    const SILENCE: Option<Duration> = Some(Duration::from_secs(15));
+    ureq::Agent::config_builder()
+        .tls_config(tls())
+        .timeout_resolve(SILENCE)
+        .timeout_connect(SILENCE)
+        .timeout_recv_response(SILENCE)
+        .timeout_per_read(SILENCE)
         .build()
-        .new_agent();
-    let answer = agent
-        .get(url)
-        .call()
-        .map_err(|_| "The download could not start. Is the internet on?")?;
-    let mut reader = answer.into_body().into_reader();
-    take(&mut reader)
+        .new_agent()
 }
+
+/// Ask for the file, from this byte on.
+fn open(agent: &ureq::Agent, url: &str, from: u64) -> Result<Box<dyn Read>, &'static str> {
+    let mut ask = agent.get(url);
+    if from > 0 {
+        ask = ask.header("Range", format!("bytes={from}-"));
+    }
+    let answer = ask.call().map_err(|_| NO_START)?;
+    // Anything else would be the file from its beginning again.
+    if from > 0 && answer.status() != 206 {
+        return Err(BROKE_OFF);
+    }
+    Ok(Box::new(answer.into_body().into_reader()))
+}
+
+const NO_START: &str = "The download could not start. Is the internet on?";
+const BROKE_OFF: &str = "The download broke off. Is the internet on? Try again.";
+/// So many times in a row with nothing new, and it gives up.
+const TRIES: u32 = 4;
+
+/// Asks for the file, from a byte on.
+type Open<'a> = dyn FnMut(u64) -> Result<Box<dyn Read>, &'static str> + 'a;
+
+/// A download that goes on where it was when the line breaks.
+struct Steady<'a> {
+    open: &'a mut Open<'a>,
+    stop: &'a AtomicBool,
+    size: u64,
+    got: u64,
+    reader: Option<Box<dyn Read>>,
+    tries: u32,
+    /// Before the second try; longer before each one after it.
+    wait: Duration,
+}
+
+impl Steady<'_> {
+    /// Wait a little before the next try, or give up.
+    fn again(&mut self) -> io::Result<()> {
+        self.reader = None;
+        self.tries += 1;
+        if self.tries >= TRIES {
+            let why = if self.got == 0 { NO_START } else { BROKE_OFF };
+            return Err(io::Error::other(why));
+        }
+        let until = Instant::now() + self.wait * self.tries;
+        while Instant::now() < until && !self.stop.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_millis(50));
+        }
+        Ok(())
+    }
+}
+
+impl Read for Steady<'_> {
+    fn read(&mut self, piece: &mut [u8]) -> io::Result<usize> {
+        loop {
+            if self.stop.load(Ordering::Relaxed) {
+                return Err(io::Error::other(STOPPED));
+            }
+            let Some(reader) = &mut self.reader else {
+                match (self.open)(self.got) {
+                    Ok(reader) => self.reader = Some(reader),
+                    Err(_) => self.again()?,
+                }
+                continue;
+            };
+            match reader.read(piece) {
+                // It ended too early.
+                Ok(0) if self.got < self.size => self.again()?,
+                Ok(count) => {
+                    self.got += count as u64;
+                    self.tries = 0;
+                    return Ok(count);
+                }
+                Err(_) => self.again()?,
+            }
+        }
+    }
+}
+
+const STOPPED: &str = "Download stopped.";
 
 /// Write it beside its place, check it, and only then put it in its place.
 pub(super) fn save(
@@ -510,11 +600,9 @@ pub(super) fn save(
         let mut got = 0_u64;
         loop {
             if stop.load(Ordering::Relaxed) {
-                return Err("Download stopped.".to_owned());
+                return Err(STOPPED.to_owned());
             }
-            let count = from
-                .read(&mut piece)
-                .map_err(|_| "The download broke off. Try again.")?;
+            let count = from.read(&mut piece).map_err(|why| why.to_string())?;
             if count == 0 {
                 break;
             }
@@ -703,5 +791,82 @@ mod tests {
         }
         assert_eq!(size_in_words(823_414_983), "823 MB");
         assert_eq!(size_in_words(1_600_000_000), "1.6 GB");
+    }
+
+    #[test]
+    fn downloads_use_the_https_that_is_built_in() {
+        let agent = agent();
+        let provider = agent.config().tls_config().provider();
+        assert_eq!(provider, ureq::tls::TlsProvider::NativeTls);
+    }
+
+    /// Reads all of "0123456789" through lines that each break after `each` bytes.
+    fn through_broken_lines(each: usize, stop: &AtomicBool) -> (io::Result<Vec<u8>>, Vec<u64>) {
+        let mut asked = Vec::new();
+        let mut open = |from: u64| {
+            asked.push(from);
+            let rest = &b"0123456789"[from as usize..];
+            Ok(Box::new(&rest[..each.min(rest.len())]) as Box<dyn Read>)
+        };
+        let mut steady = Steady {
+            open: &mut open,
+            stop,
+            size: 10,
+            got: 0,
+            reader: None,
+            tries: 0,
+            wait: Duration::ZERO,
+        };
+        let mut all = Vec::new();
+        let read = steady.read_to_end(&mut all).map(|_| all);
+        (read, asked)
+    }
+
+    #[test]
+    fn a_broken_line_goes_on_where_it_was() {
+        let stop = AtomicBool::new(false);
+        let (all, asked) = through_broken_lines(4, &stop);
+        assert_eq!(all.unwrap(), b"0123456789");
+        assert_eq!(asked, [0, 4, 8]);
+        // Nothing ever comes: it gives up and says so.
+        let (all, asked) = through_broken_lines(0, &stop);
+        assert_eq!(all.unwrap_err().to_string(), NO_START);
+        assert_eq!(asked.len(), TRIES as usize);
+        stop.store(true, Ordering::Relaxed);
+        let (all, asked) = through_broken_lines(4, &stop);
+        assert_eq!(all.unwrap_err().to_string(), STOPPED);
+        assert!(asked.is_empty());
+    }
+
+    #[test]
+    fn a_crashed_download_says_so_and_can_be_tried_again() {
+        begin("crash-test", 10, |_, _| panic!("on purpose")).unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        while is_going("crash-test") && Instant::now() < until {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(progress("crash-test").unwrap().problem.is_some());
+        begin("crash-test", 10, |_, _| Ok(())).unwrap();
+    }
+
+    /// The real English model, over the real internet, into a new folder. Not
+    /// part of the normal tests: it fetches 148 MB.
+    #[test]
+    #[ignore = "downloads 148 MB"]
+    fn the_real_english_model_downloads() {
+        let (_, dir) = desk();
+        let model = ours().into_iter().find(|model| model.id == FIRST).unwrap();
+        let Kind::Download { url, sha256, .. } = model.kind else {
+            panic!("the English model is a download");
+        };
+        let to = dir.path().join("model.bin");
+        let stop = AtomicBool::new(false);
+        grab(url, &to, model.size, sha256, &stop, &|_| {}).unwrap();
+        is_whisper(&to).unwrap();
+        // The server goes on from the middle when asked to.
+        let mut end = Vec::new();
+        let mut rest = open(&super::agent(), url, model.size - 1_000).unwrap();
+        rest.read_to_end(&mut end).unwrap();
+        assert!(fs::read(&to).unwrap().ends_with(&end) && end.len() == 1_000);
     }
 }
