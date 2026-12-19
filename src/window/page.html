@@ -1801,7 +1801,15 @@ function allowStep() {
   if (setup.input !== null) {
     card.append(accessRow("Input Monitoring", "So Mikuda can tell your own mouse and keys from its own. Without it, it cannot act.", setup.input, "input-settings"));
   }
-  card.append(accessRow("Microphone", "So you can talk to Mikuda. The sound becomes text on this PC.", setup.microphone, "microphone-settings"));
+  if (setup.microphone !== null) {
+    card.append(accessRow("Microphone", "So you can talk to Mikuda. The sound becomes text on this PC.", setup.microphone, "microphone-settings"));
+  } else {
+    const none = el("div", "switch");
+    const words = el("span", null, "Microphone");
+    words.append(el("br"), el("span", "quiet small", "Voice is not built for this computer yet, so Mikuda does not use the microphone. Type your requests for now."));
+    none.append(words);
+    card.append(none);
+  }
   const again = el("button", null, "Check again");
   again.type = "button";
   again.addEventListener("click", refresh);
