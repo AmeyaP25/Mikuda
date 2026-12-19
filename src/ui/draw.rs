@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     character::{
-        face::{Mood, jumping},
+        face::{Face, Mood, character, jumping},
         shapes::{fill, line, round},
     },
     guard::{Drawing, Shape},
@@ -222,17 +222,22 @@ pub fn bar(
     let (w, h) = (bar.area.width as f32, bar.area.height as f32);
     let mut pixels = Pixmap::new(bar.area.width as u32, bar.area.height as u32)?;
     let corner = 22.0 * s;
-    fill(&mut pixels, round(0.0, 0.0, w, h, corner), GLASS);
     let edge = 1.25 * s;
+    // The notch hangs from the top of the screen: flat on top.
+    let shape = if bar.face.is_some() { hanging } else { round };
+    fill(&mut pixels, shape(0.0, 0.0, w, h, corner), GLASS);
     line(
         &mut pixels,
-        round(edge / 2.0, edge / 2.0, w - edge, h - edge, corner - edge),
+        shape(edge / 2.0, edge / 2.0, w - edge, h - edge, corner - edge),
         EDGE,
         edge,
     );
     let mut writer = writer;
     let row = h / 2.0;
-    let mut left = layout::EDGE * s;
+    let mut left = match bar.face {
+        Some(face) => (face.x + face.width - bar.area.x) as f32 + layout::NOTCH_GAP * s,
+        None => layout::EDGE * s,
+    };
     if words.kind == Kind::Asking {
         ring(&mut pixels, (left + 8.0 * s, row), words.ring, AMBER, s);
         left += layout::RING * s;
@@ -341,6 +346,41 @@ pub fn bar(
         }
     }
     Some(pixels)
+}
+
+/// A box flat on top with round corners below, as a notch. Its top edge is
+/// pulled up out of sight, so the line round it shows only below.
+fn hanging(x: f32, y: f32, width: f32, height: f32, corner: f32) -> Option<Path> {
+    if width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    let r = corner.clamp(0.0, width.min(height) / 2.0);
+    let k = r * (1.0 - 0.552_284_8);
+    let (right, bottom, top) = (x + width, y + height, y - 4.0 * corner.max(1.0));
+    let mut path = PathBuilder::new();
+    path.move_to(x, top);
+    path.line_to(right, top);
+    path.line_to(right, bottom - r);
+    path.cubic_to(right, bottom - k, right - k, bottom, right - r, bottom);
+    path.line_to(x + r, bottom);
+    path.cubic_to(x + k, bottom, x, bottom - k, x, bottom - r);
+    path.close();
+    path.finish()
+}
+
+/// Mikuda, small, in the notch. `pixels` is the notch's picture.
+pub fn notch_face(pixels: &mut Pixmap, bar: &layout::Bar, mood: Mood, face: Face, s: f32) {
+    let Some(place) = bar.face else {
+        return;
+    };
+    let centre = (
+        (place.x - bar.area.x) as f32 + place.width as f32 / 2.0,
+        (place.y - bar.area.y) as f32 + place.height as f32 / 2.0,
+    );
+    // Everything about it is smaller, its moves too.
+    let cloud = place.width.min(place.height) as f32 * 0.86;
+    let small = s * cloud / (layout::CLOUD * s);
+    character(pixels, centre, cloud, mood, face, small);
 }
 
 /// The time that is left, as a ring that runs down from the top.

@@ -65,6 +65,8 @@ pub enum Change {
     /// The boy voice, or the girl voice.
     Boy(bool),
     Theme(&'static str),
+    /// Floating, or the notch at the top of the screen.
+    Style(&'static str),
     Startup(bool),
     Way(Way),
     /// The local model.
@@ -310,6 +312,14 @@ pub fn read(request: &str) -> Option<Change> {
         "system theme" | "theme of the system" | "system look" | "follow the system theme" => {
             return Some(Change::Theme("system"));
         }
+        _ => {}
+    }
+    match look {
+        "notch" | "notch mode" | "notch style" | "the notch" => {
+            return Some(Change::Style("notch"));
+        }
+        "floating" | "floating mode" | "floating style" | "float mode" | "the floating cloud"
+        | "floating cloud" => return Some(Change::Style("floating")),
         _ => {}
     }
     match words {
@@ -567,6 +577,24 @@ pub fn apply(change: Change, here: &Here) -> Done {
                 here,
                 &[("voice", Some(who.into()))],
                 &format!("I will use the {who} voice from the next start."),
+            )
+        }
+        Change::Style(style) => {
+            if settings::get(system, "style")
+                .as_deref()
+                .unwrap_or("floating")
+                == style
+            {
+                return said(format!("I am already in {style} style."));
+            }
+            saved(
+                here,
+                &[("style", Some(style.into()))],
+                if style == "notch" {
+                    "I am in the notch at the top of the screen now."
+                } else {
+                    "I am floating again. Drag me anywhere."
+                },
             )
         }
         Change::Theme(theme) => {

@@ -245,6 +245,57 @@ fn cell(writer: &mut Writer, mood: Mood, shade: (u8, u8, u8), s: f32) -> Option<
     Some(cell)
 }
 
+/// The notch in every state, at the top of a dark and a light screen, and
+/// idle with each fun face.
+fn notch_sheet(writer: &mut Writer) -> Option<Pixmap> {
+    let s = 1.5;
+    let px = |points: f32| (points * s) as i32;
+    let (width, height) = (px(720.0), px(70.0));
+    let funs: Vec<(Mood, Option<Fun>)> = STATES
+        .iter()
+        .map(|mood| (*mood, None))
+        .chain(fun::ALL.iter().map(|fun| (Mood::Idle, Some(*fun))))
+        .collect();
+    let mut sheet = Pixmap::new(width as u32 * 2, height as u32 * funs.len() as u32)?;
+    for (row, (mood, fun)) in funs.iter().enumerate() {
+        for (column, shade) in [(14, 15, 18), (236, 238, 242)].into_iter().enumerate() {
+            let free = Rect {
+                x: column as i32 * width,
+                y: row as i32 * height,
+                width,
+                height,
+            };
+            let mut cell = Pixmap::new(width as u32, height as u32)?;
+            cell.fill(Color::from_rgba8(shade.0, shade.1, shade.2, 255));
+            put(&mut sheet, &cell, (free.x, free.y));
+            let words = view(*mood, (0, 0), s, Duration::from_millis(520)).words;
+            let wide = words.as_ref().map_or(0.0, |words| {
+                writer.width(&words.main, draw::BAR_WORDS * s, true) + words.more() * s
+            });
+            let resume = words.as_ref().is_some_and(|words| words.resume);
+            let place = layout::notch(words.as_ref().map(|w| w.kind), wide, resume, free, s, None);
+            let empty = Words {
+                kind: Kind::Message,
+                mood: *mood,
+                main: String::new(),
+                ring: 0,
+                typed: String::new(),
+                resume: false,
+                beat: 0,
+            };
+            let mut bar = draw::bar(Some(writer), words.as_ref().unwrap_or(&empty), &place, s)?;
+            let face = Face {
+                beat: 130,
+                fun: *fun,
+                ..Face::default()
+            };
+            draw::notch_face(&mut bar, &place, *mood, face, s);
+            put(&mut sheet, &bar, (place.area.x, place.area.y));
+        }
+    }
+    Some(sheet)
+}
+
 /// An answer on the bar, and every kind of drawing.
 fn answer(writer: &mut Writer) -> Option<Pixmap> {
     let s = 1.5;
@@ -407,6 +458,12 @@ pub fn pictures(system: &dyn System, folder: &str) -> Result<(), String> {
             .map_err(|_| failed())?;
         println!("Wrote {}", file.display());
     }
+    let file = Path::new(folder).join("mikuda-notch.png");
+    notch_sheet(&mut writer)
+        .ok_or_else(failed)?
+        .save_png(&file)
+        .map_err(|_| failed())?;
+    println!("Wrote {}", file.display());
     // The fun faces, and dancing with headphones while a song plays.
     let funs = fun::ALL
         .iter()

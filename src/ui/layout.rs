@@ -25,8 +25,18 @@ const GAP: f32 = 10.0;
 /// Room for the jumping dots or the ring, with the space to the words.
 pub const DOTS: f32 = 28.0;
 pub const RING: f32 = 26.0;
-/// The first place, from the right and bottom of the free screen area.
-const FIRST: (f32, f32) = (210.0, 260.0);
+/// The first place is in the middle at the top, where a notch would be, this
+/// far down.
+const FIRST_DOWN: f32 = 12.0;
+
+/// The notch while idle: only the small face.
+const NOTCH_IDLE: (f32, f32) = (104.0, 38.0);
+/// The room for the small face at the left of the notch.
+const NOTCH_FACE: f32 = 40.0;
+/// Before the face.
+const NOTCH_EDGE: f32 = 8.0;
+/// Between the face and the words.
+pub const NOTCH_GAP: f32 = 6.0;
 
 /// The small box beside a target or our cursor.
 pub const PILL: f32 = 34.0;
@@ -77,8 +87,8 @@ pub fn room(at: (i32, i32), scale: f32) -> Rect {
 /// The first place on a monitor whose free area is `free`.
 pub fn first_place(free: Rect, scale: f32) -> (i32, i32) {
     let at = (
-        free.x + free.width - px(FIRST.0, scale),
-        free.y + free.height - px(FIRST.1, scale),
+        free.x + (free.width - px(ROOM.0, scale)) / 2,
+        free.y + px(FIRST_DOWN, scale),
     );
     keep_inside(at, free, scale)
 }
@@ -98,6 +108,8 @@ pub fn keep_inside(at: (i32, i32), free: Rect, scale: f32) -> (i32, i32) {
 pub struct Bar {
     pub area: Rect,
     pub buttons: Vec<(Button, Rect)>,
+    /// In the notch: where the small face is.
+    pub face: Option<Rect>,
 }
 
 /// One row, in the middle under the character, as wide as its words. `text`
@@ -146,7 +158,60 @@ pub fn bar(
     Bar {
         buttons: buttons(kind, resume, area, scale),
         area,
+        face: None,
     }
+}
+
+/// The notch: fixed at the top of the screen, in the middle. The small face
+/// at the left, the words, then the buttons, as on the bar. With no words it
+/// is small and shows only the face. `held` as for the bar.
+pub fn notch(
+    kind: Option<Kind>,
+    text: f32,
+    resume: bool,
+    free: Rect,
+    scale: f32,
+    held: Option<i32>,
+) -> Bar {
+    let middle = free.x + free.width / 2;
+    let Some(kind) = kind else {
+        let (width, height) = (px(NOTCH_IDLE.0, scale), px(NOTCH_IDLE.1, scale));
+        let area = Rect {
+            x: middle - width / 2,
+            y: free.y,
+            width,
+            height,
+        };
+        let side = px(NOTCH_FACE, scale).min(height);
+        return Bar {
+            area,
+            buttons: Vec::new(),
+            face: Some(Rect {
+                x: middle - side / 2,
+                y: free.y,
+                width: side,
+                height: side,
+            }),
+        };
+    };
+    let face = px(NOTCH_EDGE + NOTCH_FACE + NOTCH_GAP, scale);
+    // As the bar, with the face where its first edge was.
+    let mut bar = bar(
+        kind,
+        text + (face - px(EDGE, scale)) as f32,
+        resume,
+        (middle - px(CENTRE.0, scale), free.y - px(BAR_TOP, scale)),
+        free,
+        scale,
+        held,
+    );
+    bar.face = Some(Rect {
+        x: bar.area.x + px(NOTCH_EDGE, scale),
+        y: bar.area.y + (bar.area.height - px(NOTCH_FACE, scale)) / 2,
+        width: px(NOTCH_FACE, scale),
+        height: px(NOTCH_FACE, scale),
+    });
+    bar
 }
 
 fn buttons(kind: Kind, resume: bool, area: Rect, scale: f32) -> Vec<(Button, Rect)> {
@@ -338,6 +403,50 @@ mod tests {
             let now = bar(kind, text, true, at, screen(), 1.5, Some(held));
             assert_eq!(now.buttons[0], first.buttons[0], "{kind:?} {text}");
         }
+    }
+
+    #[test]
+    fn the_notch_hangs_in_the_middle_at_the_top_with_its_face_and_buttons_inside() {
+        let free = Rect {
+            x: -1920,
+            y: 40,
+            ..screen()
+        };
+        for scale in [1.0, 1.5, 2.0] {
+            let middle = free.x + free.width / 2;
+            let idle = notch(None, 0.0, false, free, scale, None);
+            assert_eq!(idle.area.y, free.y, "on the top edge");
+            assert!((idle.area.x + idle.area.width / 2 - middle).abs() <= 1);
+            assert!(idle.buttons.is_empty());
+            assert!(inside(idle.face.unwrap(), idle.area));
+            for (kind, text) in KINDS.iter().flat_map(|k| TEXTS.map(|t| (*k, t))) {
+                for resume in [false, true] {
+                    let bar = notch(Some(kind), text, resume, free, scale, None);
+                    assert_eq!(bar.area.y, free.y, "{kind:?} {scale}");
+                    assert!(inside(bar.area, free), "{kind:?} {scale}");
+                    assert!((bar.area.x + bar.area.width / 2 - middle).abs() <= 1);
+                    let face = bar.face.unwrap();
+                    assert!(inside(face, bar.area), "{kind:?} {scale}");
+                    for (i, (_, a)) in bar.buttons.iter().enumerate() {
+                        assert!(inside(*a, bar.area), "{kind:?} {scale}");
+                        assert!(!touching(*a, face), "{kind:?} {scale}");
+                        for (_, b) in &bar.buttons[i + 1..] {
+                            assert!(!touching(*a, *b), "{kind:?} {scale}");
+                        }
+                    }
+                }
+            }
+            // Wider words, wider notch, as on the bar.
+            let short = notch(Some(Kind::Busy), 60.0, false, free, scale, None).area;
+            let long = notch(Some(Kind::Busy), 100.0, false, free, scale, None).area;
+            assert_eq!(long.width - short.width, 40);
+        }
+    }
+
+    #[test]
+    fn the_first_place_is_in_the_middle_at_the_top() {
+        let at = first_place(screen(), 1.0);
+        assert_eq!(at, ((1920 - 124) / 2, 12));
     }
 
     #[test]

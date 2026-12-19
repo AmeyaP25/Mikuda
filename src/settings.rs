@@ -17,7 +17,7 @@ use crate::system::System;
 const FILE: &str = "settings.toml";
 const BROKEN: &str = "settings.broken.toml";
 /// The names there may be, in the order they are written.
-pub const NAMES: [&str; 22] = [
+pub const NAMES: [&str; 23] = [
     "brain",
     // Models the user connected, one a line: see `brain::link`.
     "links",
@@ -33,6 +33,8 @@ pub const NAMES: [&str; 22] = [
     "only_my_voice",
     "place",
     "theme",
+    // "notch" for the notch at the top of the screen; else floating.
+    "style",
     "private",
     // "true" while Watch mode notes what the user works on: see `trail`.
     "watch",

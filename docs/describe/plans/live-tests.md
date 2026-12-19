@@ -357,3 +357,12 @@ On a computer with Linux. Run `mikuda` from a terminal. "X11" means the login sc
 | 224 | Leave Mikuda unused for 10 minutes, with no song playing; then move the mouse over it | It gets sleepy: eyes nearly shut, Z's float up, and the bar says "Zzz… call me when you need me". With the mouse over it, it wakes at once | ⬜ |
 | 225 | During a fun face, ask for real work ("open calculator"); and during the song of 221 | The fun face goes away at once and the usual moods show (listening, thinking, working, done). After the work, it is happy for about 5 s, then the song's headphones come back | ⬜ |
 | 226 | Open the app window during 221 and 222 | The small faces in the window show the same fun face | ⬜ |
+
+## Notch and floating
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 227 | Settings, General, Style: choose Notch; then Floating. Then say "notch mode" and "floating mode" | Within 2 s the cloud goes and a small dark bar with a tiny Mikuda hangs from the top middle of the main screen; Floating brings the cloud back where it was. The words do the same, with no click | ⬜ |
+| 228 | In notch style, ask for work ("open calculator"), then press Stop in the notch during it; and ask something that needs Confirm | The notch widens with the title and Stop at the right; Stop stops at once. The question shows beside what will be clicked, as before, and Confirm needs a real click | ⬜ |
+| 229 | In notch style: click the face, type a request and press Enter; double click the face; try to drag it | Typing happens in the notch; the double click opens the quick panel; it never moves | ⬜ |
+| 230 | First start with no saved place (delete `place` from the settings file), floating style; at 100 %, 150 % and with two monitors in notch style | The cloud starts at the top middle and can be dragged anywhere. The notch is on the main monitor, in the middle, inside the screen, at every scaling. Note whether it covers browser tabs | ⬜ |

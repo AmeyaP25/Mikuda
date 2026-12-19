@@ -640,6 +640,12 @@ body.quick .ways button svg { display: none; }
               <button type="button" data-theme-pick="dark" aria-pressed="false">Dark</button>
             </div>
           </div>
+          <div class="switch"><span>Style<br><span class="quiet small">Floating: the cloud, which you can drag. Notch: a bar fixed at the top of the screen.</span></span>
+            <div class="seg" role="group" aria-label="Style">
+              <button type="button" data-style-pick="floating" aria-pressed="false">Floating</button>
+              <button type="button" data-style-pick="notch" aria-pressed="false">Notch</button>
+            </div>
+          </div>
           <div class="switch"><span>Start with Windows<br><span class="quiet small" id="startupwhy">Mikuda opens when you sign in.</span></span><button type="button" id="startup" role="switch" aria-checked="false" aria-label="Start with Windows" disabled></button></div>
           <div class="switch"><span>First setup<br><span class="quiet small">The six short steps from the first start.</span></span><button type="button" id="setupagain">Run it again</button></div>
         </div>
@@ -1103,6 +1109,14 @@ function nextTheme() {
 for (const button of document.querySelectorAll("[data-theme-pick]")) {
   button.addEventListener("click", () => setTheme(button.dataset.themePick));
 }
+for (const button of document.querySelectorAll("[data-style-pick]")) {
+  button.addEventListener("click", () => {
+    for (const other of document.querySelectorAll("[data-style-pick]")) {
+      other.setAttribute("aria-pressed", other === button ? "true" : "false");
+    }
+    post("style", button.dataset.stylePick);
+  });
+}
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themed);
 
 /* Places: the bar on the left picks the list, the list picks what is in the main card. */
@@ -1315,6 +1329,9 @@ function show(now) {
   if (now.lines.some((line) => after > 0 || line.who !== "note")) { home(false); }
   scrolled((chat) => { for (const line of now.lines) { add(line, chat); after = Math.max(after, line.number); } });
   // A look chosen by words. A click here already shows its own.
+  for (const button of document.querySelectorAll("[data-style-pick]")) {
+    button.setAttribute("aria-pressed", button.dataset.stylePick === now.style ? "true" : "false");
+  }
   if (now.theme !== lastTheme) {
     if (lastTheme !== null && now.theme !== document.documentElement.dataset.theme) {
       document.documentElement.dataset.theme = now.theme;

@@ -4,11 +4,12 @@ Phase N3. Colours, sizes and pictures are in [look.md](look.md). This file says 
 
 ## 1. What the user sees
 
-- The head on its blue cloud floats above other windows, at the bottom right at first.
+- The head on its blue cloud floats above other windows, at the top in the middle at first, where a notch would be.
 - Below it, a glass bar of **one row** shows what Mikuda is doing, as a short title such as "Playing 2048" or "Drafting the Excalidraw sketch". It is only as wide as its words. The bar is hidden when there is nothing to say.
 - **A small black box** says what the user must see right where they look: a question beside what will be clicked ("Tab to send"), or a question or problem beside our cursor ("What comes after Design?"). If it cannot be shown there, it is on the bar.
 - The user can drag the character anywhere. It remembers its place.
 - A small X appears at the top left **only while the mouse is over it**. It closes Mikuda.
+- **Notch style** (Settings, General, Style; or "notch mode"): instead of the floating cloud, a bar hangs from the top edge of the main monitor, in the middle, flat on top and round below. It is the same bar, in the same colours: a small Mikuda at the left (moods and fun faces too), the words, then the buttons. Idle it is small and shows only the face. It cannot be dragged and has no X: Quit is in Settings. A click on it starts typing, a double click on the face opens the quick panel. "Floating mode" brings the cloud back.
 
 ## 2. When each mood shows
 

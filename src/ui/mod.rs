@@ -439,6 +439,10 @@ pub struct Ui {
     pub answers: bool,
     /// How loud the user speaks, for the head.
     voice: u8,
+    /// The notch instead of the floating character, and its place and
+    /// picture without the face.
+    notch: bool,
+    notch_drawn: Option<(layout::Bar, Pixmap)>,
     /// What chooses a fun face, and the one shown.
     moments: Moments,
     fun: Option<Fun>,
@@ -505,6 +509,8 @@ impl Ui {
             quick: false,
             answers: false,
             voice: 0,
+            notch: false,
+            notch_drawn: None,
             moments: Moments {
                 used: now,
                 ..Moments::default()
@@ -570,7 +576,29 @@ impl Ui {
             return;
         }
         self.looked = Some(now);
-        if let Some(monitor) = self.monitor(self.at) {
+        let notch = settings::get(&*self.system, "style").as_deref() == Some("notch");
+        if notch != self.notch {
+            self.notch = notch;
+            // Start again in the other style.
+            self.stage.hide(Piece::Character);
+            self.stage.hide(Piece::Bar);
+            self.drawn_face = None;
+            self.drawn_bar = None;
+            self.notch_drawn = None;
+            self.placed = None;
+        }
+        if self.notch {
+            // The notch is on the main monitor, and never moves.
+            let monitors = self.system.monitors().unwrap_or_default();
+            let main = monitors
+                .iter()
+                .find(|m| m.area.contains(0, 0))
+                .or_else(|| monitors.first());
+            if let Some(monitor) = main {
+                self.scale = monitor.dpi as f32 / 96.0;
+                self.free = self.system.free_area(monitor);
+            }
+        } else if let Some(monitor) = self.monitor(self.at) {
             self.scale = monitor.dpi as f32 / 96.0;
             self.free = self.system.free_area(&monitor);
             self.at = layout::keep_inside(self.at, self.free, self.scale);
@@ -633,7 +661,19 @@ impl Ui {
             .as_ref()
             .filter(|(old, _)| self.over_bar && old.kind != Kind::Stopped)
             .map(|(_, bar)| bar.area.x + bar.area.width);
-        layout::bar(words.kind, wide, words.resume, self.at, self.free, s, held)
+        if self.notch {
+            layout::notch(Some(words.kind), wide, words.resume, self.free, s, held)
+        } else {
+            layout::bar(words.kind, wide, words.resume, self.at, self.free, s, held)
+        }
+    }
+
+    /// Where Mikuda itself is: the character's room, or the notch.
+    fn home(&self) -> Rect {
+        match &self.notch_drawn {
+            Some((place, _)) if self.notch => place.area,
+            _ => layout::room(self.at, self.scale),
+        }
     }
 
     /// Put a small box close to what it is about. `None` when there is no
@@ -657,7 +697,7 @@ impl Ui {
             .find(|m| m.area.contains(x, y))
             .map(|m| self.system.free_area(m))?;
         // Never over Mikuda, its bar, our cursor or the other places.
-        let room = layout::room(self.at, s);
+        let room = self.home();
         let mut avoid = vec![
             room,
             Rect {
@@ -698,6 +738,16 @@ impl Ui {
             && pill.area.contains(x, y)
         {
             return Some(Spot::Button(Button::Confirm));
+        }
+        if self.notch {
+            let (place, _) = self.notch_drawn.as_ref()?;
+            if let Some((button, _)) = place.buttons.iter().find(|(_, r)| r.contains(x, y)) {
+                return Some(Spot::Button(*button));
+            }
+            if place.face.is_some_and(|face| face.contains(x, y)) {
+                return Some(Spot::Cloud);
+            }
+            return place.area.contains(x, y).then_some(Spot::Words);
         }
         if self.hover && layout::close(self.at, self.scale).contains(x, y) {
             return Some(Spot::Button(Button::Close));
@@ -788,7 +838,7 @@ impl Ui {
 
     fn drag(&mut self) {
         let (x, y) = self.system.pointer();
-        self.hover = layout::room(self.at, self.scale).contains(x, y);
+        self.hover = self.home().contains(x, y);
         self.over_bar = self
             .drawn_bar
             .as_ref()
@@ -796,7 +846,8 @@ impl Ui {
         let Some(down) = &mut self.down else {
             return;
         };
-        if down.spot != Spot::Cloud {
+        // The notch stays where it is.
+        if down.spot != Spot::Cloud || self.notch {
             return;
         }
         let (dx, dy) = (x - down.at.0, y - down.at.1);
@@ -1333,7 +1384,6 @@ impl Ui {
     /// Put a view on the screen, redrawing only what changed.
     pub fn render(&mut self, view: &View) {
         let now = self.system.now();
-        let s = self.scale;
         if view.mood != self.mood {
             self.mood = view.mood;
             self.mood_since = now;
@@ -1343,6 +1393,60 @@ impl Ui {
         self.last = now;
 
         let face = self.face(view.mood, view.fun, now, elapsed);
+        if self.notch {
+            self.render_notch(view, face);
+        } else {
+            self.render_floating(view, face);
+        }
+        self.render_rest(view, now);
+    }
+
+    /// The notch: the bar with the small face in it, at the top of the screen.
+    /// Only the face is drawn again while the words stay the same.
+    fn render_notch(&mut self, view: &View, face: Face) {
+        let s = self.scale;
+        let bar = view
+            .words
+            .as_ref()
+            .map(|words| (words.clone(), self.bar(words)));
+        let place = match &bar {
+            Some((_, place)) => place.clone(),
+            None => layout::notch(None, 0.0, false, self.free, s, None),
+        };
+        let same = self
+            .notch_drawn
+            .as_ref()
+            .is_some_and(|(drawn, _)| *drawn == place);
+        if bar != self.drawn_bar || !same {
+            let empty = Words {
+                kind: Kind::Message,
+                mood: view.mood,
+                main: String::new(),
+                ring: 0,
+                typed: String::new(),
+                resume: false,
+                beat: 0,
+            };
+            let words = view.words.as_ref().unwrap_or(&empty);
+            self.notch_drawn = draw::bar(self.writer.as_mut(), words, &place, s)
+                .map(|pixels| (place.clone(), pixels));
+            self.drawn_bar = bar;
+            self.drawn_face = None;
+        }
+        let at = (place.area.x, place.area.y);
+        let key = (face, view.mood, at, false);
+        if self.drawn_face.as_ref() != Some(&key)
+            && let Some((place, base)) = &self.notch_drawn
+        {
+            let mut pixels = base.clone();
+            draw::notch_face(&mut pixels, place, view.mood, face, s);
+            self.stage.show(Piece::Bar, at, &draw::picture(pixels));
+            self.drawn_face = Some(key);
+        }
+    }
+
+    fn render_floating(&mut self, view: &View, face: Face) {
+        let s = self.scale;
         let key = (face, view.mood, self.at, self.hover);
         if self.drawn_face.as_ref() != Some(&key) {
             let room = layout::room(self.at, s);
@@ -1374,7 +1478,11 @@ impl Ui {
             }
             self.drawn_bar = bar;
         }
+    }
 
+    /// Our cursor, its outline, the small box and the drawings.
+    fn render_rest(&mut self, view: &View, now: Duration) {
+        let s = self.scale;
         let cursor = view
             .cursor
             .as_ref()
@@ -1459,8 +1567,13 @@ impl Ui {
     /// Mikuda must be able to click what is under itself, for as short a time
     /// as possible.
     fn let_clicks_through(&mut self, now: Duration) {
-        let room = layout::room(self.at, self.scale);
-        let bar = self.drawn_bar.as_ref().map(|(_, bar)| bar.area);
+        let room = self.home();
+        // In the notch, the bar is all there is.
+        let bar = if self.notch {
+            Some(room)
+        } else {
+            self.drawn_bar.as_ref().map(|(_, bar)| bar.area)
+        };
         let running = matches!(self.mood, Mood::Working | Mood::Thinking);
         let places = {
             let mut shared = self.panel.lock();
@@ -1555,8 +1668,7 @@ impl Ui {
         }
         if matches!(mood, Mood::Idle | Mood::Listening) {
             let (x, y) = self.system.pointer();
-            let room = layout::room(self.at, self.scale);
-            let (mx, my) = room.middle();
+            let (mx, my) = self.home().middle();
             let step = |d: i32| (d / (120.0 * self.scale) as i32).clamp(-3, 3) as i8;
             face.look = (step(x - mx), step(y - my));
         }

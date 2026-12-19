@@ -268,11 +268,11 @@ fn a_small_move_is_a_click_and_a_big_one_drags() {
     let cloud = rig.cloud();
     rig.touch(true, cloud, Whose::User);
     rig.pass(ms(1));
-    rig.desk.world().pointer = (cloud.0 - 200, cloud.1 - 100);
+    rig.desk.world().pointer = (cloud.0 - 200, cloud.1 + 100);
     rig.pass(ms(1));
-    rig.touch(false, (cloud.0 - 200, cloud.1 - 100), Whose::User);
+    rig.touch(false, (cloud.0 - 200, cloud.1 + 100), Whose::User);
     rig.pass(ms(1));
-    assert_eq!(rig.ui.at, (from.0 - 200, from.1 - 100));
+    assert_eq!(rig.ui.at, (from.0 - 200, from.1 + 100));
     assert_eq!(rig.guard.state(), State::Ready, "a drag is not a click");
 
     let cloud = rig.cloud();
@@ -655,4 +655,69 @@ fn stop_does_not_slip_away_while_the_mouse_is_over_the_bar() {
     }
     rig.click_at(stop, Whose::User);
     assert_eq!(rig.guard.state(), State::Stopped);
+}
+
+#[test]
+fn the_notch_stays_at_the_top_and_its_stop_and_face_work() {
+    let mut rig = rig();
+    let dir = tempfile::tempdir().unwrap();
+    rig.desk.world().folder = Some(dir.path().to_owned());
+    settings::set(&*rig.desk, &[("style", Some("notch".into()))]).unwrap();
+    rig.ui.looked = None;
+    rig.pass(ms(1));
+    assert!(rig.ui.notch);
+    {
+        let record = rig.record.lock().unwrap();
+        assert!(!record.visible.contains(&Piece::Character));
+        assert!(record.visible.contains(&Piece::Bar), "the idle notch shows");
+    }
+    let free = rig.ui.free;
+    let idle = rig.ui.home();
+    assert_eq!(idle.y, free.y);
+    assert!((idle.x + idle.width / 2 - (free.x + free.width / 2)).abs() <= 1);
+
+    // Dragging the face moves nothing.
+    let face = rig
+        .ui
+        .notch_drawn
+        .as_ref()
+        .unwrap()
+        .0
+        .face
+        .unwrap()
+        .middle();
+    rig.touch(true, face, Whose::User);
+    rig.pass(ms(1));
+    rig.desk.world().pointer = (face.0 - 200, face.1 + 100);
+    rig.pass(ms(1));
+    rig.touch(false, (face.0 - 200, face.1 + 100), Whose::User);
+    rig.pass(ms(1));
+    assert_eq!(rig.ui.home(), idle);
+    assert_eq!(rig.guard.state(), State::Ready);
+
+    // Clicking the face starts typing, in the notch.
+    rig.click_at(face, Whose::User);
+    assert_eq!(rig.guard.state(), State::Typing);
+    assert_eq!(rig.ui.home().y, free.y);
+    rig.send(Typed::Escape);
+
+    // Work shows Stop in the notch, and it stops.
+    let _ticket = rig.work();
+    let stop = rig.button(Button::Stop);
+    assert!(rig.ui.home().contains(stop.0, stop.1));
+    rig.click_at(stop, Whose::User);
+    assert_eq!(rig.guard.state(), State::Stopped);
+
+    // Back to floating: the cloud is there again.
+    settings::set(&*rig.desk, &[("style", Some("floating".into()))]).unwrap();
+    rig.ui.looked = None;
+    rig.pass(ms(1));
+    assert!(!rig.ui.notch);
+    assert!(
+        rig.record
+            .lock()
+            .unwrap()
+            .visible
+            .contains(&Piece::Character)
+    );
 }

@@ -415,6 +415,7 @@ fn history_saved_steps_and_switches_need_a_real_press() {
         ("quit", ""),
         ("answer-only", "on"),
         ("theme", "dark"),
+        ("style", "notch"),
     ] {
         assert_eq!(window.answer(&post(&at(what), body)).status, 403, "{what}");
     }
@@ -432,6 +433,12 @@ fn history_saved_steps_and_switches_need_a_real_press() {
         404
     );
     assert_eq!(window.answer(&post(&at("theme"), "pink")).status, 404);
+    assert_eq!(window.answer(&post(&at("style"), "wobbly")).status, 404);
+    let dir = tempfile::tempdir().unwrap();
+    desk.world().folder = Some(dir.path().to_owned());
+    assert_eq!(window.answer(&post(&at("style"), "notch")).status, 200);
+    let state: Value = serde_json::from_slice(&window.answer(&get(&at("state"))).body).unwrap();
+    assert_eq!(state["style"], "notch");
     assert_eq!(window.answer(&post(&at("history-clear"), "")).status, 200);
     assert_eq!(window.parts.history.count(), 0);
     assert_eq!(

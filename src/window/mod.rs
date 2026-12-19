@@ -66,6 +66,8 @@ const PAGE: &str = include_str!("page.html");
 /// The most Watch mode lines the window shows.
 const WATCH_SHOWN: usize = 200;
 const THEMES: [&str; 3] = ["system", "light", "dark"];
+/// How Mikuda sits on the screen.
+const STYLES: [&str; 2] = ["floating", "notch"];
 /// Spoken when the user tries the voice in the setup.
 const VOICE_TEST: &str = "Hi, I am Mikuda. This is how I sound.";
 /// Told once, when Background is chosen for the first time.
@@ -636,6 +638,9 @@ impl Window {
             "theme": settings::get(&**system, "theme")
                 .filter(|theme| THEMES.contains(&theme.as_str()))
                 .unwrap_or_else(|| "system".into()),
+            "style": settings::get(&**system, "style")
+                .filter(|style| STYLES.contains(&style.as_str()))
+                .unwrap_or_else(|| "floating".into()),
             "open": {"number": self.story.opened().0, "place": self.story.opened().1},
         }))
     }
@@ -1428,6 +1433,9 @@ impl Window {
             }
             ("setup-done", _) => {
                 answered(settings::set(&**system, &[("setup", Some("done".into()))]))
+            }
+            ("style", style) if STYLES.contains(&style) => {
+                answered(settings::set(&**system, &[("style", Some(style.into()))]))
             }
             ("theme", theme) if THEMES.contains(&theme) => {
                 match settings::set(&**system, &[("theme", Some(theme.into()))]) {
