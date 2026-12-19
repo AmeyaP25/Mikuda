@@ -18,6 +18,7 @@ const values = {
   // In the links, so that a browser never keeps an old installer or an old look.
   stamp: sha(setup).slice(0, 8),
   look: sha(fs.readFileSync(path.join(__dirname, 'style.css'))).slice(0, 8),
+  count: sha(fs.readFileSync(path.join(__dirname, 'count.js'))).slice(0, 8),
 };
 for (const part of ['head', 'foot', 'github', 'icons', 'apps']) {
   values[part] = fs.readFileSync(path.join(__dirname, 'parts', part + '.html'), 'utf8').trim();
@@ -40,7 +41,7 @@ for (const page of ['index', 'docs', '404']) {
   const text = fs.readFileSync(path.join(__dirname, page + '.html'), 'utf8');
   fs.writeFileSync(path.join(out, page + '.html'), fill(text));
 }
-for (const name of ['style.css', '_headers', 'img']) {
+for (const name of ['style.css', 'count.js', '_headers', 'img']) {
   fs.cpSync(path.join(__dirname, name), path.join(out, name), { recursive: true });
 }
 fs.copyFileSync(at('assets', 'mikuda.ico'), path.join(out, 'favicon.ico'));
