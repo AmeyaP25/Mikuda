@@ -40,6 +40,7 @@ How a request becomes clicks. Read [safety.md](safety.md) first. Phases N2 (doin
 ## 3. Moving like a person
 
 - The pointer glides and does not jump: planned for **180 ms**, measured at about 0.23 s. Slower feels slow. Faster is hard to follow.
+- **[new, 2026-12-19, asked for by the user]** A step of a list that the next step follows at once (no `expect`, no window to wait for) is brisk: a glide of **70 ms**, drag moves 8 ms apart, and a pause of 40 ms after it instead of waiting for a still screen. Every check is the same.
 - The path bends slightly, about 8% of the distance, and slows down on arrival.
 - Send a new position about every 8 ms. Work out each position from the **clock**, not by counting steps, or a busy computer makes the glide slow.
 - If the bend would leave the screens, skip those points. Always end exactly on the target.

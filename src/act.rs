@@ -11,8 +11,26 @@ use crate::{
     system::{Launch, WindowAction},
 };
 
-/// The pointer glides for this long.
-const GLIDE: Duration = Duration::from_millis(180);
+/// How fast the pointer moves.
+#[derive(Clone, Copy)]
+struct Pace {
+    /// The pointer glides for this long.
+    glide: Duration,
+    /// Between the small moves of a drag.
+    drag_gap: Duration,
+}
+
+const NORMAL: Pace = Pace {
+    glide: Duration::from_millis(180),
+    drag_gap: Duration::from_millis(16),
+};
+/// For a step the next one follows at once: the user asked for speed.
+const BRISK: Pace = Pace {
+    glide: Duration::from_millis(70),
+    drag_gap: Duration::from_millis(8),
+};
+/// After a brisk step, so the app has taken the input before the next one.
+const BRISK_PAUSE: Duration = Duration::from_millis(40);
 const GLIDE_STEP: Duration = Duration::from_millis(8);
 /// How far the path bends, as a part of the distance.
 const BEND: f32 = 0.08;
@@ -211,16 +229,19 @@ pub fn run(guard: &Guard, ticket: Ticket, request: &Request) -> Result<Done, Tro
     }
 }
 
-/// Do one action, with every check, and wait for the app to finish drawing,
-/// with no picture after it: the next step follows at once.
-pub fn run_settled(guard: &Guard, ticket: Ticket, request: &Request) -> Result<(), Trouble> {
-    let monitor = guard.shot(ticket, request.shot)?.monitor.clone();
-    run_unseen(guard, ticket, request)?;
-    settle(guard, ticket, &monitor)
+/// Do one action, with every check, quickly and with no picture after it:
+/// the next step follows at once.
+pub fn run_brisk(guard: &Guard, ticket: Ticket, request: &Request) -> Result<(), Trouble> {
+    run_paced(guard, ticket, request, BRISK)?;
+    guard.wait(ticket, BRISK_PAUSE)
 }
 
 /// Do one action, with every check, for when nobody needs the picture after it.
 pub fn run_unseen(guard: &Guard, ticket: Ticket, request: &Request) -> Result<(), Trouble> {
+    run_paced(guard, ticket, request, NORMAL)
+}
+
+fn run_paced(guard: &Guard, ticket: Ticket, request: &Request, pace: Pace) -> Result<(), Trouble> {
     guard.check(ticket)?;
     let action = &request.action;
     check(action)?;
@@ -254,7 +275,7 @@ pub fn run_unseen(guard: &Guard, ticket: Ticket, request: &Request) -> Result<()
         ask_and_compare(guard, ticket, &shot, &question, here, &areas)?;
         guard.aim(ticket, &targets)?;
     }
-    perform(guard, ticket, &shot, action, &targets)
+    perform(guard, ticket, &shot, action, &targets, pace)
 }
 
 /// Old information is never used.
@@ -461,6 +482,7 @@ fn glide(
     ticket: Ticket,
     monitors: &[Monitor],
     to: (i32, i32),
+    pace: Pace,
 ) -> Result<(), Trouble> {
     let system = guard.system();
     let from = system.pointer();
@@ -473,7 +495,7 @@ fn glide(
     let start = system.now();
     loop {
         // From the clock, so a busy computer does not slow the glide.
-        let t = (system.now() - start).as_secs_f32() / GLIDE.as_secs_f32();
+        let t = (system.now() - start).as_secs_f32() / pace.glide.as_secs_f32();
         if t >= 1.0 {
             break;
         }
@@ -512,6 +534,7 @@ fn perform(
     shot: &Shot,
     action: &Action,
     targets: &[(i32, i32)],
+    pace: Pace,
 ) -> Result<(), Trouble> {
     let monitors = &shot.monitors;
     // Stop typing if another window jumps in front.
@@ -524,9 +547,9 @@ fn perform(
     };
     match action {
         Action::Look | Action::Wait(_) => Ok(()),
-        Action::Move(_) => glide(guard, ticket, monitors, targets[0]),
+        Action::Move(_) => glide(guard, ticket, monitors, targets[0], pace),
         Action::Click { button, times, .. } => {
-            glide(guard, ticket, monitors, targets[0])?;
+            glide(guard, ticket, monitors, targets[0], pace)?;
             same_front()?;
             for _ in 0..*times {
                 guard.send(ticket, Input::ButtonDown(*button))?;
@@ -538,23 +561,23 @@ fn perform(
         }
         Action::Drag { .. } => {
             let (from, to) = (targets[0], targets[1]);
-            glide(guard, ticket, monitors, from)?;
+            glide(guard, ticket, monitors, from, pace)?;
             same_front()?;
             guard.send(ticket, Input::ButtonDown(Button::Left))?;
             // Some apps ignore a drag that jumps.
             for step in 1..=DRAG_STEPS {
-                guard.wait(ticket, Duration::from_millis(16))?;
+                guard.wait(ticket, pace.drag_gap)?;
                 let x = from.0 + (to.0 - from.0) * step / DRAG_STEPS;
                 let y = from.1 + (to.1 - from.1) * step / DRAG_STEPS;
                 if on_a_screen(monitors, x, y) {
                     guard.send(ticket, Input::MoveTo(x, y))?;
                 }
             }
-            guard.wait(ticket, Duration::from_millis(16))?;
+            guard.wait(ticket, pace.drag_gap)?;
             guard.send(ticket, Input::ButtonUp(Button::Left))
         }
         Action::Scroll { steps, .. } => {
-            glide(guard, ticket, monitors, targets[0])?;
+            glide(guard, ticket, monitors, targets[0], pace)?;
             for _ in 0..steps.unsigned_abs() {
                 guard.send(ticket, Input::Scroll(steps.signum()))?;
                 guard.wait(ticket, Duration::from_millis(16))?;

@@ -226,8 +226,9 @@ pub fn tools(names: &[&str]) -> Vec<(&'static str, &'static str, Value)> {
              in order with one answer at the end. Every step may have x, y on the same picture: \
              if the window changes or moves, Mikuda stops and tells you. Each step waits for the \
              app to finish drawing; there is a new picture only at the end, or where a step has \
-             expect. A click in steps may give only its name, no x, \
-             y: Mikuda finds it in the newest list. Each step may have expect: words that must \
+             expect. Write steps with no expect as short lines (see steps), which is much \
+             quicker. A click in steps may give only its name, no x, y: Mikuda finds it in the \
+             newest list. Each step may have expect: words that must \
              then be in the window title, the page address or a name in the list; Mikuda checks \
              them itself and stops if they do not show. When the last step's check holds, the \
              answer has the list but no picture. Keys need no picture, so shortcuts in the window \
@@ -252,8 +253,8 @@ pub fn tools(names: &[&str]) -> Vec<(&'static str, &'static str, Value)> {
                     "reason": part("string", "Why, and what should happen, in a few words."),
                     "steps": {
                         "type": "array",
-                        "description": "For steps: the actions in order, each with the same parts as here but no picture and no steps, and if wanted \"expect\". Example: [{\"action\": \"website\", \"target\": \"https://www.youtube.com/results?search_query=cats\", \"expect\": \"cats YouTube\"}, {\"action\": \"click\", \"name\": \"Funny Cats Compilation\", \"expect\": \"Funny Cats Compilation\"}].",
-                        "items": {"type": "object"},
+                        "description": "For steps: the actions in order, each with the same parts as here but no picture and no steps, and if wanted \"expect\". Example: [{\"action\": \"website\", \"target\": \"https://www.youtube.com/results?search_query=cats\", \"expect\": \"cats YouTube\"}, {\"action\": \"click\", \"name\": \"Funny Cats Compilation\", \"expect\": \"Funny Cats Compilation\"}]. A step with no expect may be one short line instead, which is quicker to write: \"keys l\", \"type 12\", \"click 0.512 0.300 canvas\", \"click Save\" (by name), \"dclick 0.5 0.3 Layer\", \"rclick 0.5 0.3 canvas\", \"drag 0.430 0.281 0.430 0.309 canvas\", \"move 0.5 0.5\", \"scroll 0.5 0.5 -3\", \"wait 200\".",
+                        "items": {"anyOf": [{"type": "object"}, {"type": "string"}]},
                     },
                 }),
                 json!(["action"]),
@@ -498,9 +499,16 @@ fn read_steps(parts: &Parts) -> Result<Call, String> {
     let mut steps = Vec::new();
     for (i, step) in list.iter().enumerate() {
         let number = i + 1;
-        let step = step
-            .as_object()
-            .ok_or_else(|| format!("Step {number} is not an action."))?;
+        let short;
+        let step = match step {
+            Value::String(line) => {
+                short = written(line).map_err(|why| format!("Step {number}: {why}"))?;
+                &short
+            }
+            step => step
+                .as_object()
+                .ok_or_else(|| format!("Step {number} is not an action."))?,
+        };
         let step = Parts(step);
         let step = read_step(&step).map_err(|why| format!("Step {number}: {why}"))?;
         steps.push(step);
@@ -510,6 +518,86 @@ fn read_steps(parts: &Parts) -> Result<Call, String> {
         return Err("Say which picture these were decided on. Look first if you have none.".into());
     }
     Ok(Call::Steps { steps, picture })
+}
+
+/// A step written short, as one line: "keys l", "type 12", "click 0.5 0.3
+/// canvas", "click Save" (by name), "dclick", "rclick", "drag 0.1 0.2 0.3 0.4
+/// canvas", "move 0.5 0.5", "scroll 0.5 0.5 -3", "wait 200". The same checks
+/// as the long form.
+fn written(line: &str) -> Result<Map<String, Value>, String> {
+    let line = line.trim();
+    let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
+    let rest = rest.trim();
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let number = |i: usize| -> Option<f64> { words.get(i)?.parse().ok() };
+    // The first `count` words as numbers, and the words after them.
+    let numbers = |count: usize| -> Result<(Vec<f64>, String), String> {
+        let found: Option<Vec<f64>> = (0..count).map(number).collect();
+        let found = found.ok_or_else(|| format!("\"{verb}\" needs {count} numbers first."))?;
+        Ok((found, words[count..].join(" ")))
+    };
+    let mut step = Map::new();
+    let mut put = |key: &str, value: Value| {
+        step.insert(key.into(), value);
+    };
+    match verb {
+        "keys" | "type" | "paste" => {
+            put("action", json!(verb));
+            put(if verb == "keys" { "keys" } else { "text" }, json!(rest));
+        }
+        "wait" => {
+            put("action", json!("wait"));
+            put(
+                "ms",
+                json!(number(0).ok_or("\"wait\" needs a number of ms.")?.round() as i64),
+            );
+        }
+        "click" | "dclick" | "rclick" => {
+            put("action", json!("click"));
+            if verb == "dclick" {
+                put("times", json!(2));
+            }
+            if verb == "rclick" {
+                put("button", json!("right"));
+            }
+            if number(0).is_some() {
+                let (at, name) = numbers(2)?;
+                put("x", json!(at[0]));
+                put("y", json!(at[1]));
+                put("name", json!(name));
+            } else {
+                put("name", json!(rest));
+            }
+        }
+        "drag" => {
+            let (at, name) = numbers(4)?;
+            put("action", json!("drag"));
+            for (key, value) in ["x", "y", "to_x", "to_y"].into_iter().zip(at) {
+                put(key, json!(value));
+            }
+            put("name", json!(name));
+        }
+        "move" => {
+            let (at, _) = numbers(2)?;
+            put("action", json!("move"));
+            put("x", json!(at[0]));
+            put("y", json!(at[1]));
+        }
+        "scroll" => {
+            let (at, _) = numbers(3)?;
+            put("action", json!("scroll"));
+            put("x", json!(at[0]));
+            put("y", json!(at[1]));
+            put("steps", json!(at[2].round() as i64));
+        }
+        _ => {
+            return Err(format!(
+                "A short step begins with keys, type, paste, click, dclick, rclick, drag, \
+                 move, scroll or wait, not \"{verb}\"."
+            ));
+        }
+    }
+    Ok(step)
 }
 
 /// One step of a "steps".
@@ -1306,7 +1394,7 @@ impl Hands {
             reason,
         };
         let done = if quick {
-            act::run_settled(&self.guard, ticket, &request)?;
+            act::run_brisk(&self.guard, ticket, &request)?;
             None
         } else {
             act::run(&self.guard, ticket, &request)?

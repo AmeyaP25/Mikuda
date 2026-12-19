@@ -1756,6 +1756,7 @@ fn later_steps_may_point_at_the_same_picture_while_the_window_stays() {
         {"action": "click", "x": 0.6, "y": 0.5, "name": "canvas"},
         {"action": "type", "text": "3"},
     ]});
+    let start = rig.desk.world().clock;
     let answer = rig
         .hands
         .run(rig.ticket, hands::read("act", &steps))
@@ -1770,6 +1771,8 @@ fn later_steps_may_point_at_the_same_picture_while_the_window_stays() {
     assert_eq!(answer.pictures.len(), 1);
     assert_eq!(clicks(&rig.desk), 2);
     assert_eq!(rig.typed(), "123");
+    // Brisk: 0.93 s before, with a full glide and a wait for a still screen.
+    assert!(rig.desk.world().clock - start < ms(700));
 }
 
 #[test]
@@ -1845,4 +1848,41 @@ fn a_click_on_a_canvas_is_not_refused_for_the_layer_under_it() {
         answer.text
     );
     assert_eq!(clicks(&rig.desk), 1);
+}
+
+#[test]
+fn steps_may_be_written_short() {
+    let rig = rig();
+    let look = hands::read("look", &json!({}));
+    rig.hands.run(rig.ticket, look).unwrap();
+    let steps = json!({"action": "steps", "picture": 1, "steps": [
+        "keys l",
+        "drag 0.430 0.281 0.430 0.309 canvas",
+        "keys t",
+        "click 0.5 0.3 canvas",
+        "type 12 o'clock",
+        {"action": "keys", "keys": "Escape"},
+        "wait 100",
+    ]});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("act", &steps))
+        .unwrap();
+    assert!(!answer.failed, "{}", answer.text);
+    assert_eq!(clicks(&rig.desk), 2);
+    assert_eq!(rig.typed(), "12 o'clock");
+    // The same checks as the long form.
+    for (line, part) in [
+        ("click 0.5 0.3", "what you are clicking"),
+        ("drag 0.1 0.2 canvas", "4 numbers"),
+        ("fly 0.1 0.2", "short step"),
+        ("click 1.5 0.3 canvas", "Step 1"),
+        ("wait soon", "number of ms"),
+    ] {
+        let input = json!({"action": "steps", "picture": 1, "steps": [line]});
+        match hands::read("act", &input) {
+            Err(why) => assert!(why.contains(part), "{line}: {why}"),
+            Ok(_) => panic!("{line}"),
+        }
+    }
 }
