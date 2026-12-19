@@ -1,5 +1,7 @@
 //! Monitors, places on them, and pictures of them. Everything is in real pixels.
 
+use std::sync::Arc;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
     pub x: i32,
@@ -57,7 +59,29 @@ pub struct Picture {
     pub width: i32,
     pub height: i32,
     pub pixels: Vec<u8>,
+    /// Where Mikuda painted over its own windows, so that it never sees
+    /// itself. Comparisons skip these pixels.
+    pub covered: Vec<Cover>,
 }
+
+/// One of Mikuda's own windows, painted over in a picture.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Cover {
+    /// From the picture's top left.
+    pub area: Rect,
+    /// One for each pixel of `area`, row by row: true where Mikuda is.
+    pub mask: Arc<Vec<bool>>,
+}
+
+impl Cover {
+    fn has(&self, x: i32, y: i32) -> bool {
+        self.area.contains(x, y)
+            && self.mask[((y - self.area.y) * self.area.width + (x - self.area.x)) as usize]
+    }
+}
+
+/// The colour painted over Mikuda: a plain grey.
+pub const COVER: [u8; 4] = [128, 128, 128, 255];
 
 /// Never print what is on the screen.
 impl std::fmt::Debug for Picture {
@@ -73,6 +97,7 @@ impl Picture {
             width,
             height,
             pixels: vec![shade; (width * height * 4) as usize],
+            covered: Vec::new(),
         }
     }
 
@@ -83,7 +108,51 @@ impl Picture {
             .as_chunks::<4>()
             .0
             .iter()
-            .all(|pixel| pixel[..3] == [0, 0, 0])
+            .enumerate()
+            .all(|(i, pixel)| {
+                pixel[..3] == [0, 0, 0]
+                    || self.is_covered(i as i32 % self.width, i as i32 / self.width)
+            })
+    }
+
+    pub fn is_covered(&self, x: i32, y: i32) -> bool {
+        self.covered.iter().any(|cover| cover.has(x, y))
+    }
+
+    /// Paint over `mask`, whose top left is at `at` in this picture. What is
+    /// outside the picture is left out.
+    #[cfg_attr(not(windows), allow(dead_code))] // Mac leaves Mikuda out itself.
+    pub fn cover(&mut self, at: (i32, i32), width: i32, height: i32, mask: &[bool]) {
+        let left = at.0.max(0);
+        let top = at.1.max(0);
+        let right = (at.0 + width).min(self.width);
+        let bottom = (at.1 + height).min(self.height);
+        if left >= right || top >= bottom {
+            return;
+        }
+        let area = Rect {
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+        };
+        let mut inside = Vec::with_capacity((area.width * area.height) as usize);
+        for y in top..bottom {
+            for x in left..right {
+                let on = mask[((y - at.1) * width + (x - at.0)) as usize];
+                if on {
+                    let i = ((y * self.width + x) * 4) as usize;
+                    self.pixels[i..i + 4].copy_from_slice(&COVER);
+                }
+                inside.push(on);
+            }
+        }
+        if inside.contains(&true) {
+            self.covered.push(Cover {
+                area,
+                mask: Arc::new(inside),
+            });
+        }
     }
 }
 
@@ -91,8 +160,25 @@ impl Picture {
 const SAME_COLOUR: u8 = 8;
 
 /// Whether two pictures of one monitor match inside `area`, which is counted
-/// from the picture's top left.
+/// from the picture's top left. Pixels where either covered Mikuda count as
+/// matching.
 pub fn same_inside(before: &Picture, after: &Picture, area: Rect) -> bool {
+    alike(before, after, area, SAME_COLOUR)
+}
+
+/// Whether two pictures of one monitor are the same, except where either
+/// covered Mikuda.
+pub fn same_picture(before: &Picture, after: &Picture) -> bool {
+    let whole = Rect {
+        x: 0,
+        y: 0,
+        width: before.width,
+        height: before.height,
+    };
+    alike(before, after, whole, 0)
+}
+
+fn alike(before: &Picture, after: &Picture, area: Rect, close: u8) -> bool {
     if before.width != after.width || before.height != after.height {
         return false;
     }
@@ -101,12 +187,27 @@ pub fn same_inside(before: &Picture, after: &Picture, area: Rect) -> bool {
     let top = area.y.clamp(0, before.height) as usize;
     let bottom = (area.y + area.height).clamp(0, before.height) as usize;
     let row = before.width as usize * 4;
+    let near = |a: &u8, b: &u8| a.abs_diff(*b) <= close;
+    // Covered the same way: the grey matches too, so compare it all at once.
+    let plain = before.covered == after.covered;
     (top..bottom).all(|y| {
         let span = y * row + left * 4..y * row + right * 4;
-        before.pixels[span.clone()]
-            .iter()
-            .zip(&after.pixels[span])
-            .all(|(a, b)| a.abs_diff(*b) <= SAME_COLOUR)
+        if plain {
+            return before.pixels[span.clone()]
+                .iter()
+                .zip(&after.pixels[span])
+                .all(|(a, b)| near(a, b));
+        }
+        (left..right).all(|x| {
+            let at = y * row + x * 4;
+            let (px, py) = (x as i32, y as i32);
+            before.is_covered(px, py)
+                || after.is_covered(px, py)
+                || before.pixels[at..at + 4]
+                    .iter()
+                    .zip(&after.pixels[at..at + 4])
+                    .all(|(a, b)| near(a, b))
+        })
     })
 }
 

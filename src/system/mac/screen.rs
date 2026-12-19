@@ -209,6 +209,7 @@ pub fn capture(monitor: &Monitor) -> Result<Picture, String> {
         width,
         height,
         pixels,
+        covered: Vec::new(),
     };
     if picture.is_black() {
         return Err("The screen came out black. It may be protected or locked.".into());

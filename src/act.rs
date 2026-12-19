@@ -7,7 +7,7 @@ use crate::{
     guard::{Guard, Sameness, Shot, Ticket, Trouble},
     input::{Button, Input, Key, combination},
     risk,
-    screen::{Monitor, Picture, Rect, on_a_screen, same_inside},
+    screen::{Monitor, Picture, Rect, on_a_screen, same_inside, same_picture},
     system::{Launch, WindowAction},
 };
 
@@ -207,7 +207,12 @@ fn settle(guard: &Guard, ticket: Ticket, monitor: &Monitor) -> Result<(), Troubl
     while system.now() < until {
         guard.wait(ticket, Duration::from_millis(50))?;
         let after = system.capture(monitor).ok();
-        if after == before {
+        let same = match (&before, &after) {
+            (Some(before), Some(after)) => same_picture(before, after),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
             break;
         }
         before = after;

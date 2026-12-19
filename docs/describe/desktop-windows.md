@@ -15,7 +15,7 @@ Phase N2. All Windows work sits behind **one boundary** that Mac and Linux fill 
 
 - Copy the screen through the normal Windows drawing functions, including see-through windows.
 - Fill in solid colour where Windows leaves the "how solid" part empty.
-- **Leaving Mikuda out:** Windows can exclude a window from captures. Set it, then read it back to check it worked. If it did not, hide the windows, wait for the screen to be drawn, capture, and show them again.
+- **Leaving Mikuda out:** **[changed, 2026-12-19]** Screen recorders must see Mikuda, so its windows are not excluded from captures. Each of Mikuda's own pictures paints flat grey over Mikuda's pixels (`src/system/covers.rs`), and comparisons skip them. The brain is told the grey patches are Mikuda.
 - Protected video and some login screens come out black. Say so; do not guess.
 
 ## 3. Mouse and keyboard

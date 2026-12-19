@@ -41,7 +41,7 @@ Each one switches on only after its steps pass. All three were switched on on 20
 | 11 | `target\release\mikuda.exe start` | Character and bar near the top of the main screen. Drag it; X shows on hover | ✅ |
 | 12 | Close with X, run `start` again | It comes back where it was dragged | ✅ |
 | 13 | Click the bar, type `hello বাংলা 😀`, Enter | The text shows correctly while typing; an answer comes | ✅ |
-| 14 | During 5 to 8 | The soft arrow cursor glides; Mikuda never shows in its own screenshots | ✅ |
+| 14 | During 5 to 8 | The soft arrow cursor glides; Mikuda never shows in its own screenshots (passed when Mikuda was hidden from all captures; tried again in 150) | ✅ |
 
 ## N4: brains and the tool server
 
@@ -258,3 +258,4 @@ Use `target\release\mikuda.exe app` with Claude Code chosen. Chrome must be inst
 | 147 | Mac: `mikuda start`. Look at the character and bar, over a full-screen app and on another desktop; take a screenshot | They float over everything on every desktop, are not in the screenshot and not in the Dock. Clicks pass through the cursor and outline | ⬜ |
 | 148 | Mac: type in Mikuda's text box, paste with Command+V, press Enter; then click another app | The text goes into the box, not the app behind; the app behind stays in front; clicking away leaves the box | ⬜ |
 | 149 | Mac: download `Mikuda.dmg` in Chrome and Safari, drag Mikuda to Applications, open it | macOS blocks it once; System Settings, Privacy & Security, Open Anyway opens it. It asks for its permissions, has its icon, and its window opens in Chrome or the browser | ⬜ |
+| 150 | Windows: `mikuda start`, record the screen with Clipio, and run a `try` task with a Confirm question | The recording shows the character, bar, cursor and question. `mikuda try sizes` or the app window's live screen shows grey where Mikuda is. Confirm still works, and the task does not wait longer after each step than before | ⬜ |

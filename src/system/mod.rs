@@ -22,6 +22,7 @@ use crate::{
     voice::settings::TalkKey,
 };
 
+mod covers;
 mod layout;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -295,7 +296,8 @@ pub trait System: Send + Sync {
     fn window(&self, action: WindowAction, id: &str) -> bool;
     fn open(&self, launch: &Launch) -> Result<(), String>;
 
-    /// Make Mikuda's windows. `hidden` keeps them out of screenshots.
+    /// Make Mikuda's windows. Screen recorders see them; with `hidden`,
+    /// Mikuda's own pictures do not.
     fn stage(&self, _hidden: bool) -> Result<Box<dyn Stage>, String> {
         Err("Mikuda has no window on this system yet.".into())
     }

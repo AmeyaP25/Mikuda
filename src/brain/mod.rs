@@ -459,6 +459,8 @@ fn about(acts: bool) -> String {
          (Ctrl+Z brings it back): that asks the person nothing. Look again only to check the result, then fix \
          what is wrong in one more act. Do not click through layers one by one: select what \
          you need in one act.\n\
+         - Flat grey patches in a picture are Mikuda's own character and bar, painted over. \
+         Never click or describe them.\n\
          - Each picture comes with a list of the things in the front window from Windows, with \
          their exact places. Click at those places when the thing is listed; use the picture for \
          the rest. When the job is about how something looks, look with size 1568.\n\

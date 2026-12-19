@@ -28,13 +28,13 @@ use windows_sys::Win32::{
         },
         WindowsAndMessaging::{
             CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWL_EXSTYLE,
-            GetForegroundWindow, GetWindowDisplayAffinity, GetWindowLongPtrW, HWND_TOPMOST,
-            IDC_ARROW, LoadCursorW, MA_NOACTIVATE, MSG, PM_REMOVE, PeekMessageW, RegisterClassW,
-            SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-            SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos,
-            ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_ACTIVATE, WM_CHAR,
-            WM_CLOSE, WM_KEYDOWN, WM_MOUSEACTIVATE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-            WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+            GetForegroundWindow, GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, LoadCursorW,
+            MA_NOACTIVATE, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, SW_HIDE,
+            SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
+            SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, ULW_ALPHA,
+            UpdateLayeredWindow, WM_ACTIVATE, WM_CHAR, WM_CLOSE, WM_KEYDOWN, WM_MOUSEACTIVATE,
+            WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+            WS_EX_TRANSPARENT, WS_POPUP,
         },
     },
 };
@@ -43,7 +43,7 @@ use super::{input, real_pixels, wide};
 use crate::{
     input::{Input, Key},
     screen::Picture,
-    system::{Piece, Stage, Typed},
+    system::{Piece, Stage, Typed, covers},
 };
 
 /// Lowest first.
@@ -55,8 +55,6 @@ const PIECES: [Piece; 6] = [
     Piece::Cursor,
     Piece::Pill,
 ];
-/// Not in screenshots. Windows 10 (2004) and newer.
-const LEFT_OUT: u32 = 0x11;
 const CF_UNICODETEXT: u32 = 13;
 /// `IMO_HARDWARE`: a real device, not a program.
 const HARDWARE: i32 = 1;
@@ -193,6 +191,8 @@ struct Window {
 
 pub struct Windows {
     windows: [Window; 6],
+    /// Paint over these windows in Mikuda's own pictures.
+    cover: bool,
     /// The app in front before the text box.
     before: HWND,
 }
@@ -252,19 +252,11 @@ pub fn make(hidden: bool) -> Result<Box<dyn Stage>, String> {
             if window.handle.is_null() {
                 return Err("I could not make my window.".into());
             }
-            if hidden {
-                // Read it back: without this, Mikuda would be in the pictures.
-                let mut set = 0;
-                SetWindowDisplayAffinity(window.handle, LEFT_OUT);
-                GetWindowDisplayAffinity(window.handle, &mut set);
-                if set != LEFT_OUT {
-                    return Err("I could not keep myself out of screenshots.".into());
-                }
-            }
         }
     }
     Ok(Box::new(Windows {
         windows,
+        cover: hidden,
         before: null_mut(),
     }))
 }
@@ -304,6 +296,7 @@ unsafe fn draw(window: HWND, at: (i32, i32), picture: &Picture) -> bool {
         width,
         height,
         ref pixels,
+        ..
     } = *picture;
     // SAFETY: the bitmap is as large as what is copied into it, and everything
     // made here is freed here.
@@ -370,6 +363,9 @@ impl Stage for Windows {
         let (handle, was) = (window.handle, window.visible);
         // SAFETY: our own live window.
         let drawn = unsafe { draw(handle, at, picture) };
+        if drawn && self.cover {
+            covers::show(piece, at, picture);
+        }
         if drawn && !was {
             // SAFETY: our own live window.
             unsafe { ShowWindow(handle, SW_SHOWNOACTIVATE) };
@@ -380,6 +376,7 @@ impl Stage for Windows {
     }
 
     fn hide(&mut self, piece: Piece) {
+        covers::hide(piece);
         let window = self.window(piece);
         if window.visible {
             // SAFETY: our own live window.
@@ -443,6 +440,9 @@ impl Stage for Windows {
 
 impl Drop for Windows {
     fn drop(&mut self) {
+        for piece in PIECES {
+            covers::hide(piece);
+        }
         for window in &self.windows {
             // SAFETY: our own window, destroyed on the thread that made it.
             unsafe { DestroyWindow(window.handle) };

@@ -145,11 +145,14 @@ pub fn capture(monitor: &Monitor) -> Result<Picture, String> {
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel[3] = 255;
     }
-    let picture = Picture {
+    let mut picture = Picture {
         width,
         height,
         pixels,
+        covered: Vec::new(),
     };
+    // Recorders see Mikuda; its own pictures must not.
+    crate::system::covers::cover(monitor, &mut picture);
     if picture.is_black() {
         return Err("The screen came out black. It may be protected or locked.".into());
     }

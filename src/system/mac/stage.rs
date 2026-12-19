@@ -10,8 +10,7 @@ use objc2::{
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSColor, NSEvent,
     NSEventMask, NSEventModifierFlags, NSEventType, NSPanel, NSPasteboard, NSPasteboardTypeString,
-    NSRunningApplication, NSWindow, NSWindowCollectionBehavior, NSWindowSharingType,
-    NSWindowStyleMask, NSWorkspace,
+    NSRunningApplication, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
@@ -102,7 +101,9 @@ pub struct Mac {
     had_keyboard: bool,
 }
 
-pub fn make(hidden: bool) -> Result<Box<dyn Stage>, String> {
+/// Screen recorders see these windows. Mikuda's own pictures leave its
+/// whole app out, so nothing needs painting over here.
+pub fn make(_hidden: bool) -> Result<Box<dyn Stage>, String> {
     let mtm = MainThreadMarker::new().ok_or("My windows must be made on the first thread.")?;
     let app = NSApplication::sharedApplication(mtm);
     // No icon in the Dock and no menu bar of its own.
@@ -127,10 +128,6 @@ pub fn make(hidden: bool) -> Result<Box<dyn Stage>, String> {
                     | NSWindowCollectionBehavior::Stationary
                     | NSWindowCollectionBehavior::IgnoresCycle,
             );
-            if hidden {
-                // Out of other programs' pictures too.
-                panel.setSharingType(NSWindowSharingType::None);
-            }
             let through = matches!(piece, Piece::Cursor | Piece::Outline | Piece::Drawing);
             panel.setIgnoresMouseEvents(through);
             if let Some(view) = panel.contentView() {

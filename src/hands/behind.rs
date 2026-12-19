@@ -203,6 +203,7 @@ fn exact(file: &Value) -> Option<Picture> {
         width: picture.width().try_into().ok()?,
         height: picture.height().try_into().ok()?,
         pixels: picture.into_raw(),
+        covered: Vec::new(),
     })
 }
 
@@ -437,6 +438,7 @@ impl Hands {
             width: 320,
             height: 200,
             pixels: vec![240; 320 * 200 * 4],
+            covered: Vec::new(),
         };
         let file = jpeg::shrink(&blank, size)
             .ok_or_else(|| Trouble::Refused("The picture could not be made.".into()))?;

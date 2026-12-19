@@ -51,6 +51,7 @@ pub fn picture(pixels: Pixmap) -> Picture {
         width: pixels.width() as i32,
         height: pixels.height() as i32,
         pixels: pixels.take(),
+        covered: Vec::new(),
     }
 }
 
