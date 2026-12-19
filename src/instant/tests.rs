@@ -926,6 +926,9 @@ fn a_repeat_is_understood_as_people_say_it() {
             Some(Order::Command(Command::Repeat(repeat))) => {
                 assert_eq!(repeat.what, "scroll down", "{text}");
                 assert_eq!(repeat.every.0, Duration::from_secs(10), "{text}");
+                let reels = text.contains("reel") || text.contains("one scroll");
+                let steps = if reels { 1 } else { words::SCROLL_STEPS };
+                assert_eq!(repeat.step, repeat::Step::Scroll(-steps), "{text}");
             }
             _ => panic!("not a repeat: {text}"),
         }

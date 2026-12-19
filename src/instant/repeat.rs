@@ -293,11 +293,17 @@ fn step(rest: &[&str]) -> Option<Result<(Step, String), String>> {
     if !rest.iter().all(known) {
         return None;
     }
+    // Reels and shorts move one at a time: one step of the wheel each, so
+    // none is skipped. "One scroll" means the same.
+    let one = ["reel", "reels", "short", "shorts", "one"]
+        .iter()
+        .any(|word| rest.contains(word));
+    let steps = if one { 1 } else { words::SCROLL_STEPS };
     Some(Ok(if rest.contains(&"up") {
-        (Step::Scroll(words::SCROLL_STEPS), "scroll up".into())
+        (Step::Scroll(steps), "scroll up".into())
     } else {
         // Reels and pages go down.
-        (Step::Scroll(-words::SCROLL_STEPS), "scroll down".into())
+        (Step::Scroll(-steps), "scroll down".into())
     }))
 }
 
