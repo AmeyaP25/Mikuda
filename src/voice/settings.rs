@@ -9,14 +9,14 @@ const WIN: u32 = 8;
 
 /// The key to hold while talking. The numbers are the ones Windows uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // Mac and Linux have no talk key yet.
+#[allow(dead_code)] // Linux has no talk key yet.
 pub struct TalkKey {
     pub modifiers: u32,
     pub key: u16,
 }
 
 impl TalkKey {
-    /// One or more of ctrl, alt, shift and win, then space, a letter, a digit
+    /// One or more of ctrl, alt, shift and win, or a Mac's names for them, then space, a letter, a digit
     /// or F1 to F12. A key alone would be taken from every other program.
     pub fn read(text: &str) -> Option<Self> {
         let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
@@ -24,10 +24,10 @@ impl TalkKey {
         let mut modifiers = 0;
         for part in parts {
             modifiers |= match part.to_ascii_lowercase().as_str() {
-                "ctrl" => CONTROL,
-                "alt" => ALT,
+                "ctrl" | "control" => CONTROL,
+                "alt" | "option" => ALT,
                 "shift" => SHIFT,
-                "win" => WIN,
+                "win" | "cmd" | "command" => WIN,
                 _ => return None,
             };
         }
@@ -81,7 +81,10 @@ impl Settings {
     }
 
     pub fn saved(system: &dyn System) -> Self {
-        let mut settings = Self::default();
+        let mut settings = Self {
+            key: system.usual_talk_key().into(),
+            ..Self::default()
+        };
         if let Some(wake) = saved::on(system, "wake_word") {
             settings.wake = wake;
         }
@@ -108,7 +111,7 @@ impl Settings {
         )
     }
 
-    fn in_words(&self) -> String {
+    fn in_words(&self, speaks: bool) -> String {
         let wake = if self.wake {
             "\"Hey Mikuda\" is on: the microphone is open while Mikuda runs."
         } else {
@@ -118,7 +121,11 @@ impl Settings {
             "{wake}\nTalk key: {}. Hold it, speak, let go.\nAnswers are {}, with the {} voice.\n\
              Your sound never leaves this computer.",
             self.key,
-            if self.speak { "spoken" } else { "only shown" },
+            if self.speak && speaks {
+                "spoken"
+            } else {
+                "only shown"
+            },
             if self.boy { "boy" } else { "girl" },
         )
     }
@@ -135,7 +142,7 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
         };
         return Ok(format!(
             "{}\n{}{missing}\nUse: {USE}",
-            settings.in_words(),
+            settings.in_words(system.speaks()),
             super::who::in_words(system)
         ));
     }
@@ -145,7 +152,7 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
     settings.save(system)?;
     Ok(format!(
         "{}\nIt counts from the next time Mikuda starts.",
-        settings.in_words()
+        settings.in_words(system.speaks())
     ))
 }
 

@@ -65,7 +65,8 @@ pub fn question(what: &str, tab: bool) -> String {
 }
 
 pub const HEARD_NOTHING: &str = "I did not hear any words.";
-pub const NO_MICROPHONE: &str = "I cannot hear your microphone.";
+pub const NO_MICROPHONE: &str =
+    "I cannot hear your microphone. Is it plugged in, and am I allowed to use it?";
 pub const NO_EARS: &str = "My ears stopped working. Try again.";
 pub const NO_VOICE: &str = "I lost my voice, so I only write.";
 /// Voice ID.

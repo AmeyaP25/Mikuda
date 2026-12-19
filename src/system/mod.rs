@@ -344,6 +344,23 @@ pub trait System: Send + Sync {
     fn talk_key(&self, _key: TalkKey, _out: Sender<bool>) -> Result<(), String> {
         Err("A talk key is not built on this system yet.".into())
     }
+    /// The talk key until the user chooses another one.
+    fn usual_talk_key(&self) -> &'static str {
+        "ctrl+space"
+    }
+    /// Whisper's program, where it comes with Mikuda. None where it is
+    /// downloaded with the voice files.
+    fn ears(&self) -> Option<PathBuf> {
+        None
+    }
+    /// How many cores are worth using for one heavy job.
+    fn quick_cores(&self) -> usize {
+        std::thread::available_parallelism().map_or(4, |n| n.get())
+    }
+    /// Whether answers can be spoken here.
+    fn speaks(&self) -> bool {
+        false
+    }
     /// Be the voice process: text in, sound out, until the input ends.
     fn voice_process(&self, _folder: &Path) -> Result<(), String> {
         Err("The voice is not built on this system yet.".into())

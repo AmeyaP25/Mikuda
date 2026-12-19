@@ -466,7 +466,7 @@ fn real_files_understand_each_other() {
     assert_eq!(missing(&*system), None);
     let us = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("target/release")
-        .join(program("mikuda"));
+        .join(crate::brain::program("mikuda"));
     let start = Instant::now();
     let folder = whisper_folder(&*system).unwrap();
     let english = folder.join("ggml-base.en.bin");
@@ -780,7 +780,7 @@ fn the_real_model_tells_two_voices_apart() {
     assert_eq!(who::ready(&*system), Ok(()));
     let us = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("target/release")
-        .join(program("mikuda"));
+        .join(crate::brain::program("mikuda"));
     let folder = voice_folder(&*system).unwrap();
     let mut judge = Apart::new(system.clone(), us.clone(), folder.clone());
     let start = Instant::now();

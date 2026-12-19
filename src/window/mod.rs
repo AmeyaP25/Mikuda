@@ -684,6 +684,7 @@ impl Window {
             "input": system.input_allowed(),
             "voice": {
                 "ready": self.parts.controls.is_some(),
+                "speaks": system.speaks(),
                 "key": voice.key,
                 "speak": voice.speak,
                 "boy": voice.boy,

@@ -197,6 +197,10 @@ impl System for Windows {
         voice_process::serve(folder)
     }
 
+    fn speaks(&self) -> bool {
+        true
+    }
+
     fn knows_voices(&self) -> bool {
         true
     }

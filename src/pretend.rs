@@ -82,6 +82,8 @@ pub struct World {
     pub folder: Option<PathBuf>,
     /// Whether Voice ID is built here. Its model is then in the folder too.
     pub knows_voices: bool,
+    /// Whisper's program, where it comes with Mikuda.
+    pub ears: Option<PathBuf>,
     /// Unpack with the real system, into a temporary folder.
     pub real_unpack: bool,
     /// Seconds since 1970.
@@ -197,6 +199,7 @@ impl Pretend {
             opened_microphone: 0,
             folder: None,
             knows_voices: false,
+            ears: None,
             real_unpack: false,
             calendar: 1_800_000_000,
             local_time: 10 * 3600,
@@ -454,6 +457,15 @@ impl System for Pretend {
     fn open(&self, launch: &Launch) -> Result<(), String> {
         self.world().opened.push(launch.clone());
         Ok(())
+    }
+
+    fn ears(&self) -> Option<PathBuf> {
+        self.world().ears.clone()
+    }
+
+    /// A Mac brings its ears and cannot speak yet.
+    fn speaks(&self) -> bool {
+        self.world().ears.is_none()
     }
 
     fn knows_voices(&self) -> bool {

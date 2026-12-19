@@ -14,12 +14,11 @@ use std::{
 };
 
 use super::{
-    Unwanted, WHISPER,
+    Unwanted,
     models::{self, Ear, Language},
     sarvam,
 };
 use crate::{
-    brain::program,
     settings,
     system::{HEAR_RATE, System},
     ui::wording,
@@ -109,7 +108,7 @@ impl Whisper {
     /// Start it, and wait until it can be used. Less than a second, usually.
     pub fn start(
         system: &dyn System,
-        folder: &Path,
+        program: &Path,
         model: &Path,
         language: Language,
     ) -> Result<Self, String> {
@@ -117,8 +116,9 @@ impl Whisper {
             .and_then(|door| door.local_addr())
             .map_err(|_| "There is no free port for my ears.")?
             .port();
-        let threads = thread::available_parallelism().map_or(4, |n| n.get().min(THREADS));
-        let child = Command::new(folder.join(program(WHISPER)))
+        let threads = system.quick_cores().min(THREADS);
+        let folder = program.parent().ok_or("Whisper has no folder.")?;
+        let child = Command::new(program)
             .current_dir(folder)
             .arg("--model")
             .arg(model)
@@ -189,7 +189,7 @@ impl Drop for Whisper {
 /// and started or changed when another one is.
 fn ready(
     system: &dyn System,
-    folder: &Path,
+    program: &Path,
     whisper: &mut Option<Whisper>,
 ) -> Result<Ear, &'static str> {
     let ear = models::ear(system).map_err(|why| {
@@ -204,7 +204,7 @@ fn ready(
     }
     match &ear {
         Ear::Whisper { model, language } if whisper.is_none() => {
-            let started = Whisper::start(system, folder, model, *language);
+            let started = Whisper::start(system, program, model, *language);
             *whisper = Some(started.map_err(|_| wording::NO_EARS)?);
         }
         // Its memory is not needed while the cloud hears.
@@ -218,7 +218,7 @@ fn ready(
 /// answer, and those that are not needed any more an empty one.
 pub fn run(
     system: &Arc<dyn System>,
-    folder: &Path,
+    program: &Path,
     jobs: &Receiver<Job>,
     texts: &Sender<Text>,
     unwanted: &Unwanted,
@@ -227,7 +227,7 @@ pub fn run(
     for job in jobs {
         let Job::Write { id, sound, hint } = job else {
             // A problem is told when it matters.
-            let _ = ready(&**system, folder, &mut whisper);
+            let _ = ready(&**system, program, &mut whisper);
             continue;
         };
         let skip = {
@@ -239,7 +239,7 @@ pub fn run(
         let text = if skip {
             Ok(String::new())
         } else {
-            match ready(&**system, folder, &mut whisper) {
+            match ready(&**system, program, &mut whisper) {
                 Err(why) => Err(why),
                 Ok(Ear::Sarvam { language }) => sarvam::hear(&**system, &wav(&sound), language),
                 Ok(Ear::Whisper { language, .. }) => {
@@ -278,5 +278,36 @@ mod tests {
         assert_eq!(&file[40..44], (SHORTEST as u32 * 2).to_le_bytes());
         assert_eq!(&file[44..50], [0, 0, 255, 127, 1, 128]);
         assert_eq!(wav(&vec![0.0; 30_000]).len(), 44 + 60_000);
+    }
+
+    /// With `MIKUDA_EARS` (the program), `MIKUDA_EARS_MODEL` (base.en) and
+    /// `MIKUDA_EARS_SOUND`: a WAV, 16,000 a second, 16-bit, one channel, in
+    /// which somebody says "Open my calendar".
+    #[test]
+    #[ignore = "needs the real Whisper and a recording"]
+    fn the_real_ears_hear() {
+        let path = |name| std::path::PathBuf::from(std::env::var_os(name).unwrap());
+        let file = std::fs::read(path("MIKUDA_EARS_SOUND")).unwrap();
+        let start = file.windows(4).position(|four| four == b"data").unwrap() + 8;
+        let sound: Vec<f32> = file[start..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|two| f32::from(i16::from_le_bytes(*two)) / 32768.0)
+            .collect();
+        let system = crate::system::shared();
+        let ears = Whisper::start(
+            &*system,
+            &path("MIKUDA_EARS"),
+            &path("MIKUDA_EARS_MODEL"),
+            Language::English,
+        )
+        .unwrap();
+        for _ in 0..4 {
+            let start = Instant::now();
+            let text = ears.write(&sound, "").unwrap();
+            println!("{:?} {text}", start.elapsed());
+            assert!(text.to_lowercase().contains("open my calendar"), "{text}");
+        }
     }
 }

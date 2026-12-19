@@ -1,6 +1,6 @@
 # Voice: hearing and speaking
 
-Phase N5. Everything runs on this PC, unless the user chooses Sarvam for Bangla (section 4a). Code: `src/voice`, and `sound.rs`, `talk_key.rs` and `voice_process.rs` in `src/system/windows`.
+Phase N5. Everything runs on this PC, unless the user chooses Sarvam for Bangla (section 4a). Code: `src/voice`, and `sound.rs`, `talk_key.rs` and `voice_process.rs` in `src/system/windows`. On a Mac it hears but does not speak yet (section 10).
 
 ## 1. What the user can do
 
@@ -137,3 +137,15 @@ Measured on 2026-12-19 with clean recordings of 26 people reading English (mini 
 | 1.5 s, others talking behind | 4.1% | 0.2% |
 
 A real room and microphone will probably do worse, and family can sound alike. One check takes 20 to 35 ms, less than Whisper needs. Three other models did worse: CAM++ and ResNet34 of WeSpeaker, and CAM++ trained on VoxCeleb only.
+
+## 10. Mac
+
+Hearing only. Code: `sound.rs`, `talk_key.rs` and `together.rs` in `src/system/mac`.
+
+- **Microphone:** Audio Queues, which change the sound to 16,000 a second, one channel. An open microphone that gives nothing for 3 s counts as gone.
+- **Permission:** macOS asks once, when the user clicks Allow in the setup or first holds the talk key. Only after that is Mikuda in the list in System Settings. Without permission macOS gives silence, so Mikuda checks first and says so.
+- **Talk key:** Option+Space (`alt+space`), because Ctrl+Space changes the keyboard's language. macOS gives it only to Mikuda, and says when it is let go. It needs no permission.
+- **Whisper:** its makers have no ready server for the Mac, so `installer/mac/whisper.sh` builds it from the source of b5907 and it is inside `Mikuda.app`. The user downloads only the English model (148 MB).
+- **Only the quick cores** are used. On an M1 with all 8 a sentence took 9 s; with the 4 quick ones 0.5 to 0.6 s, with other programs busy.
+- Whisper ends with Mikuda, even if Mikuda is killed: a small shell waits at a pipe that closes with us.
+- **Not built:** spoken answers and Voice ID. "Hey Mikuda" can be switched on, but was not tried.

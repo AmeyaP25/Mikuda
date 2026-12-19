@@ -85,7 +85,7 @@ const TESTS: [(&str, Test); 14] = [
         if system.sound_devices().0 {
             Ok("There is one. It was not opened.".into())
         } else {
-            Err("No microphone found. Plug one in, or set one in Windows sound settings.".into())
+            Err("No microphone found. Plug one in, or choose one in the sound settings.".into())
         }
     }),
     ("Speakers", |system| {

@@ -4,23 +4,28 @@
 mod app_window;
 mod input;
 mod screen;
+mod sound;
 mod stage;
+mod talk_key;
+mod together;
 mod watch;
 
 use std::{
     path::PathBuf,
-    process::Command,
+    process::{Child, Command},
+    sync::mpsc::{Sender, SyncSender},
     time::{Duration, Instant},
 };
 
 use super::{
-    Abilities, CloseAsked, Front, Launch, OpenWindow, Shell, Stage, System, Touch, WindowAction,
-    single_file,
+    Abilities, Caught, CloseAsked, Front, Launch, OpenWindow, Shell, Stage, System, Touch,
+    WindowAction, single_file,
 };
 use crate::{
     guard::Inbox,
     input::Input,
     screen::{Monitor, Picture},
+    voice::settings::TalkKey,
 };
 
 const NOT_BUILT: &str = "That is not built on Mac yet.";
@@ -143,7 +148,54 @@ impl System for Mac {
         }
     }
 
+    fn keep_with_us(&self, child: &Child) {
+        together::keep(child);
+    }
+
+    fn microphone(&self, out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
+        Some(sound::microphone(out))
+    }
+
+    fn sound_devices(&self) -> (bool, bool) {
+        sound::devices()
+    }
+
+    fn talk_key(&self, key: TalkKey, out: Sender<bool>) -> Result<(), String> {
+        talk_key::watch(key, out)
+    }
+
+    /// Ctrl+Space changes the keyboard's language on a Mac.
+    fn usual_talk_key(&self) -> &'static str {
+        "alt+space"
+    }
+
+    /// In the app, beside Mikuda itself. Else the one `installer/mac/whisper.sh`
+    /// built, put into Mikuda's folder by hand.
+    fn ears(&self) -> Option<PathBuf> {
+        const NAME: &str = "whisper-server";
+        std::env::current_exe()
+            .ok()
+            .map(|us| us.with_file_name(NAME))
+            .filter(|file| file.is_file())
+            .or_else(|| Some(self.big_folder()?.join("whisper").join(NAME)))
+    }
+
+    /// Apple chips also have slow cores. With those in the same job the quick
+    /// ones wait for them, and a sentence took 9 s instead of 0.6 s.
+    fn quick_cores(&self) -> usize {
+        sound::quick_cores().unwrap_or(4)
+    }
+
+    fn microphone_allowed(&self) -> Option<bool> {
+        Some(sound::permission() == sound::Permission::Yes)
+    }
+
     fn open_microphone_settings(&self) -> Result<(), String> {
+        // Until macOS has asked, Mikuda is not in the list there.
+        if sound::permission() == sound::Permission::NotAsked {
+            sound::ask();
+            return Ok(());
+        }
         // No shell: a fixed address given to `open`.
         let opened = Command::new("/usr/bin/open")
             .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")

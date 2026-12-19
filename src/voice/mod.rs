@@ -33,7 +33,6 @@ use std::{
 };
 
 use crate::{
-    brain::program,
     guard::{Guard, State},
     system::{Caught, HEAR_RATE, System},
     ui::{Panel, wording},
@@ -45,7 +44,8 @@ use split::{Splitter, Step, has_speech, loudness, spoken};
 use whisper::{Job, Text};
 use who::{Apart, Check, Print, Verdict, VoiceId};
 
-const WHISPER: &str = "whisper-server";
+/// The one that is downloaded, from the archive for Windows.
+const WHISPER: &str = "whisper-server.exe";
 
 /// The files of the voice.
 pub const LIBRARY: &str = "sherpa-onnx-c-api.dll";
@@ -82,23 +82,26 @@ fn whisper_folder(system: &dyn System) -> Option<PathBuf> {
     Some(system.big_folder()?.join("whisper"))
 }
 
+/// The program that hears.
+fn ears_file(system: &dyn System) -> Option<PathBuf> {
+    system
+        .ears()
+        .or_else(|| Some(whisper_folder(system)?.join(WHISPER)))
+}
+
 fn voice_folder(system: &dyn System) -> Option<PathBuf> {
     Some(system.big_folder()?.join("voice"))
 }
 
 /// What is not there yet, in plain words.
 pub fn missing(system: &dyn System) -> Option<String> {
-    let Some((ears, voice)) = whisper_folder(system).zip(voice_folder(system)) else {
+    let Some((ears, voice)) = ears_file(system).zip(voice_folder(system)) else {
         return Some("Voice is not built on this system yet.".into());
     };
-    let files = [
-        ears.join(program(WHISPER)),
-        voice.join(LIBRARY),
-        voice.join(MODEL),
-        voice.join(VOICES),
-        voice.join(TOKENS),
-        voice.join(LIST),
-    ];
+    let mut files = vec![ears];
+    if system.speaks() {
+        files.extend([LIBRARY, MODEL, VOICES, TOKENS, LIST].map(|file| voice.join(file)));
+    }
     // The chosen speech model too, unless it is in the cloud.
     let model = models::file(system, &models::chosen(system));
     let gone = files
@@ -848,7 +851,7 @@ pub fn start(
         return Err(why);
     }
     let settings = Settings::saved(&**system);
-    let (ears, voice) = whisper_folder(&**system)
+    let (ears, voice) = ears_file(&**system)
         .zip(voice_folder(&**system))
         .ok_or("Voice is not built on this system yet.")?;
 

@@ -100,6 +100,10 @@ fn folder(system: &dyn System, place: Place) -> Option<PathBuf> {
 fn gone(system: &dyn System) -> Vec<&'static Part> {
     PARTS
         .iter()
+        .filter(|part| match part.place {
+            Place::Whisper => system.ears().is_none(),
+            Place::Voice => system.speaks(),
+        })
         .filter(|part| {
             folder(system, part.place)
                 .is_some_and(|folder| part.files.iter().any(|file| !folder.join(file).is_file()))
@@ -270,6 +274,19 @@ mod tests {
         let (desk, _dir) = desk();
         desk.world().knows_voices = false;
         assert_eq!(gone(&desk).len(), 0);
+    }
+
+    #[test]
+    fn where_the_ears_come_with_mikuda_only_the_model_is_fetched() {
+        let (desk, dir) = desk();
+        let ears = dir.path().join("ears");
+        fs::write(&ears, "").unwrap();
+        desk.world().ears = Some(ears);
+        assert!(gone(&desk).is_empty());
+        assert_eq!(size(&desk), english(&desk).unwrap().size);
+        let stop = AtomicBool::new(false);
+        install(&desk, &stop, &|_| {}, &pretend_grab).unwrap();
+        assert_eq!(super::super::missing(&desk), None);
     }
 
     #[test]

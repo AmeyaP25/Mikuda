@@ -14,6 +14,8 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 cargo build --release --target aarch64-apple-darwin
 cargo build --release --target x86_64-apple-darwin
+# What turns speech into text, also for both.
+sh installer/mac/whisper.sh
 
 out=target/installer
 app=$out/Mikuda.app
@@ -21,6 +23,7 @@ rm -rf "$app" "$out/Mikuda.dmg"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 lipo -create -output "$app/Contents/MacOS/mikuda" \
   target/aarch64-apple-darwin/release/mikuda target/x86_64-apple-darwin/release/mikuda
+cp target/whisper/whisper-server "$app/Contents/MacOS/"
 sed "s/@VERSION@/$version/g" installer/mac/Info.plist > "$app/Contents/Info.plist"
 cp LICENSE THIRD-PARTY-NOTICES.md "$app/Contents/Resources/"
 
@@ -38,8 +41,9 @@ iconutil -c icns "$work/Mikuda.iconset" -o "$app/Contents/Resources/Mikuda.icns"
 
 # "-" is ad hoc: no Apple account. The same name each time, so macOS can
 # find the permissions it gave.
+codesign --force --sign - --identifier com.ferdousmikdad.mikuda.whisper "$app/Contents/MacOS/whisper-server"
 codesign --force --sign - --identifier com.ferdousmikdad.mikuda "$app"
-codesign --verify --strict --verbose=2 "$app"
+codesign --verify --deep --strict --verbose=2 "$app"
 
 # A disk image with the app and a link to Applications, to drag it there.
 mkdir "$work/disk"

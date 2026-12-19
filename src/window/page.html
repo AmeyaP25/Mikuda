@@ -1782,15 +1782,22 @@ function sentStep() {
   return box;
 }
 
+/* The answer is given outside this page, so look for it a while. */
+let accessPoll = null;
+function pollAccess(left) {
+  clearTimeout(accessPoll);
+  if (!left || STEPS[step][0] !== "Give access" || !$("setup").classList.contains("shown")) { return; }
+  accessPoll = setTimeout(async () => { await refresh(); pollAccess(left - 1); }, 1500);
+}
 function accessRow(name, why, allowed, page) {
   const row = el("div", "switch");
   const words = el("span", null, name);
   words.append(el("br"), el("span", "quiet small", why));
   const right = el("div", "row");
   right.append(allowed === true ? stateMark("ok", "Allowed") : allowed === false ? stateMark("no", "Not yet") : stateMark("off", "Cannot tell"));
-  const open = el("button", null, "Open settings");
+  const open = el("button", null, allowed === false ? "Allow" : "Open settings");
   open.type = "button";
-  open.addEventListener("click", () => change(page));
+  open.addEventListener("click", async () => { if (await change(page) != null) { pollAccess(40); } });
   right.append(open);
   row.append(words, right);
   return row;
@@ -1824,7 +1831,7 @@ function voiceRows(card, withSpeak) {
   const voice = setup.voice;
   const keyRowEl = el("div", "switch");
   const words = el("span", null, "Talk key");
-  words.append(el("br"), el("span", "quiet small", "Hold it and speak. Ctrl, Alt, Shift or Win with one more key."));
+  words.append(el("br"), el("span", "quiet small", setup.system === "Mac" ? "Hold it and speak. Ctrl, Option, Shift or Cmd with one more key. Alt is the Option key." : "Hold it and speak. Ctrl, Alt, Shift or Win with one more key."));
   const keys = el("div", "talkkey");
   const input = el("input");
   input.value = voice.key;
@@ -1836,6 +1843,10 @@ function voiceRows(card, withSpeak) {
   keys.append(input, save);
   keyRowEl.append(words, keys);
   card.append(keyRowEl);
+  if (!voice.speaks) {
+    card.append(el("p", "quiet small", "Answers are only shown here. Speaking them is not built for this computer yet."));
+    return;
+  }
   if (withSpeak) card.append(switchRow("Speak replies", voice.ready ? "Replies are read out loud." : "Voice is off in this mode.", voice.speak, !voice.ready, async (on) => {
     if (await change("switch", "speak " + (on ? "on" : "off")) != null) { refresh(); }
   }));
@@ -1869,17 +1880,17 @@ function drawFiles(box) {
   box.replaceChildren();
   if (!setup) { return; }
   const files = setup.voiceFiles;
-  if (!files && (setup.voice.ready || setup.system !== "Windows")) { return; }
+  if (!files && (setup.voice.ready || setup.system === "Linux")) { return; }
   const card = el("div", "card");
   const row = el("div", "switch");
   const words = el("span", "grow");
   const right = el("div", "row");
   if (!files) {
-    words.append(el("b", null, "The voice files are here"), el("br"), el("span", "quiet small", "Quit Mikuda from its tray icon and open it again to talk with it."));
+    words.append(el("b", null, "The voice files are here"), el("br"), el("span", "quiet small", setup.system === "Mac" ? "Quit Mikuda, with Quit at the bottom of the side list, and open it again to talk with it." : "Quit Mikuda from its tray icon and open it again to talk with it."));
     right.append(stateMark("ok", "Ready"));
   } else {
     words.append(el("b", null, "Get the voice"), " ", el("span", "quiet small", files.size), el("br"),
-      el("span", "quiet small", "Mikuda needs these free files to hear and speak on this PC. They come from GitHub and Hugging Face, and each one is checked. Without them you can type."));
+      el("span", "quiet small", setup.voice.speaks ? "Mikuda needs these free files to hear and speak on this PC. They come from GitHub and Hugging Face, and each one is checked. Without them you can type." : "Mikuda needs this free file to hear you on this computer. It comes from Hugging Face and is checked. Without it you can type."));
     const down = files.download;
     if (down && !down.problem) {
       const part = down.total ? Math.floor(down.got * 100 / down.total) : 0;
