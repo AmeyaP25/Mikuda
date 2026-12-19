@@ -22,10 +22,12 @@ use crate::{
     voice::settings::TalkKey,
 };
 
+mod layout;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
+mod mac_keys;
 #[cfg(windows)]
 mod windows;
 

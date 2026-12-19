@@ -1,9 +1,17 @@
+//! Mac. Inside Mikuda everything is in real pixels; macOS counts in points,
+//! so places are turned into points only at the last moment.
+
+mod input;
+mod screen;
+mod watch;
+
 use std::{
     path::PathBuf,
+    process::Command,
     time::{Duration, Instant},
 };
 
-use super::{Abilities, Front, Launch, OpenWindow, System, WindowAction};
+use super::{Abilities, Front, Launch, OpenWindow, System, Touch, WindowAction};
 use crate::{
     guard::Inbox,
     input::Input,
@@ -11,6 +19,9 @@ use crate::{
 };
 
 const NOT_BUILT: &str = "That is not built on Mac yet.";
+
+/// Our private mark on everything we send: "MKDA".
+const MARK: i64 = 0x4D4B_4441;
 
 pub struct Mac;
 
@@ -39,6 +50,7 @@ impl System for Mac {
         "Mac"
     }
 
+    /// Built, not yet tried on a real Mac: "no" until it is.
     fn abilities(&self) -> Abilities {
         Abilities::NONE
     }
@@ -53,35 +65,39 @@ impl System for Mac {
     }
 
     fn monitors(&self) -> Result<Vec<Monitor>, String> {
-        Err(NOT_BUILT.into())
+        screen::monitors()
     }
 
-    fn capture(&self, _: &Monitor) -> Result<Picture, String> {
-        Err(NOT_BUILT.into())
+    fn capture(&self, monitor: &Monitor) -> Result<Picture, String> {
+        screen::capture(monitor)
     }
 
     fn front(&self) -> Option<Front> {
-        None
+        screen::front()
     }
 
     fn pointer(&self) -> (i32, i32) {
-        (0, 0)
+        screen::pointer()
     }
 
-    fn send(&self, _: Input) -> Result<(), String> {
-        Err(NOT_BUILT.into())
+    fn send(&self, input: Input) -> Result<(), String> {
+        input::send(input)
     }
 
-    fn watch(&self, _: Inbox) -> Result<(), String> {
-        Err(NOT_BUILT.into())
+    fn watch(&self, inbox: Inbox) -> Result<(), String> {
+        watch::start(inbox)
     }
 
     fn watching(&self) -> bool {
-        false
+        watch::alive()
     }
 
     fn hands_down(&self) -> bool {
-        false
+        input::anything_down()
+    }
+
+    fn touches(&self) -> Vec<Touch> {
+        watch::touches()
     }
 
     fn name_at(&self, _: i32, _: i32) -> Option<String> {
@@ -89,14 +105,40 @@ impl System for Mac {
     }
 
     fn windows(&self) -> Vec<OpenWindow> {
-        Vec::new()
+        let front = screen::front().map(|front| front.id);
+        screen::listed()
+            .into_iter()
+            .filter(|window| !window.title.is_empty())
+            .map(|window| OpenWindow {
+                front: front.as_deref() == Some(window.number.to_string().as_str()),
+                id: window.number.to_string(),
+                title: window.title,
+                app: window.app,
+                minimized: false,
+            })
+            .collect()
     }
 
     fn window(&self, _: WindowAction, _: &str) -> bool {
         false
     }
 
-    fn open(&self, _: &Launch) -> Result<(), String> {
-        Err(NOT_BUILT.into())
+    fn open(&self, launch: &Launch) -> Result<(), String> {
+        launch.check()?;
+        // No shell: the name is one word given to `open`, never a command.
+        let mut open = Command::new("/usr/bin/open");
+        match launch {
+            Launch::Website(address) => open.arg(address),
+            Launch::App(name) => open.arg("-a").arg(name),
+            Launch::Entry(_) => return Err(NOT_BUILT.into()),
+        };
+        match open.status() {
+            Ok(status) if status.success() => Ok(()),
+            _ => Err(format!("I could not open \"{}\".", launch.target())),
+        }
+    }
+
+    fn main_key(&self) -> &'static str {
+        "cmd"
     }
 }
