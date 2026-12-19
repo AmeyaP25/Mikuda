@@ -6,7 +6,7 @@
 
 **[Download for Windows](https://mikuda.ferdousmikdad.com/#download)** · [Docs](https://mikuda.ferdousmikdad.com/docs) · [Mikuda and Skydive compared](#mikuda-and-openai-skydive)
 
-> **This is a beta, for Windows 10 and 11.** Daily commands and work with Claude Code have been tried on a real computer. Many other parts are built but not tried enough: the [live tests](docs/describe/plans/live-tests.md) say which. **On a Mac** it is early: it can hear you and answer, but not use your screen yet. Linux can only build it.
+> **This is a beta, for Windows 10 and 11.** Daily commands and work with Claude Code have been tried on a real computer. Many other parts are built but not tried enough: the [live tests](docs/describe/plans/live-tests.md) say which. **On a Mac** it is early: it can hear you, speak and use your screen, but that is new and not tried enough yet. Linux can only build it.
 
 ## What it looks like
 
@@ -39,7 +39,7 @@ Deleting, paying and sending wait for your own click or key. Touching the mouse 
 | Source code | Open, MIT license | Not published |
 | AI | Claude, Codex, Gemini, a local model, or none | OpenAI's models |
 | Windows | 10 and 11 | 10 (version 2004) and 11 |
-| Mac | Early: hears and answers, does not use the screen yet | macOS 26 or later |
+| Mac | Early: hears, speaks and uses the screen, not tested enough yet. macOS 14 or later | macOS 26 or later |
 | Where | No limit by country from Mikuda | Pro: not in the EEA, the UK and Switzerland |
 | Screen | Pictures and text of the screen, when a task needs them. Gemini Live gets video during a task | Live video of the whole desktop |
 | Without any cloud | Everyday commands, or a local model (early) | Not offered in its docs |
@@ -53,7 +53,7 @@ Skydive facts are from OpenAI's [announcement](https://openai.com/index/meet-sky
 
 Get the installer from [mikuda.ferdousmikdad.com](https://mikuda.ferdousmikdad.com). It needs no administrator. The beta is not signed, so Windows may warn about it. How to use Mikuda is in the [docs](https://mikuda.ferdousmikdad.com/docs).
 
-The voice is a separate download of 564 MB: in the first setup, or in Settings > Voice, press Download under "Get the voice". Then quit Mikuda and open it again.
+The voice is a separate download of 564 MB (519 MB on a Mac): in the first setup, or in Settings > Voice, press Download under "Get the voice". Then quit Mikuda and open it again.
 
 ## What leaves your computer
 
