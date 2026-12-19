@@ -264,7 +264,8 @@ impl System for Mac {
         together::keep(child);
     }
 
-    fn microphone(&self, out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
+    /// Always the usual microphone: choosing one is not built on a Mac yet.
+    fn microphone(&self, _: Option<&str>, out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
         Some(sound::microphone(out))
     }
 

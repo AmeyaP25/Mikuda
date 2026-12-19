@@ -196,6 +196,8 @@ pub struct Controls {
     pub can_speak: bool,
     /// Whose voice is answered to.
     pub id: VoiceId,
+    /// Another microphone was chosen: an open one is opened again.
+    pub reopen: AtomicBool,
 }
 
 impl Controls {
@@ -208,6 +210,7 @@ impl Controls {
             talk: Mutex::new(None),
             can_speak: true,
             id: VoiceId::load(system),
+            reopen: AtomicBool::new(false),
         }
     }
 
@@ -499,12 +502,16 @@ impl Voice {
     /// Open only while the name is listened for or the key is held.
     fn look_after_microphone(&mut self, now: Duration) {
         let wanted = self.wake || self.held.is_some() || self.learning.is_some();
+        if self.switches.reopen.swap(false, Ordering::Relaxed) {
+            self.microphone = None;
+        }
         if !wanted {
             self.microphone = None;
             self.gone = 0;
         } else if self.microphone.is_none() && now >= self.again {
             let (out, sound) = sync_channel(PIECES);
-            match self.system.microphone(out) {
+            let chosen = Settings::microphone(&*self.system);
+            match self.system.microphone(chosen.as_deref(), out) {
                 Some(open) => self.microphone = Some(Microphone { _open: open, sound }),
                 None => self.lost(now),
             }
@@ -979,6 +986,7 @@ pub fn start(
         talk: Mutex::new(Some(press)),
         can_speak: mouth.is_some(),
         id: VoiceId::load(system.clone()),
+        reopen: AtomicBool::new(false),
     });
     ours.switches = controls.clone();
     let (end, clock) = (over.clone(), system.clone());
@@ -1030,6 +1038,7 @@ impl Voice {
                 talk: Mutex::new(None),
                 can_speak: false,
                 id,
+                reopen: AtomicBool::new(false),
             }),
             keys,
             ask,

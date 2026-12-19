@@ -463,6 +463,7 @@ fn the_first_setup_keeps_its_answers_and_never_shows_a_key() {
     ] {
         assert_eq!(window.answer(&post(&at(what), body)).status, 403, "{what}");
     }
+    desk.world().microphones = vec![("usb".into(), "USB microphone".into())];
     desk.now_happens(user(Hand::Key));
     assert_eq!(window.answer(&post(&at("key"), key)).status, 200);
     let short = r#"{"which":"gemini","key":"short"}"#;
@@ -476,11 +477,13 @@ fn the_first_setup_keeps_its_answers_and_never_shows_a_key() {
         ("shared", "screen"),
         ("talk-key", "Ctrl+Shift+M"),
         ("voice", "boy"),
+        ("microphone", "usb"),
         ("microphone-settings", ""),
     ] {
         assert_eq!(window.answer(&post(&at(what), body)).status, 200, "{what}");
     }
     assert_eq!(window.answer(&post(&at("talk-key"), "m")).status, 400);
+    assert_eq!(window.answer(&post(&at("microphone"), "gone")).status, 409);
     assert_eq!(window.answer(&post(&at("way"), "fly")).status, 404);
     assert_eq!(window.answer(&post(&at("voice-test"), "")).status, 409);
     let now = setup(&window);
@@ -495,6 +498,8 @@ fn the_first_setup_keeps_its_answers_and_never_shows_a_key() {
     assert_eq!(now["way"], "show");
     assert_eq!(now["voice"]["key"], "ctrl+shift+m");
     assert_eq!(now["voice"]["boy"], true);
+    assert_eq!(now["voice"]["microphone"], "usb");
+    assert_eq!(now["voice"]["microphones"][0]["name"], "USB microphone");
     assert!(window.parts.showing.always.load(Ordering::Relaxed));
     assert_eq!(desk.world().opened_microphone_settings, 1);
     let story: Vec<String> = window

@@ -1896,6 +1896,20 @@ function voiceRows(card) {
   keys.append(input, save);
   keyRowEl.append(words, keys);
   card.append(keyRowEl);
+  if (voice.microphones && voice.microphones.length) {
+    const micRow = el("div", "switch");
+    const about = el("span", null, "Microphone");
+    about.append(el("br"), el("span", "quiet small", "If the one you chose is unplugged, the usual one is used."));
+    const pick = el("select");
+    pick.setAttribute("aria-label", "Microphone");
+    pick.append(new Option("The usual one, set in Windows", ""));
+    for (const mic of voice.microphones) { pick.append(new Option(mic.name, mic.id)); }
+    pick.value = voice.microphones.some((mic) => mic.id === voice.microphone) ? voice.microphone : "";
+    pick.addEventListener("click", (event) => event.stopPropagation());
+    pick.addEventListener("change", async () => { if (await change("microphone", pick.value) != null) { refresh(); } });
+    micRow.append(about, pick);
+    card.append(micRow);
+  }
 }
 
 /* Text to speech: the voice that reads the answers. */

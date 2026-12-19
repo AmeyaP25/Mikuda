@@ -704,6 +704,12 @@ impl Window {
                 "key": voice.key,
                 "speak": voice.speak,
                 "boy": voice.boy,
+                "microphones": system
+                    .microphones()
+                    .into_iter()
+                    .map(|(id, name)| json!({ "id": id, "name": name }))
+                    .collect::<Vec<_>>(),
+                "microphone": voice::settings::Settings::microphone(system).unwrap_or_default(),
             },
             "way": self.way(),
             "private": settings::private(system),
@@ -1230,6 +1236,15 @@ impl Window {
             ("startup", word @ ("on" | "off")) => answered(system.start_with_system(word == "on")),
             ("voice", "girl" | "boy") => {
                 answered(settings::set(&**system, &[("voice", Some(body.into()))]))
+            }
+            ("microphone", id) => {
+                let chosen = voice::settings::Settings::choose_microphone(&**system, id);
+                if chosen.is_ok()
+                    && let Some(controls) = &self.parts.controls
+                {
+                    controls.reopen.store(true, Ordering::Relaxed);
+                }
+                answered(chosen)
             }
             ("talk-key", key) => {
                 if TalkKey::read(key).is_none() {

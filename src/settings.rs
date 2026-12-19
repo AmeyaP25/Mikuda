@@ -17,7 +17,7 @@ use crate::system::System;
 const FILE: &str = "settings.toml";
 const BROKEN: &str = "settings.broken.toml";
 /// The names there may be, in the order they are written.
-pub const NAMES: [&str; 19] = [
+pub const NAMES: [&str; 20] = [
     "brain",
     // Models the user connected, one a line: see `brain::link`.
     "links",
@@ -26,6 +26,8 @@ pub const NAMES: [&str; 19] = [
     "speak",
     "voice",
     "talk_key",
+    // The id of the chosen microphone; none is the usual one.
+    "microphone",
     // The model that turns speech into text: see `voice::models`.
     "hearing",
     "only_my_voice",

@@ -14,15 +14,20 @@ use std::{
 
 use windows::{
     Win32::{
+        Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
         Media::Audio::{
             AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
-            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, EDataFlow,
-            IAudioCaptureClient, IAudioClient, IAudioRenderClient, IMMDeviceEnumerator,
-            MMDeviceEnumerator, WAVEFORMATEX, eCapture, eConsole, eRender,
+            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+            DEVICE_STATE_ACTIVE, EDataFlow, IAudioCaptureClient, IAudioClient, IAudioRenderClient,
+            IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, eCapture, eConsole,
+            eRender,
         },
-        System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+        System::Com::{
+            CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+            STGM_READ,
+        },
     },
-    core::Result as Done,
+    core::{HSTRING, Result as Done},
 };
 
 use crate::system::{Caught, HEAR_RATE, PIECE, SAY_RATE, Speaker};
@@ -39,8 +44,9 @@ const IDLE: Duration = Duration::from_secs(2);
 /// Whole numbers of 32 bits with a point in them.
 const FLOAT: u16 = 3;
 
-/// The user's usual device, for one channel of plain sound.
-fn open(flow: EDataFlow, rate: u32) -> Done<IAudioClient> {
+/// The user's usual device, or the one with this id if it is there, for one
+/// channel of plain sound.
+fn open(flow: EDataFlow, rate: u32, chosen: Option<&str>) -> Done<IAudioClient> {
     let format = WAVEFORMATEX {
         wFormatTag: FLOAT,
         nChannels: 1,
@@ -55,7 +61,16 @@ fn open(flow: EDataFlow, rate: u32) -> Done<IAudioClient> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let device = devices.GetDefaultAudioEndpoint(flow, eConsole)?;
+        let device = match chosen
+            .and_then(|id| devices.GetDevice(&HSTRING::from(id)).ok())
+            .filter(|device| {
+                device
+                    .GetState()
+                    .is_ok_and(|state| state == DEVICE_STATE_ACTIVE)
+            }) {
+            Some(device) => device,
+            None => devices.GetDefaultAudioEndpoint(flow, eConsole)?,
+        };
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
         client.Initialize(
             AUDCLNT_SHAREMODE_SHARED,
@@ -84,6 +99,56 @@ pub fn devices() -> (bool, bool) {
     }
 }
 
+/// The microphones that work now, the usual one first, by id and name.
+pub fn microphones() -> Vec<(String, String)> {
+    // SAFETY: COM is started on this thread before it is used on it; the id
+    // Windows gives is freed after it was copied.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let Ok(devices) =
+            CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        else {
+            return Vec::new();
+        };
+        let id_of = |device: &IMMDevice| -> Option<String> {
+            let id = device.GetId().ok()?;
+            let text = id.to_string().ok();
+            CoTaskMemFree(Some(id.0.cast()));
+            text
+        };
+        let usual = devices
+            .GetDefaultAudioEndpoint(eCapture, eConsole)
+            .ok()
+            .and_then(|device| id_of(&device));
+        let Ok(all) = devices.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for at in 0..all.GetCount().unwrap_or(0) {
+            let Ok(device) = all.Item(at) else { continue };
+            let Some(id) = id_of(&device) else { continue };
+            let name = device
+                .OpenPropertyStore(STGM_READ)
+                .and_then(|store| store.GetValue(&PKEY_Device_FriendlyName))
+                .map(|value| value.to_string())
+                .unwrap_or_default();
+            let name = if name.trim().is_empty() {
+                "Microphone".to_string()
+            } else {
+                name
+            };
+            found.push((id, name));
+        }
+        if let Some(usual) = usual
+            && let Some(at) = found.iter().position(|(id, _)| *id == usual)
+        {
+            let first = found.remove(at);
+            found.insert(0, first);
+        }
+        found
+    }
+}
+
 /// Open while this lives.
 struct Microphone(Arc<AtomicBool>);
 
@@ -93,19 +158,19 @@ impl Drop for Microphone {
     }
 }
 
-pub fn microphone(out: SyncSender<Caught>) -> Box<dyn Send> {
+pub fn microphone(chosen: Option<String>, out: SyncSender<Caught>) -> Box<dyn Send> {
     let closed = Arc::new(AtomicBool::new(false));
     let over = closed.clone();
     thread::spawn(move || {
-        if listen(&out, &over).is_err() && !over.load(Ordering::Relaxed) {
+        if listen(chosen.as_deref(), &out, &over).is_err() && !over.load(Ordering::Relaxed) {
             let _ = out.try_send(Caught::Gone);
         }
     });
     Box::new(Microphone(closed))
 }
 
-fn listen(out: &SyncSender<Caught>, over: &AtomicBool) -> Done<()> {
-    let client = open(eCapture, HEAR_RATE)?;
+fn listen(chosen: Option<&str>, out: &SyncSender<Caught>, over: &AtomicBool) -> Done<()> {
+    let client = open(eCapture, HEAR_RATE, chosen)?;
     // SAFETY: plain calls on live COM objects. The sound is read only between
     // GetBuffer and ReleaseBuffer, at the length Windows gave.
     unsafe {
@@ -189,7 +254,7 @@ fn wait(shared: &Shared) -> bool {
 }
 
 fn play(shared: &Shared) -> Done<()> {
-    let client = open(eRender, SAY_RATE)?;
+    let client = open(eRender, SAY_RATE, None)?;
     let mut last = Instant::now();
     let mut running = false;
     // SAFETY: plain calls on live COM objects. Sound is written only between

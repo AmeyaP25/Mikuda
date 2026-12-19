@@ -350,7 +350,13 @@ pub trait System: Send + Sync {
     fn keep_with_us(&self, _child: &Child) {}
     /// Open the microphone, until what this returns is dropped. Returns at
     /// once; a problem arrives as `Gone`.
-    fn microphone(&self, _out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
+    /// The microphones, as an id and a name, the usual one first. Empty where
+    /// one cannot be chosen yet.
+    fn microphones(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    /// With `device`, that microphone if it is there, else the usual one.
+    fn microphone(&self, _device: Option<&str>, _out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
         None
     }
     fn speaker(&self) -> Option<Arc<dyn Speaker>> {

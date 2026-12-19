@@ -82,7 +82,15 @@ const TESTS: [(&str, Test); 15] = [
         }
     }),
     ("Microphone", |system| {
-        if system.sound_devices().0 {
+        let named = system.microphones();
+        if !named.is_empty() {
+            let names: Vec<&str> = named.iter().map(|(_, name)| name.as_str()).collect();
+            Ok(format!(
+                "{} found, none opened: {}.",
+                names.len(),
+                names.join(", ")
+            ))
+        } else if system.sound_devices().0 {
             Ok("There is one. It was not opened.".into())
         } else {
             Err("No microphone found. Plug one in, or choose one in the sound settings.".into())

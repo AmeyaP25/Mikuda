@@ -908,3 +908,38 @@ fn the_real_model_tells_two_voices_apart() {
         );
     }
 }
+
+#[test]
+fn the_chosen_microphone_is_opened_and_a_new_choice_reopens_it() {
+    let mut rig = rig(true);
+    let _dir = {
+        let dir = tempfile::tempdir().unwrap();
+        rig.desk.world().folder = Some(dir.path().to_owned());
+        dir
+    };
+    rig.desk.world().microphones = vec![
+        ("usual".into(), "Laptop".into()),
+        ("usb".into(), "USB microphone".into()),
+    ];
+    // Only one that is there may be chosen.
+    let desk = rig.desk.clone();
+    let system = &*desk;
+    assert!(settings::Settings::choose_microphone(system, "gone").is_err());
+    assert_eq!(settings::Settings::microphone(system), None);
+    settings::Settings::choose_microphone(system, "usb").unwrap();
+
+    rig.sound(QUIET, 5);
+    assert!(rig.open());
+    let opened = rig.desk.world().opened_microphone;
+    // Opened before the choice: it is opened again, with the new one.
+    rig.voice.switches.reopen.store(true, Ordering::Relaxed);
+    rig.sound(QUIET, 5);
+    assert_eq!(rig.desk.world().opened_microphone, opened + 1);
+    assert_eq!(rig.desk.world().microphone_device.as_deref(), Some("usb"));
+
+    // Back to the usual one.
+    settings::Settings::choose_microphone(system, "").unwrap();
+    rig.voice.switches.reopen.store(true, Ordering::Relaxed);
+    rig.sound(QUIET, 5);
+    assert_eq!(rig.desk.world().microphone_device, None);
+}

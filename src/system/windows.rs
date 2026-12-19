@@ -181,8 +181,12 @@ impl System for Windows {
         job::add(child);
     }
 
-    fn microphone(&self, out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
-        Some(sound::microphone(out))
+    fn microphones(&self) -> Vec<(String, String)> {
+        sound::microphones()
+    }
+
+    fn microphone(&self, device: Option<&str>, out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
+        Some(sound::microphone(device.map(str::to_string), out))
     }
 
     fn speaker(&self) -> Option<Arc<dyn Speaker>> {

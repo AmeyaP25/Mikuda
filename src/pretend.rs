@@ -78,6 +78,9 @@ pub struct World {
     /// The open microphone, and how often it was opened.
     pub microphone: Option<mpsc::SyncSender<Caught>>,
     pub opened_microphone: u32,
+    /// The microphones there are, and the one last opened.
+    pub microphones: Vec<(String, String)>,
+    pub microphone_device: Option<String>,
     /// Where settings and timers go. None means nowhere.
     pub folder: Option<PathBuf>,
     /// Whether Voice ID is built here. Its model is then in the folder too.
@@ -205,6 +208,8 @@ impl Pretend {
             frozen: false,
             microphone: None,
             opened_microphone: 0,
+            microphones: Vec::new(),
+            microphone_device: None,
             folder: None,
             knows_voices: false,
             mac_voice: false,
@@ -460,8 +465,17 @@ impl System for Pretend {
         Ok(())
     }
 
-    fn microphone(&self, out: mpsc::SyncSender<Caught>) -> Option<Box<dyn Send>> {
+    fn microphones(&self) -> Vec<(String, String)> {
+        self.world().microphones.clone()
+    }
+
+    fn microphone(
+        &self,
+        device: Option<&str>,
+        out: mpsc::SyncSender<Caught>,
+    ) -> Option<Box<dyn Send>> {
         let mut world = self.world();
+        world.microphone_device = device.map(str::to_string);
         world.microphone = Some(out);
         world.opened_microphone += 1;
         Some(Box::new(OpenMicrophone(self.0.clone())))

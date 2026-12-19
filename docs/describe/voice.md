@@ -24,9 +24,10 @@ Switches: wake word on or off, speak replies on or off, girl or boy voice, only 
 ## 2. Microphone
 
 - 16,000 samples a second, one channel, in pieces of 20 ms. Change the sound from whatever the device gives.
-- Open **only** while the wake word is on or the key is held. Windows shows its microphone sign then, and the user must be able to trust it.
+- Open **only** while the wake word is on, the key is held, or a tapped request is being said. Windows shows its microphone sign then, and the user must be able to trust it.
 - Never block the sound device. If we are slow, drop a piece.
 - If the device goes away, say so. A short gap is no error.
+- **Which one (2026-12-20):** Settings > Voice lists the microphones that work now, the usual one first. The choice is kept by its id; if that one is unplugged, the usual one is used. A new choice opens an open microphone again. Windows only; a Mac uses its usual one.
 
 ## 3. When someone starts and stops talking
 

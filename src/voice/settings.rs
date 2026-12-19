@@ -99,6 +99,21 @@ impl Settings {
         settings
     }
 
+    /// The microphone the user chose, by its id. None is the usual one.
+    pub fn microphone(system: &dyn System) -> Option<String> {
+        saved::get(system, "microphone").filter(|id| !id.is_empty())
+    }
+
+    /// Choose one of the system's microphones, or the usual one with "".
+    pub fn choose_microphone(system: &dyn System, id: &str) -> Result<(), String> {
+        let id = id.trim();
+        if !id.is_empty() && !system.microphones().iter().any(|(one, _)| one == id) {
+            return Err("That microphone is not here. Plug it in, then choose it again.".into());
+        }
+        let value = (!id.is_empty()).then(|| id.to_string());
+        saved::set(system, &[("microphone", value)])
+    }
+
     pub fn save(&self, system: &dyn System) -> Result<(), String> {
         saved::set(
             system,
