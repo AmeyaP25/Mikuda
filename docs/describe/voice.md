@@ -18,7 +18,7 @@ Phase N5. Everything runs on this PC, unless the user chooses Sarvam for Bangla 
 
 Switches: wake word on or off, speak replies on or off, girl or boy voice, only answer to my voice (section 9). Follow-ups need the wake word switched on.
 
-**Get the voice** (`src/voice/pack.rs`): one click in the setup or Settings > Voice gets every missing file from GitHub and Hugging Face, 564 MB in all. Each has a fixed size and SHA-256 in the program, and only the files named there are unpacked, never `espeak-ng-data` (GPL). Nothing is downloaded without the click.
+**Get the voice** (`src/voice/pack.rs`): one click in the setup or Settings > Voice gets every missing file from GitHub and Hugging Face, 564 MB in all (on a Mac 519 MB with the English speech model). Each has a fixed size and SHA-256 in the program, and only the files named there are unpacked, never `espeak-ng-data` (GPL). Nothing is downloaded without the click.
 
 ## 2. Microphone
 
@@ -140,7 +140,7 @@ A real room and microphone will probably do worse, and family can sound alike. O
 
 ## 10. Mac
 
-Hearing only. Code: `sound.rs`, `talk_key.rs` and `together.rs` in `src/system/mac`.
+Hearing and speaking. Code: `sound.rs`, `speaker.rs`, `library.rs`, `talk_key.rs` and `together.rs` in `src/system/mac`.
 
 - **Microphone:** Audio Queues, which change the sound to 16,000 a second, one channel. An open microphone that gives nothing for 3 s counts as gone.
 - **Permission:** macOS asks once, when the user clicks Allow in the setup or first holds the talk key. Only after that is Mikuda in the list in System Settings. Without permission macOS gives silence, so Mikuda checks first and says so.
@@ -148,4 +148,7 @@ Hearing only. Code: `sound.rs`, `talk_key.rs` and `together.rs` in `src/system/m
 - **Whisper:** its makers have no ready server for the Mac, so `installer/mac/whisper.sh` builds it from the source of b5907 and it is inside `Mikuda.app`. The user downloads only the English model (148 MB).
 - **Only the quick cores** are used. On an M1 with all 8 a sentence took 9 s; with the 4 quick ones 0.5 to 0.6 s, with other programs busy.
 - Whisper ends with Mikuda, even if Mikuda is killed: a small shell waits at a pipe that closes with us.
-- **Not built:** spoken answers and Voice ID. "Hey Mikuda" can be switched on, but was not tried.
+- **Voice:** the same Kokoro files and voice process as on Windows (`src/system/voice_process.rs`), with sherpa-onnx's library for both kinds of Mac (21 MB). On an M1 it is ready in 4 to 6 s, then a short sentence takes 0.4 to 1.9 s, with up to 500 MB of memory.
+- **Without the voice files it still hears.** Answers are only shown then, and "Speak answers" cannot be switched on. After the download it speaks without a new start.
+- **Speakers:** Audio Queues, 120 ms ahead, open only while there is something to say. A cut closes them, which also drops what the device holds.
+- **Not built:** Voice ID. "Hey Mikuda" can be switched on, but was not tried.

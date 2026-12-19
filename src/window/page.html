@@ -643,9 +643,11 @@ body.quick .ways button svg { display: none; }
         <div class="filesbox" id="setfiles"></div>
         <div class="card">
           <div class="switch"><span>Wake word<br><span class="quiet small">Say "Mikuda" to start talking.</span></span><button id="wake" type="button" role="switch" aria-checked="false" aria-label="Wake word"></button></div>
-          <div class="switch"><span>Speak answers<br><span class="quiet small">Replies are read out loud.</span></span><button id="speak" type="button" role="switch" aria-checked="false" aria-label="Speak answers"></button></div>
+          <div class="switch"><span>Speak answers<br><span class="quiet small" id="speakwhy">Replies are read out loud.</span></span><button id="speak" type="button" role="switch" aria-checked="false" aria-label="Speak answers"></button></div>
         </div>
         <div class="card" id="setvoice"></div>
+        <h3>Text to speech</h3>
+        <div class="card" id="setsay"></div>
         <h3>Speech to text</h3>
         <div class="card hearbox" id="setears"></div>
         <div id="setearsadd"></div>
@@ -1364,8 +1366,9 @@ function show(now) {
   const voice = now.voice;
   for (const id of ["wake", "speak"]) {
     $(id).disabled = !voice.ready || (id === "speak" && !voice.canSpeak);
-    $(id).setAttribute("aria-checked", voice.ready && voice[id] ? "true" : "false");
+    $(id).setAttribute("aria-checked", !$(id).disabled && voice[id] ? "true" : "false");
   }
+  $("speakwhy").textContent = voice.ready && !voice.canSpeak ? "Get the voice first: press Download above." : "Replies are read out loud.";
   $("talk").disabled = !voice.ready;
   $("voicewhy").textContent = voice.ready ? "" : voice.why;
   if (!quick) { showVoiceId(voice.ready ? voice.id : null); }
@@ -1851,7 +1854,7 @@ function allowStep() {
   return box;
 }
 
-function voiceRows(card, withSpeak) {
+function voiceRows(card) {
   const voice = setup.voice;
   const keyRowEl = el("div", "switch");
   const words = el("span", null, "Talk key");
@@ -1867,13 +1870,25 @@ function voiceRows(card, withSpeak) {
   keys.append(input, save);
   keyRowEl.append(words, keys);
   card.append(keyRowEl);
+}
+
+/* Text to speech: the voice that reads the answers. */
+function speakRows(card, withSpeak) {
+  const voice = setup.voice;
   if (!voice.speaks) {
     card.append(el("p", "quiet small", "Answers are only shown here. Speaking them is not built for this computer yet."));
     return;
   }
-  if (withSpeak) card.append(switchRow("Speak replies", voice.ready ? "Replies are read out loud." : "Voice is off in this mode.", voice.speak, !voice.ready, async (on) => {
+  if (withSpeak) card.append(switchRow("Speak replies", !voice.ready ? "Voice is off in this mode." : voice.here ? "Replies are read out loud." : "Get the voice first.", voice.speak && voice.here, !voice.ready || !voice.here, async (on) => {
     if (await change("switch", "speak " + (on ? "on" : "off")) != null) { refresh(); }
   }));
+  const kokoro = el("div", "switch");
+  const about = el("span", "grow");
+  about.append(el("b", null, "Kokoro"), el("br"), el("span", "quiet small", "Speaks English on this computer: free, private, and with no internet. Bangla answers need a Sarvam key."));
+  const state = el("div", "row");
+  state.append(voice.here ? stateMark("ok", "Ready") : stateMark("no", "Press Download"));
+  kokoro.append(about, state);
+  card.append(kokoro);
   const pick = el("div", "switch");
   pick.append(el("span", null, "Voice"));
   const right = el("div", "row");
@@ -1887,7 +1902,7 @@ function voiceRows(card, withSpeak) {
   }
   const test = el("button", null, "Hear a test");
   test.type = "button";
-  test.disabled = !voice.ready;
+  test.disabled = !voice.ready || !voice.here;
   test.addEventListener("click", () => change("voice-test"));
   right.append(seg, test);
   pick.append(right);
@@ -1914,7 +1929,7 @@ function drawFiles(box) {
     right.append(stateMark("ok", "Ready"));
   } else {
     words.append(el("b", null, "Get the voice"), " ", el("span", "quiet small", files.size), el("br"),
-      el("span", "quiet small", setup.voice.speaks ? "Mikuda needs these free files to hear and speak on this PC. They come from GitHub and Hugging Face, and each one is checked. Without them you can type." : "Mikuda needs this free file to hear you on this computer. It comes from Hugging Face and is checked. Without it you can type."));
+      el("span", "quiet small", setup.voice.speaks ? "Mikuda needs these free files to " + (setup.voice.ready ? "speak" : "hear and speak") + " on this computer. They come from GitHub and Hugging Face, and each one is checked. " + (setup.voice.ready ? "Without them answers are only shown." : "Without them you can type.") : "Mikuda needs this free file to hear you on this computer. It comes from Hugging Face and is checked. Without it you can type."));
     const down = files.download;
     if (down && !down.problem) {
       const part = down.total ? Math.floor(down.got * 100 / down.total) : 0;
@@ -1989,6 +2004,8 @@ async function pollHearing() {
   const got = await get("setup");
   if (got) { setup = got; }
   document.querySelectorAll(".filesbox").forEach(drawFiles);
+  document.querySelectorAll(".saybox").forEach((box) => { box.replaceChildren(); speakRows(box, true); });
+  if ($("prefs").classList.contains("shown")) { $("setsay").replaceChildren(); speakRows($("setsay")); }
   document.querySelectorAll(".hearbox").forEach(drawHearing);
 }
 function addModelBox() {
@@ -2022,8 +2039,10 @@ function addModelBox() {
 function voiceStep() {
   const box = el("div");
   const card = el("div", "card");
-  voiceRows(card, true);
-  box.append(filesBox(), card, el("h3", null, "Speech to text"), hearingBox(), el("p", "quiet small", "A new talk key or voice is used from the next start. With a model on this PC, your sound never leaves it. You can add your own model later in Settings, Voice."));
+  voiceRows(card);
+  const say = el("div", "card saybox");
+  speakRows(say, true);
+  box.append(filesBox(), card, el("h3", null, "Text to speech"), say, el("h3", null, "Speech to text"), hearingBox(), el("p", "quiet small", "A new talk key is used from the next start. With a model on this PC, your sound never leaves it. You can add your own model later in Settings, Voice."));
   return box;
 }
 
@@ -2165,6 +2184,9 @@ function fillSettings() {
   const voice = $("setvoice");
   voice.replaceChildren();
   voiceRows(voice);
+  const say = $("setsay");
+  say.replaceChildren();
+  speakRows(say);
   drawFiles($("setfiles"));
   drawHearing($("setears"));
   $("setearsadd").replaceChildren(addModelBox());

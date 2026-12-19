@@ -14,8 +14,11 @@ use std::{
     time::Duration,
 };
 
-use super::{sarvam, words::sentences};
-use crate::system::{SAY_RATE, Speaker, System};
+use super::{can_say, sarvam, words::sentences};
+use crate::{
+    settings,
+    system::{SAY_RATE, Speaker, System},
+};
 
 /// The room still carries the sound for this long.
 const ECHO: Duration = Duration::from_millis(300);
@@ -384,13 +387,29 @@ impl Voices {
     }
 }
 
+impl Voices {
+    /// Girl or boy, as chosen now.
+    fn choose(&mut self) {
+        self.boy = settings::get(&*self.system, "voice").as_deref() == Some("boy");
+        self.kokoro.boy = self.boy;
+    }
+}
+
 impl Maker for Voices {
     fn warm(&mut self) -> Result<(), String> {
+        if !can_say(&*self.system) {
+            return Ok(());
+        }
         self.kokoro.warm()
     }
 
     fn make(&mut self, sentence: &str) -> Result<Vec<f32>, String> {
+        self.choose();
         if !sarvam::is_bangla(sentence) {
+            // Not downloaded yet: the answer is only shown.
+            if !can_say(&*self.system) {
+                return Ok(Vec::new());
+            }
             return self.kokoro.make(sentence);
         }
         match sarvam::say(&*self.system, sentence, self.boy) {

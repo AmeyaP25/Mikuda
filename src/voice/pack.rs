@@ -13,7 +13,7 @@ use std::{
     },
 };
 
-use super::{LIBRARY, LIST, MODEL, TOKENS, VOICES, models, who::WHO_MODEL};
+use super::{LIST, MAC_LIBRARY, MODEL, TOKENS, VOICES, WINDOWS_LIBRARY, models, who::WHO_MODEL};
 use crate::system::System;
 
 /// Its name among the downloads.
@@ -36,7 +36,7 @@ struct Part {
     files: &'static [&'static str],
 }
 
-const PARTS: [Part; 4] = [
+const PARTS: [Part; 5] = [
     Part {
         url: "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip",
         size: 9_168_428,
@@ -68,8 +68,17 @@ const PARTS: [Part; 4] = [
         files: &[
             "onnxruntime.dll",
             "onnxruntime_providers_shared.dll",
-            LIBRARY,
+            WINDOWS_LIBRARY,
         ],
+    },
+    // For Apple chips and Intel.
+    Part {
+        url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-osx-universal2-shared-lib.tar.bz2",
+        size: 20_618_611,
+        sha256: "d8d86685fdc42ee5b335d7bf1192b17d07a40bb53171d4dd9422b121befabce5",
+        place: Place::Voice,
+        inside: Some("sherpa-onnx-v2.0.4-osx-universal2-shared-lib/lib"),
+        files: &["libonnxruntime.dylib", MAC_LIBRARY],
     },
     Part {
         url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2",
@@ -96,14 +105,24 @@ fn folder(system: &dyn System, place: Place) -> Option<PathBuf> {
     }
 }
 
+/// Whether this system can use a part at all.
+fn fits(system: &dyn System, part: &Part) -> bool {
+    let other = |library: &str| library != system.voice_library() && part.files.contains(&library);
+    match part.place {
+        Place::Whisper => system.ears().is_none(),
+        Place::Voice => {
+            system.speaks()
+                && ![WINDOWS_LIBRARY, MAC_LIBRARY].into_iter().any(other)
+                && (system.knows_voices() || !part.files.contains(&WHO_MODEL))
+        }
+    }
+}
+
 /// The parts that are not whole here.
 fn gone(system: &dyn System) -> Vec<&'static Part> {
     PARTS
         .iter()
-        .filter(|part| match part.place {
-            Place::Whisper => system.ears().is_none(),
-            Place::Voice => system.speaks(),
-        })
+        .filter(|part| fits(system, part))
         .filter(|part| {
             folder(system, part.place)
                 .is_some_and(|folder| part.files.iter().any(|file| !folder.join(file).is_file()))
@@ -335,6 +354,27 @@ mod tests {
     }
 
     #[test]
+    fn a_mac_gets_its_own_library_and_the_voice() {
+        let (desk, dir) = desk();
+        let ears = dir.path().join("ears");
+        fs::write(&ears, "").unwrap();
+        desk.world().ears = Some(ears);
+        desk.world().mac_voice = true;
+        // It hears as soon as the model is there, before it can speak.
+        let model = models::file(&desk, &models::chosen(&desk)).unwrap();
+        fs::create_dir_all(model.parent().unwrap()).unwrap();
+        fs::write(&model, "").unwrap();
+        assert_eq!(super::super::cannot_hear(&desk), None);
+        assert!(!super::super::can_say(&desk));
+        assert_eq!(size(&desk), 20_618_611 + 349_886_476);
+        install(&desk, &AtomicBool::new(false), &|_| {}, &pretend_grab).unwrap();
+        assert!(super::super::can_say(&desk));
+        assert!(dir.path().join("voice").join(MAC_LIBRARY).is_file());
+        assert!(!dir.path().join("voice").join(WINDOWS_LIBRARY).exists());
+        assert!(!dir.path().join("voice").join(WHO_MODEL).exists());
+    }
+
+    #[test]
     fn the_parts_are_checked_and_leave_the_gpl_folder_out() {
         for part in &PARTS {
             assert!(part.url.starts_with("https://github.com/"));
@@ -365,6 +405,39 @@ mod tests {
             };
         install(&desk, &AtomicBool::new(false), &|_| {}, &grab).unwrap();
         assert_eq!(super::super::missing(&desk), None);
+        assert!(!dir.path().join("voice").join("espeak-ng-data").exists());
+    }
+
+    /// The same for a Mac, on a Mac.
+    #[test]
+    #[ignore = "needs the real archives"]
+    fn the_real_mac_archives_unpack() {
+        let from = PathBuf::from(std::env::var_os("MIKUDA_PACK_TEST").unwrap());
+        let (desk, dir) = desk();
+        let ears = dir.path().join("ears");
+        fs::write(&ears, "").unwrap();
+        desk.world().ears = Some(ears);
+        desk.world().mac_voice = true;
+        desk.world().real_unpack = true;
+        let grab =
+            |url: &str, to: &Path, size, sha: &str, stop: &AtomicBool, tell: &dyn Fn(u64)| {
+                let file = from.join(url.rsplit('/').next().unwrap());
+                if !file.exists() {
+                    // The speech model is not what this is about.
+                    fs::create_dir_all(to.parent().unwrap()).unwrap();
+                    return fs::write(to, "").map_err(|e| e.to_string());
+                }
+                models::save(
+                    &mut fs::File::open(file).unwrap(),
+                    to,
+                    size,
+                    sha,
+                    stop,
+                    tell,
+                )
+            };
+        install(&desk, &AtomicBool::new(false), &|_| {}, &grab).unwrap();
+        assert!(super::super::can_say(&desk));
         assert!(!dir.path().join("voice").join("espeak-ng-data").exists());
     }
 }

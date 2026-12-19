@@ -579,12 +579,12 @@ impl Window {
                 "why": null,
                 "wake": controls.wake.load(Ordering::Relaxed),
                 "speak": controls.speak.load(Ordering::Relaxed),
-                "canSpeak": controls.can_speak,
+                "canSpeak": controls.can_speak && voice::can_say(&**system),
                 "id": controls.id.view(),
             }),
             None => json!({
                 "ready": false,
-                "why": voice::missing(&**system)
+                "why": voice::cannot_hear(&**system)
                     .unwrap_or_else(|| "Voice is off in this mode.".into()),
             }),
         };
@@ -690,6 +690,7 @@ impl Window {
             "voice": {
                 "ready": self.parts.controls.is_some(),
                 "speaks": system.speaks(),
+                "here": voice::can_say(system),
                 "key": voice.key,
                 "speak": voice.speak,
                 "boy": voice.boy,
@@ -1224,6 +1225,9 @@ impl Window {
             ("voice-test", _) => {
                 if controls.as_ref().is_none_or(|controls| !controls.can_speak) {
                     return Answer::text(409, "I cannot speak here yet.");
+                }
+                if !voice::can_say(&**system) {
+                    return Answer::text(409, "Get the voice first: press Download.");
                 }
                 self.parts.panel.announce(VOICE_TEST);
                 Answer::text(200, "")

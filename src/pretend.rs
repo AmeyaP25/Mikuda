@@ -82,6 +82,8 @@ pub struct World {
     pub folder: Option<PathBuf>,
     /// Whether Voice ID is built here. Its model is then in the folder too.
     pub knows_voices: bool,
+    /// It speaks as a Mac does, without Voice ID.
+    pub mac_voice: bool,
     /// Whisper's program, where it comes with Mikuda.
     pub ears: Option<PathBuf>,
     /// Unpack with the real system, into a temporary folder.
@@ -201,6 +203,7 @@ impl Pretend {
             opened_microphone: 0,
             folder: None,
             knows_voices: false,
+            mac_voice: false,
             ears: None,
             real_unpack: false,
             calendar: 1_800_000_000,
@@ -468,11 +471,21 @@ impl System for Pretend {
 
     /// A Mac brings its ears and cannot speak yet.
     fn speaks(&self) -> bool {
-        self.world().ears.is_none()
+        let world = self.world();
+        world.ears.is_none() || world.mac_voice
     }
 
     fn knows_voices(&self) -> bool {
-        self.world().knows_voices
+        let world = self.world();
+        world.knows_voices && !world.mac_voice
+    }
+
+    fn voice_library(&self) -> &'static str {
+        if self.world().mac_voice {
+            crate::voice::MAC_LIBRARY
+        } else {
+            crate::voice::WINDOWS_LIBRARY
+        }
     }
 
     fn big_folder(&self) -> Option<PathBuf> {

@@ -6,6 +6,7 @@ mod browser;
 mod files;
 mod input;
 mod job;
+mod library;
 mod names;
 mod native_window;
 mod open;
@@ -19,7 +20,6 @@ mod stage;
 mod talk_key;
 mod things;
 mod unpack;
-mod voice_process;
 mod watch;
 mod who_process;
 
@@ -194,7 +194,12 @@ impl System for Windows {
     }
 
     fn voice_process(&self, folder: &Path) -> Result<(), String> {
-        voice_process::serve(folder)
+        let library = library::Library::load(folder)?;
+        super::voice_process::serve(folder, self.quick_cores(), &|name| {
+            library
+                .find(name)
+                .map(|found| found as *const std::ffi::c_void)
+        })
     }
 
     fn speaks(&self) -> bool {

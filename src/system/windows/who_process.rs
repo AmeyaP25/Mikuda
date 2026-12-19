@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 
-use super::voice_process::Library;
+use super::library::Library;
 use crate::{
     system::HEAR_RATE,
     voice::who::{WHO_MODEL, give, take},

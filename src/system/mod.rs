@@ -30,6 +30,8 @@ mod linux;
 mod mac;
 mod mac_keys;
 mod single_file;
+#[cfg(any(windows, target_os = "macos"))]
+mod voice_process;
 #[cfg(windows)]
 mod windows;
 
@@ -360,6 +362,10 @@ pub trait System: Send + Sync {
     /// Whether answers can be spoken here.
     fn speaks(&self) -> bool {
         false
+    }
+    /// The file of the library that speaks.
+    fn voice_library(&self) -> &'static str {
+        crate::voice::WINDOWS_LIBRARY
     }
     /// Be the voice process: text in, sound out, until the input ends.
     fn voice_process(&self, _folder: &Path) -> Result<(), String> {

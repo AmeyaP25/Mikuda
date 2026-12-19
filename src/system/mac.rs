@@ -5,9 +5,11 @@ mod allowed;
 mod app_window;
 mod apps;
 mod input;
+mod library;
 mod names;
 mod screen;
 mod sound;
+mod speaker;
 mod stage;
 mod talk_key;
 mod together;
@@ -17,7 +19,7 @@ use std::{
     path::PathBuf,
     process::{Child, Command},
     sync::{
-        Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering},
         mpsc::{Sender, SyncSender},
     },
@@ -25,8 +27,8 @@ use std::{
 };
 
 use super::{
-    Abilities, Caught, CloseAsked, Front, Launch, OpenWindow, Shell, Stage, System, Thing, Touch,
-    WindowAction, single_file,
+    Abilities, Caught, CloseAsked, Front, Launch, OpenWindow, Shell, Speaker, Stage, System, Thing,
+    Touch, WindowAction, single_file,
 };
 use crate::{
     guard::Inbox,
@@ -204,6 +206,32 @@ impl System for Mac {
 
     fn microphone(&self, out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
         Some(sound::microphone(out))
+    }
+
+    fn speaker(&self) -> Option<Arc<dyn Speaker>> {
+        Some(speaker::speaker())
+    }
+
+    fn speaks(&self) -> bool {
+        true
+    }
+
+    fn voice_library(&self) -> &'static str {
+        crate::voice::MAC_LIBRARY
+    }
+
+    fn voice_process(&self, folder: &std::path::Path) -> Result<(), String> {
+        let library = library::Library::load(folder)?;
+        super::voice_process::serve(folder, self.quick_cores(), &|name| library.find(name))
+    }
+
+    fn unpack(
+        &self,
+        archive: &std::path::Path,
+        names: &[String],
+        into: &std::path::Path,
+    ) -> Result<(), String> {
+        library::unpack(archive, names, into)
     }
 
     fn sound_devices(&self) -> (bool, bool) {

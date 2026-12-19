@@ -19,12 +19,12 @@ use objc2_foundation::NSString;
 
 use crate::system::{Caught, HEAR_RATE, PIECE};
 
-type Queue = *mut c_void;
-type Status = i32;
+pub type Queue = *mut c_void;
+pub type Status = i32;
 
 /// What the sound looks like, as macOS writes it.
 #[repr(C)]
-struct Format {
+pub struct Format {
     rate: f64,
     kind: u32,
     flags: u32,
@@ -36,12 +36,29 @@ struct Format {
     reserved: u32,
 }
 
-/// The first parts of a buffer. macOS makes them; we only read these.
+impl Format {
+    /// One channel of numbers with a point in them.
+    pub fn plain(rate: u32) -> Self {
+        Self {
+            rate: f64::from(rate),
+            kind: four(b"lpcm"),
+            flags: FLOAT_PACKED,
+            bytes_in_packet: SAMPLE,
+            frames_in_packet: 1,
+            bytes_in_frame: SAMPLE,
+            channels: 1,
+            bits: 32,
+            reserved: 0,
+        }
+    }
+}
+
+/// The first parts of a buffer. macOS makes them.
 #[repr(C)]
-struct Buffer {
+pub struct Buffer {
     room: u32,
-    data: *const c_void,
-    size: u32,
+    pub data: *const c_void,
+    pub size: u32,
 }
 
 #[repr(C)]
@@ -65,15 +82,15 @@ unsafe extern "C" {
         flags: u32,
         queue: *mut Queue,
     ) -> Status;
-    fn AudioQueueAllocateBuffer(queue: Queue, size: u32, buffer: *mut *mut Buffer) -> Status;
-    fn AudioQueueEnqueueBuffer(
+    pub fn AudioQueueAllocateBuffer(queue: Queue, size: u32, buffer: *mut *mut Buffer) -> Status;
+    pub fn AudioQueueEnqueueBuffer(
         queue: Queue,
         buffer: *mut Buffer,
         count: u32,
         packets: *const c_void,
     ) -> Status;
-    fn AudioQueueStart(queue: Queue, at: *const c_void) -> Status;
-    fn AudioQueueDispose(queue: Queue, now: u8) -> Status;
+    pub fn AudioQueueStart(queue: Queue, at: *const c_void) -> Status;
+    pub fn AudioQueueDispose(queue: Queue, now: u8) -> Status;
 }
 
 #[link(name = "CoreAudio", kind = "framework")]
@@ -97,7 +114,7 @@ const fn four(name: &[u8; 4]) -> u32 {
 
 /// Numbers with a point in them, one after the other.
 const FLOAT_PACKED: u32 = 1 | 8;
-const SAMPLE: u32 = size_of::<f32>() as u32;
+pub const SAMPLE: u32 = size_of::<f32>() as u32;
 /// Buffers of one piece each: 160 ms in all, if we are slow.
 const BUFFERS: usize = 8;
 /// An open microphone that gives nothing for this long is gone. Silence also
@@ -279,17 +296,7 @@ struct Open<'a> {
 
 impl<'a> Open<'a> {
     fn new(ours: &'a Ours) -> Option<Self> {
-        let format = Format {
-            rate: f64::from(HEAR_RATE),
-            kind: four(b"lpcm"),
-            flags: FLOAT_PACKED,
-            bytes_in_packet: SAMPLE,
-            frames_in_packet: 1,
-            bytes_in_frame: SAMPLE,
-            channels: 1,
-            bits: 32,
-            reserved: 0,
-        };
+        let format = Format::plain(HEAR_RATE);
         let mut queue = ptr::null_mut();
         // SAFETY: `ours` lives longer than the queue, which is ended in
         // `drop` before it. With no run loop macOS uses its own thread.

@@ -14,7 +14,7 @@ mod sounds;
 mod split;
 mod whisper;
 pub mod who;
-#[allow(dead_code)] // Mac and Linux have no voice process yet.
+#[allow(dead_code)] // Linux has no voice process yet.
 pub mod words;
 
 #[cfg(test)]
@@ -48,7 +48,8 @@ use who::{Apart, Check, Print, Verdict, VoiceId};
 const WHISPER: &str = "whisper-server.exe";
 
 /// The files of the voice.
-pub const LIBRARY: &str = "sherpa-onnx-c-api.dll";
+pub const WINDOWS_LIBRARY: &str = "sherpa-onnx-c-api.dll";
+pub const MAC_LIBRARY: &str = "libsherpa-onnx-c-api.dylib";
 pub const MODEL: &str = "model.onnx";
 pub const VOICES: &str = "voices.bin";
 pub const TOKENS: &str = "tokens.txt";
@@ -93,25 +94,47 @@ fn voice_folder(system: &dyn System) -> Option<PathBuf> {
     Some(system.big_folder()?.join("voice"))
 }
 
-/// What is not there yet, in plain words.
-pub fn missing(system: &dyn System) -> Option<String> {
-    let Some((ears, voice)) = ears_file(system).zip(voice_folder(system)) else {
-        return Some("Voice is not built on this system yet.".into());
-    };
-    let mut files = vec![ears];
-    if system.speaks() {
-        files.extend([LIBRARY, MODEL, VOICES, TOKENS, LIST].map(|file| voice.join(file)));
-    }
-    // The chosen speech model too, unless it is in the cloud.
-    let model = models::file(system, &models::chosen(system));
-    let gone = files
-        .into_iter()
-        .chain(model)
-        .find(|file| !file.is_file())?;
+/// The files that speak.
+fn speaking_files(system: &dyn System) -> Option<Vec<PathBuf>> {
+    let voice = voice_folder(system)?;
+    Some(
+        [system.voice_library(), MODEL, VOICES, TOKENS, LIST]
+            .map(|file| voice.join(file))
+            .into(),
+    )
+}
+
+/// Whether answers can be spoken here now. Asked again each time, so the voice
+/// is used as soon as it was downloaded.
+pub fn can_say(system: &dyn System) -> bool {
+    system.speaks()
+        && speaking_files(system).is_some_and(|files| files.iter().all(|file| file.is_file()))
+}
+
+fn gone(files: impl IntoIterator<Item = PathBuf>) -> Option<String> {
+    let gone = files.into_iter().find(|file| !file.is_file())?;
     Some(format!(
         "Voice is not installed: {} is missing.",
         gone.display()
     ))
+}
+
+/// What is not there yet to hear the user, in plain words.
+pub fn cannot_hear(system: &dyn System) -> Option<String> {
+    let Some(ears) = ears_file(system).filter(|_| voice_folder(system).is_some()) else {
+        return Some("Voice is not built on this system yet.".into());
+    };
+    // The chosen speech model too, unless it is in the cloud.
+    let model = models::file(system, &models::chosen(system));
+    gone([ears].into_iter().chain(model))
+}
+
+/// The same, to hear and to speak.
+pub fn missing(system: &dyn System) -> Option<String> {
+    cannot_hear(system).or_else(|| {
+        let files = speaking_files(system).filter(|_| system.speaks())?;
+        gone(files)
+    })
 }
 
 struct Microphone {
@@ -150,7 +173,7 @@ pub struct Controls {
     pub speak: AtomicBool,
     /// Down and up, as the talk key does.
     talk: Mutex<Option<Sender<bool>>>,
-    /// Whether answers can be spoken here at all.
+    /// Whether answers can be spoken here, once the voice is there: `can_say`.
     pub can_speak: bool,
     /// Whose voice is answered to.
     pub id: VoiceId,
@@ -847,7 +870,8 @@ pub fn start(
     panel: &Panel,
     ask: Sender<String>,
 ) -> Result<Running, String> {
-    if let Some(why) = missing(&**system) {
+    // Without the voice it still hears, and answers are shown.
+    if let Some(why) = cannot_hear(&**system) {
         return Err(why);
     }
     let settings = Settings::saved(&**system);

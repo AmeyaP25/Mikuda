@@ -8,17 +8,11 @@
 use std::{
     ffi::{CStr, CString, c_char, c_void},
     io::{BufRead, Write},
-    os::windows::ffi::OsStrExt,
     path::Path,
     ptr::null,
 };
 
-use windows_sys::Win32::{
-    Foundation::HMODULE,
-    System::LibraryLoader::{GetProcAddress, LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExW},
-};
-
-use crate::voice::{LIBRARY, LIST, MODEL, TOKENS, VOICES, words};
+use crate::voice::{LIST, MODEL, TOKENS, VOICES, words};
 
 /// Made from the word list, with the endings it lacks.
 const MORE: &str = "mikuda-words.txt";
@@ -112,38 +106,8 @@ type Create = unsafe extern "C" fn(*const Config) -> *const c_void;
 type Generate = unsafe extern "C" fn(*const c_void, *const c_char, i32, f32) -> *const Audio;
 type Free = unsafe extern "C" fn(*const Audio);
 
-/// The sherpa-onnx library, which stays loaded until the process ends.
-pub struct Library(HMODULE);
-
-impl Library {
-    pub fn load(folder: &Path) -> Result<Self, String> {
-        let path: Vec<u16> = folder
-            .join(LIBRARY)
-            .as_os_str()
-            .encode_wide()
-            .chain([0])
-            .collect();
-        // SAFETY: the path ends in zero. The altered search path makes the
-        // library find its own onnxruntime, not the one Windows ships.
-        let library = unsafe {
-            LoadLibraryExW(
-                path.as_ptr(),
-                std::ptr::null_mut(),
-                LOAD_WITH_ALTERED_SEARCH_PATH,
-            )
-        };
-        if library.is_null() {
-            return Err(format!("Cannot load {LIBRARY}."));
-        }
-        Ok(Self(library))
-    }
-
-    pub fn find(&self, name: &CStr) -> Result<unsafe extern "system" fn() -> isize, String> {
-        // SAFETY: the library was loaded above and is never unloaded.
-        unsafe { GetProcAddress(self.0, name.as_ptr().cast()) }
-            .ok_or_else(|| format!("{LIBRARY} is not version 2.0.4."))
-    }
-}
+/// Finds a function of the library, which stays loaded until the process ends.
+pub type Find<'a> = dyn Fn(&CStr) -> Result<*const c_void, String> + 'a;
 
 struct Engine {
     tts: *const c_void,
@@ -152,15 +116,13 @@ struct Engine {
 }
 
 impl Engine {
-    fn load(folder: &Path, lists: &str) -> Result<Self, String> {
+    fn load(folder: &Path, lists: &str, threads: i32, find: &Find) -> Result<Self, String> {
         let file = |name: &str| {
             CString::new(folder.join(name).to_string_lossy().as_bytes())
                 .map_err(|_| "Bad voice folder name.".to_owned())
         };
         let (model, voices, tokens) = (file(MODEL)?, file(VOICES)?, file(TOKENS)?);
         let lists = CString::new(lists).map_err(|_| "Bad voice folder name.".to_owned())?;
-        let library = Library::load(folder)?;
-        let find = |name: &CStr| library.find(name);
         // SAFETY: each name is called with the signature in its C header.
         unsafe {
             let create: Create = std::mem::transmute(find(c"SherpaOnnxCreateOfflineTts")?);
@@ -169,8 +131,7 @@ impl Engine {
                 std::mem::transmute(find(c"SherpaOnnxDestroyOfflineTtsGeneratedAudio")?);
             // All zeroes means "not used" for every field of the config.
             let mut config: Config = std::mem::zeroed();
-            config.model.num_threads =
-                std::thread::available_parallelism().map_or(4, |n| n.get().min(8)) as i32;
+            config.model.num_threads = threads;
             config.model.kokoro.model = model.as_ptr();
             config.model.kokoro.voices = voices.as_ptr();
             config.model.kokoro.tokens = tokens.as_ptr();
@@ -223,7 +184,7 @@ fn reply(out: &mut impl Write, sound: &[u8]) -> std::io::Result<()> {
     out.flush()
 }
 
-pub fn serve(folder: &Path) -> Result<(), String> {
+pub fn serve(folder: &Path, threads: usize, find: &Find) -> Result<(), String> {
     let list = std::fs::read_to_string(folder.join(LIST))
         .map_err(|e| format!("Cannot read the word list ({})", e.kind()))?;
     let (more, known) = words::more_words(&list);
@@ -232,6 +193,8 @@ pub fn serve(folder: &Path) -> Result<(), String> {
     let engine = Engine::load(
         folder,
         &format!("{},{}", folder.join(LIST).display(), extra.display()),
+        threads.clamp(1, 8) as i32,
+        find,
     )?;
     let mut out = std::io::stdout().lock();
     let gone = |e: std::io::Error| e.to_string();
