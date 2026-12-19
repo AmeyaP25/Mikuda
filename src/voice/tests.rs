@@ -382,6 +382,36 @@ fn taking_over_closes_the_conversation() {
 }
 
 #[test]
+fn stop_while_hearing_the_pc_only_ends_the_hearing() {
+    let mut rig = rig(true);
+    // "What is this reel saying": Mikuda hears the PC's sound.
+    rig.guard.begin(Source::User).unwrap();
+    rig.voice
+        .switches
+        .hearing_pc
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(rig.says("Mikuda, stop."), None);
+    assert!(
+        rig.voice
+            .switches
+            .enough
+            .load(std::sync::atomic::Ordering::Relaxed)
+    );
+    assert_ne!(
+        rig.guard.state(),
+        State::Stopped,
+        "what was heard is summed up"
+    );
+    // Not hearing any more: stop is stop again.
+    rig.voice
+        .switches
+        .hearing_pc
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    rig.says("Mikuda, stop.");
+    assert_eq!(rig.guard.state(), State::Stopped);
+}
+
+#[test]
 fn stop_alone_stops_only_running_work() {
     let mut rig = rig(true);
     assert_eq!(rig.says("Stop."), None);

@@ -709,6 +709,9 @@ struct Kept {
     /// After that first round: `None` if it did not finish, `Some(None)` if
     /// its steps may not be repeated, else the app and the steps.
     learned: Option<Option<(String, Vec<serde_json::Value>)>>,
+    /// Why the steps of a harder repeat stopped working, for the brain that
+    /// looks again.
+    repeat_hint: Option<String>,
 }
 
 /// A request that was cut off before it was finished, and what it did.
@@ -972,6 +975,7 @@ impl Worker {
             unfinished: None,
             repeat_once: false,
             learned: None,
+            repeat_hint: None,
         };
         // Open Claude Code or Codex now, so the first message need not wait.
         let saved = Choice::saved(&*self.system);
@@ -1211,6 +1215,13 @@ impl Worker {
         if kept.repeat_once {
             asked += "\n\n";
             asked += REPEAT_ONCE_ASK;
+            if let Some(why) = &kept.repeat_hint {
+                asked += &format!(
+                    "\n\nMikuda was repeating this, and the steps that worked before stopped \
+                     working ({}). Look at the screen as it is now and do it once again.",
+                    why.chars().take(300).collect::<String>()
+                );
+            }
         }
         // What Mikuda knows about the app in front. Not in Background, where
         // the front window is not the one worked in.
@@ -1499,7 +1510,7 @@ impl Worker {
                 "Using the steps that worked before, with no brain.",
                 None,
             );
-            harder.with(routine.steps, false)
+            harder.clone().with(routine.steps, false)
         } else {
             kept.repeat_once = true;
             kept.learned = None;
@@ -1534,15 +1545,57 @@ impl Worker {
                             None,
                         );
                     }
-                    harder.with(steps, true)
+                    harder.clone().with(steps, true)
                 }
             }
         };
+        instant.drop_failed();
         self.instantly(
             &instant,
             Order::Command(instant::words::Command::Repeat(repeat)),
             request,
         );
+        // The steps stopped working: the brain looks at the screen as it is
+        // now and does it once more, and the repeat goes on with its steps.
+        while let Some(why) = instant.failed_why() {
+            self.story
+                .add(Who::Note, "Asking the brain to look again.", None);
+            kept.repeat_once = true;
+            kept.learned = None;
+            kept.repeat_hint = Some(why);
+            self.one(kept, &harder.task);
+            kept.repeat_once = false;
+            kept.repeat_hint = None;
+            let Some(Some((app, steps))) = kept
+                .learned
+                .take()
+                .filter(|learned| learned.as_ref().is_some_and(|(_, steps)| !steps.is_empty()))
+            else {
+                instant.drop_failed();
+                let said = "The brain could not do it again in a way I can repeat, so I stopped.";
+                display.problem(said);
+                self.story.add(Who::Mikuda, said, None);
+                return;
+            };
+            // The old saved steps are of no use any more; the new ones are
+            // offered.
+            self.routines.drop_one(&app, &harder.task);
+            if !settings::private(&*self.system)
+                && self.routines.offer(&app, &harder.task, steps.clone())
+            {
+                self.story.add(
+                    Who::Keep,
+                    &format!("I learned new steps for this in {app}. Keep them?"),
+                    None,
+                );
+            }
+            self.instantly_with(
+                true,
+                request,
+                |ticket| instant.resume_with(ticket, steps),
+                Some(&instant),
+            );
+        }
     }
 
     fn forget_routines(&self) {
@@ -1929,10 +1982,27 @@ impl Worker {
         let most = crate::video::HEARD_AT_MOST.as_secs();
         let tell = |seconds: u64| {
             display.step(&format!(
-                "Listening to the video… {seconds} s (at most {most} s, Stop ends it)"
+                "Listening to the video… {seconds} s (at most {most} s). Say \"Mikuda, stop\" to \
+                 sum up what I heard"
             ));
         };
-        let sound = crate::video::hear_playing(system, over, &tell)?;
+        // A spoken "stop" now ends the hearing only: see `voice`.
+        let controls = self.controls.clone();
+        let flag = |on: bool| {
+            if let Some(controls) = &controls {
+                controls.enough.store(false, Ordering::Relaxed);
+                controls.hearing_pc.store(on, Ordering::Relaxed);
+            }
+        };
+        flag(true);
+        let enough = || {
+            controls
+                .as_ref()
+                .is_some_and(|controls| controls.enough.load(Ordering::Relaxed))
+        };
+        let sound = crate::video::hear_playing(system, over, &enough, &tell);
+        flag(false);
+        let sound = sound?;
         let tell = |done: usize, all: usize| {
             display.step(&format!("Turning the sound into words… {done} of {all}"));
         };

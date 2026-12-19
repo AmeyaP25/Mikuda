@@ -246,6 +246,10 @@ pub struct Controls {
     pub id: VoiceId,
     /// Another microphone was chosen: an open one is opened again.
     pub reopen: AtomicBool,
+    /// Mikuda hears the PC's own sound for "what is this reel saying".
+    pub hearing_pc: AtomicBool,
+    /// Said "stop" while it did: stop hearing, and sum up what was heard.
+    pub enough: AtomicBool,
 }
 
 impl Controls {
@@ -259,6 +263,8 @@ impl Controls {
             can_speak: true,
             id: VoiceId::load(system),
             reopen: AtomicBool::new(false),
+            hearing_pc: AtomicBool::new(false),
+            enough: AtomicBool::new(false),
         }
     }
 
@@ -869,6 +875,13 @@ impl Voice {
     fn stop(&mut self, busy: bool) {
         self.quiet();
         self.follow = None;
+        // While the PC's sound is heard, a spoken stop ends the hearing,
+        // and what was heard is summed up. Nothing acts there; the Stop
+        // button and Esc twice still end it all.
+        if self.switches.hearing_pc.load(Ordering::Relaxed) {
+            self.switches.enough.store(true, Ordering::Relaxed);
+            return;
+        }
         if busy {
             self.guard.stop();
         }
@@ -1067,6 +1080,8 @@ pub fn start(
         can_speak: mouth.is_some(),
         id: VoiceId::load(system.clone()),
         reopen: AtomicBool::new(false),
+        hearing_pc: AtomicBool::new(false),
+        enough: AtomicBool::new(false),
     });
     ours.switches = controls.clone();
     let (end, clock) = (over.clone(), system.clone());
@@ -1119,6 +1134,8 @@ impl Voice {
                 can_speak: false,
                 id,
                 reopen: AtomicBool::new(false),
+                hearing_pc: AtomicBool::new(false),
+                enough: AtomicBool::new(false),
             }),
             keys,
             ask,

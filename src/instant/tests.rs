@@ -642,18 +642,109 @@ fn learned_steps_are_repeated_with_no_model_after_the_brains_round() {
 }
 
 #[test]
-fn learned_steps_that_stop_working_end_the_repeat_and_say_so() {
+fn new_steps_that_never_worked_end_the_repeat_and_say_so() {
+    // The brain just did them, and the first replay fails: asking it again
+    // would go round in circles.
     let rig = setup();
-    let (done, played) = run_learned(&rig, true, 10, 3);
+    let (done, played) = run_learned(&rig, true, 10, 1);
     assert_eq!(
         done,
         Err(Trouble::Refused(
-            "The steps did not work this time (no button named Next). So I stopped after 3 \
-             times."
+            "The steps did not work this time (no button named Next). So I stopped after 1 \
+             time."
                 .into()
         ))
     );
-    assert_eq!(played, 3);
+    assert_eq!(played, 1);
+}
+
+#[test]
+fn steps_that_stop_working_wait_for_the_brain_to_look_again() {
+    let rig = setup();
+    // Round 3 and later fail, until new steps come.
+    let played = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let player: Player = {
+        let played = played.clone();
+        Arc::new(move |_, steps| {
+            let round = played.fetch_add(1, Ordering::Relaxed) + 1;
+            if steps[0]["name"] == "Next" && round >= 3 {
+                return Err(Trouble::Refused(
+                    "The steps did not work this time (gone).".into(),
+                ));
+            }
+            Ok(())
+        })
+    };
+    let instant = rig_instant(&rig).with_player(player);
+    let mut repeat = repeat::harder("click next every 2 seconds")
+        .unwrap()
+        .unwrap()
+        .with(
+            vec![serde_json::json!({"action": "click", "name": "Next"})],
+            false,
+        );
+    repeat.times = 6;
+    let ticket = rig.guard.begin(Source::User).unwrap();
+    let done = instant
+        .run(ticket, Order::Command(Command::Repeat(repeat)))
+        .unwrap();
+    rig.guard.finish(ticket);
+    assert!(done.contains("asking the brain to look again"), "{done}");
+    assert_eq!(
+        instant.failed_why().as_deref(),
+        Some("The steps did not work this time (gone).")
+    );
+    // The brain did it once more (round 3), and its steps go on.
+    let ticket = rig.guard.begin(Source::User).unwrap();
+    let steps = vec![serde_json::json!({"action": "click", "name": "Next video"})];
+    let done = instant.resume_with(ticket, steps).unwrap();
+    rig.guard.finish(ticket);
+    assert_eq!(done, "Done: click next, 6 times.");
+    assert_eq!(instant.failed_why(), None);
+    // 2 good rounds, 1 failed, then 3 with the new steps.
+    assert_eq!(played.load(Ordering::Relaxed), 6);
+}
+
+#[test]
+fn the_brain_looks_again_at_most_three_times() {
+    let rig = setup();
+    let player: Player = Arc::new(|_, steps| {
+        // Each set of steps works once, then stops working.
+        static USED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        let name = steps[0]["name"].as_str().unwrap().to_string();
+        let mut used = USED.lock().unwrap();
+        if used.contains(&name) {
+            return Err(Trouble::Refused("Gone.".into()));
+        }
+        used.push(name);
+        Ok(())
+    });
+    let instant = rig_instant(&rig).with_player(player);
+    let repeat = repeat::harder("click more every 2 seconds")
+        .unwrap()
+        .unwrap()
+        .with(
+            vec![serde_json::json!({"action": "click", "name": "more 0"})],
+            false,
+        );
+    let ticket = rig.guard.begin(Source::User).unwrap();
+    assert!(
+        instant
+            .run(ticket, Order::Command(Command::Repeat(repeat)))
+            .is_ok()
+    );
+    rig.guard.finish(ticket);
+    let mut asked = 0;
+    while instant.failed_why().is_some() {
+        asked += 1;
+        let ticket = rig.guard.begin(Source::User).unwrap();
+        let steps = vec![serde_json::json!({"action": "click", "name": format!("more {asked}")})];
+        let done = instant.resume_with(ticket, steps);
+        if done.is_ok() {
+            rig.guard.finish(ticket);
+        }
+    }
+    assert_eq!(asked, 3);
 }
 
 #[test]

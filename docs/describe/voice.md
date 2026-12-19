@@ -76,6 +76,7 @@ Settings > Voice > Speech to text, and the setup's voice step. Code: `src/voice/
 `src/voice/heard.rs` has the rules and tests. In short:
 
 - "Stop" alone counts only while work is running.
+- While Mikuda hears the PC's own sound ("what is this reel saying"), a spoken "stop" ("Mikuda, stop") ends only the hearing, and what was heard is summed up. The Stop button and Esc twice end it all.
 - **Voice never says yes** to a risky action.
 - A request while paused resumes first, because the user is asking for something new. A follow-up window opening by itself must not resume.
 - In a follow-up, ignore small words ("um", "thanks").

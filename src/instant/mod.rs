@@ -38,6 +38,8 @@ pub const NOT_ALLOWED: &str = "I understood, but I am not allowed to use this co
 const FINISHING: Duration = Duration::from_secs(10);
 /// How long a window gets to close before the answer says it may be waiting.
 const CLOSING: Duration = Duration::from_secs(1);
+/// How often the brain may look again for one repeat.
+const MOST_FIXES: u32 = 3;
 /// At most this many things go to the Recycle Bin with no question.
 const QUIET_RECYCLE: usize = 20;
 
@@ -68,6 +70,10 @@ struct Going {
     done: u32,
     /// Wait before the first round: the brain just did one.
     rest_first: bool,
+    /// How often the brain looked again after the steps stopped working.
+    fixes: u32,
+    /// The steps came from the brain and were not repeated well yet.
+    fresh: bool,
     /// Time it ran before this run.
     used: Duration,
     /// The app it works in, from its first round.
@@ -95,6 +101,9 @@ pub struct Instant {
     finder: Option<Arc<Finder>>,
     /// Does the steps of a harder repeat.
     player: Option<Player>,
+    /// A harder repeat whose steps stopped working, waiting for the brain to
+    /// look again, and why they stopped.
+    failed: Mutex<Option<(Going, String)>>,
 }
 
 impl Instant {
@@ -120,6 +129,7 @@ impl Instant {
             trail: None,
             finder: None,
             player: None,
+            failed: Mutex::default(),
         }
     }
 
@@ -320,17 +330,22 @@ impl Instant {
             Order::Command(Command::File(ask)) => self.files(ticket, ask),
             Order::Command(Command::Reopen { path, .. }) => self.reopen(ticket, path),
             Order::Command(Command::Find(query)) => self.find(ticket, query),
-            Order::Command(Command::Repeat(repeat)) => self.repeat(
-                ticket,
-                Going {
-                    done: u32::from(repeat.first_done),
-                    rest_first: repeat.first_done,
-                    repeat,
-                    used: Duration::ZERO,
-                    app: None,
-                    stops: 0,
-                },
-            ),
+            Order::Command(Command::Repeat(repeat)) => {
+                self.drop_failed();
+                self.repeat(
+                    ticket,
+                    Going {
+                        done: u32::from(repeat.first_done),
+                        rest_first: repeat.first_done,
+                        fixes: 0,
+                        fresh: repeat.first_done,
+                        repeat,
+                        used: Duration::ZERO,
+                        app: None,
+                        stops: 0,
+                    },
+                )
+            }
             Order::Command(Command::Continue) => {
                 // Taken first: the lock must be free while it runs.
                 let paused = self.paused().take();
@@ -377,6 +392,9 @@ impl Instant {
         let started = self.system.now();
         let result = self.rounds(ticket, &mut going, started);
         going.used += self.system.now().saturating_sub(started);
+        if let Some((failed, _)) = self.failed_lock().as_mut() {
+            failed.used = going.used;
+        }
         if matches!(result, Err(Trouble::Ended))
             && self.guard.state() == crate::guard::State::Paused
         {
@@ -384,6 +402,39 @@ impl Instant {
             *self.paused() = Some(going);
         }
         result
+    }
+
+    fn failed_lock(&self) -> MutexGuard<'_, Option<(Going, String)>> {
+        self.failed.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Why the steps of the last harder repeat stopped working, if the brain
+    /// should look again.
+    pub fn failed_why(&self) -> Option<String> {
+        self.failed_lock().as_ref().map(|(_, why)| why.clone())
+    }
+
+    /// The brain could not help: the repeat is over.
+    pub fn drop_failed(&self) {
+        self.failed_lock().take();
+    }
+
+    /// Go on with the repeat whose steps stopped working, with the steps the
+    /// brain just did once more. That counts as a round.
+    pub fn resume_with(
+        &self,
+        ticket: Ticket,
+        steps: Vec<serde_json::Value>,
+    ) -> Result<String, Trouble> {
+        let Some((mut going, _)) = self.failed_lock().take() else {
+            return refused("There is no repeat to go on with.");
+        };
+        going.repeat.step = repeat::Step::Saved(steps);
+        going.done += 1;
+        going.fixes += 1;
+        going.fresh = true;
+        going.rest_first = true;
+        self.repeat(ticket, going)
     }
 
     fn rounds(
@@ -454,6 +505,15 @@ impl Instant {
                         return refused("Repeating learned steps is not built here.");
                     };
                     match play(ticket, steps) {
+                        // Steps that worked before: the brain may look again.
+                        Err(Trouble::Refused(why)) if !going.fresh && going.fixes < MOST_FIXES => {
+                            let why = why.trim_end().to_string();
+                            *self.failed_lock() = Some((going.clone(), why.clone()));
+                            return Ok(format!(
+                                "{why} After {}, I am asking the brain to look again.",
+                                plural(going.done)
+                            ));
+                        }
                         Err(Trouble::Refused(why)) => {
                             return refused(&format!(
                                 "{} So I stopped after {}.",
@@ -466,6 +526,7 @@ impl Instant {
                 }
             }
             going.done += 1;
+            going.fresh = false;
             guard.step(
                 ticket,
                 &format!(

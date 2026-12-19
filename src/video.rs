@@ -263,10 +263,12 @@ pub fn video_page(address: &str) -> Option<String> {
 
 /// Hear what the PC plays, never the microphone, until the clip ends: some
 /// quiet after sound, or `HEARD_AT_MOST`. Only on the user's request. `tell`
-/// gets the seconds heard so far.
+/// gets the seconds heard so far. `enough`, the user said "stop": what was
+/// heard is kept.
 pub fn hear_playing(
     system: &dyn System,
     over: &dyn Fn() -> bool,
+    enough: &dyn Fn() -> bool,
     tell: &dyn Fn(u64),
 ) -> Result<Vec<f32>, String> {
     let (out, heard) = std::sync::mpsc::sync_channel(8192);
@@ -293,6 +295,12 @@ pub fn hear_playing(
         }
         if over() {
             return Err("Stopped.".into());
+        }
+        if enough() {
+            if last_loud.is_none() {
+                return Err("I heard nothing playing.".into());
+            }
+            break;
         }
         let now = system.now();
         // The clock, or the sound itself where it is ahead.
@@ -436,7 +444,10 @@ mod tests {
         desk.world().played = pieces(5, 0.2);
         let start = desk.world().clock;
         let told = std::sync::Mutex::new(Vec::new());
-        let sound = hear_playing(&desk, &|| false, &|s| told.lock().unwrap().push(s)).unwrap();
+        let sound = hear_playing(&desk, &|| false, &|| false, &|s| {
+            told.lock().unwrap().push(s)
+        })
+        .unwrap();
         assert_eq!(sound.len(), 5 * HEAR_RATE as usize);
         // It ended after a little quiet, not after the longest time.
         let took = desk.world().clock - start;
@@ -449,10 +460,20 @@ mod tests {
     }
 
     #[test]
+    fn saying_stop_keeps_what_was_heard() {
+        let desk = crate::pretend::Pretend::new();
+        desk.world().played = pieces(130, 0.2);
+        let start = desk.world().clock;
+        let sound = hear_playing(&desk, &|| false, &|| true, &|_| {}).unwrap();
+        assert_eq!(sound.len(), 120 * HEAR_RATE as usize);
+        assert_eq!(desk.world().clock, start, "at once");
+    }
+
+    #[test]
     fn the_pcs_sound_is_heard_at_most_two_minutes() {
         let desk = crate::pretend::Pretend::new();
         desk.world().played = pieces(130, 0.2);
-        let sound = hear_playing(&desk, &|| false, &|_| {}).unwrap();
+        let sound = hear_playing(&desk, &|| false, &|| false, &|_| {}).unwrap();
         assert_eq!(sound.len(), 120 * HEAR_RATE as usize);
     }
 
@@ -460,11 +481,11 @@ mod tests {
     fn nothing_playing_or_stop_hears_nothing() {
         let desk = crate::pretend::Pretend::new();
         desk.world().played = pieces(1, 0.0);
-        let why = hear_playing(&desk, &|| false, &|_| {}).unwrap_err();
+        let why = hear_playing(&desk, &|| false, &|| false, &|_| {}).unwrap_err();
         assert!(why.contains("heard nothing playing"), "{why}");
         desk.world().played = pieces(5, 0.2);
         assert_eq!(
-            hear_playing(&desk, &|| true, &|_| {}).unwrap_err(),
+            hear_playing(&desk, &|| true, &|| false, &|_| {}).unwrap_err(),
             "Stopped."
         );
         // Where it is not built, it says so.
