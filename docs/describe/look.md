@@ -133,16 +133,18 @@ These are a starting point, not taken from Homeport's files. Compare with Homepo
 | Message box | The five ways on top, the text, then "+" for a new task, the brain picker, Voice (hold) and Send. Below it one line: it can make mistakes, Esc twice stops it, Your Privacy |
 | Ctrl+K, or Command+K | Search in tasks, saved steps and commands, or ask Mikuda. The same keys or Esc close it |
 
-The dark look (chosen by the user on 2026-12-19, from their picture) replaces the dark column of section 5 for this window and the quick panel. Plain greys with no blue in them; a card or a button stands out by its grey, not by a line. The light look is unchanged.
+The dark look (chosen by the user on 2026-12-19, from their picture, then made lighter, with a step between the columns) replaces the dark column of section 5 for this window and the quick panel. Plain greys with no blue in them; a card or a button stands out by its grey, not by a line. The light look is unchanged.
 
 | Dark | Colour |
 |---|---|
-| Behind everything | 0, 0, 0 |
-| Thin bar, list, main panel | 16, 16, 18 |
-| Cards, message box | 25, 25, 27 |
-| Buttons | 37, 37, 41 |
-| The chosen one, the user's own words | 39, 39, 41 |
-| Lines, where one is still needed | 40, 40, 42 |
+| Thin bar, with a line beside it | 16, 16, 18 |
+| List and top row | 24, 24, 26 |
+| Main panel | 32, 32, 35 |
+| Cards, message box | 42, 42, 45 |
+| Buttons | 56, 56, 60 |
+| The chosen icon | 44, 44, 47 |
+| The user's own words | 60, 60, 64 |
+| Lines, where one is still needed | 50, 50, 53 |
 | Words | 247, 244, 239 |
 | Quiet words | 163, 163, 163 |
 

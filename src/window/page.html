@@ -14,31 +14,31 @@
   --shade: rgba(14, 15, 18, .28); --glass: rgba(255, 255, 255, .86);
   --dock: rgb(237, 239, 243); --field: #fff;
   /* In the dark, a card and a button stand out by their grey, not by a line. */
-  --side: light-dark(#fff, rgb(16, 16, 18)); --well: light-dark(rgb(248, 248, 249), rgb(28, 28, 31));
-  --button: light-dark(#fff, rgb(37, 37, 41)); --edge: light-dark(rgb(232, 234, 238), transparent);
-  --said: light-dark(rgb(2, 8, 24), rgb(39, 39, 41)); --onsaid: light-dark(#fff, rgb(247, 244, 239));
+  --side: light-dark(#fff, rgb(24, 24, 26)); --well: light-dark(rgb(248, 248, 249), rgb(36, 36, 39));
+  --button: light-dark(#fff, rgb(56, 56, 60)); --edge: light-dark(rgb(232, 234, 238), transparent);
+  --said: light-dark(rgb(2, 8, 24), rgb(60, 60, 64)); --onsaid: light-dark(#fff, rgb(247, 244, 239));
   --move: 180ms;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --back: rgb(0, 0, 0); --deep: rgb(16, 16, 18); --panel: rgb(16, 16, 18); --card: rgb(25, 25, 27); --line: rgb(40, 40, 42);
-  --ink: rgb(247, 244, 239); --onink: rgb(16, 16, 18); --field2: rgb(25, 25, 27); --pick: rgb(39, 39, 41);
+  --back: rgb(24, 24, 26); --deep: rgb(16, 16, 18); --panel: rgb(32, 32, 35); --card: rgb(42, 42, 45); --line: rgb(50, 50, 53);
+  --ink: rgb(247, 244, 239); --onink: rgb(16, 16, 18); --field2: rgb(36, 36, 39); --pick: rgb(44, 44, 47);
   --words: rgb(247, 244, 239); --quiet: rgb(163, 163, 163); --soft: rgba(14, 120, 255, .2);
-  --hover: rgba(247, 244, 239, .06); --mine: rgb(39, 39, 41);
+  --hover: rgba(247, 244, 239, .06); --mine: rgb(56, 56, 60);
   --amber: rgb(240, 170, 60); --red: rgb(250, 100, 120); --green: rgb(70, 200, 130);
-  --shade: rgba(0, 0, 0, .5); --glass: rgba(25, 25, 27, .9);
-  --dock: rgb(37, 37, 41); --field: rgb(25, 25, 27);
+  --shade: rgba(0, 0, 0, .5); --glass: rgba(26, 26, 28, .9);
+  --dock: rgb(50, 50, 54); --field: rgb(42, 42, 45);
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
-    --back: rgb(0, 0, 0); --deep: rgb(16, 16, 18); --panel: rgb(16, 16, 18); --card: rgb(25, 25, 27); --line: rgb(40, 40, 42);
-  --ink: rgb(247, 244, 239); --onink: rgb(16, 16, 18); --field2: rgb(25, 25, 27); --pick: rgb(39, 39, 41);
+    --back: rgb(24, 24, 26); --deep: rgb(16, 16, 18); --panel: rgb(32, 32, 35); --card: rgb(42, 42, 45); --line: rgb(50, 50, 53);
+  --ink: rgb(247, 244, 239); --onink: rgb(16, 16, 18); --field2: rgb(36, 36, 39); --pick: rgb(44, 44, 47);
     --words: rgb(247, 244, 239); --quiet: rgb(163, 163, 163); --soft: rgba(14, 120, 255, .2);
-    --hover: rgba(247, 244, 239, .06); --mine: rgb(39, 39, 41);
+    --hover: rgba(247, 244, 239, .06); --mine: rgb(56, 56, 60);
     --amber: rgb(240, 170, 60); --red: rgb(250, 100, 120); --green: rgb(70, 200, 130);
-    --shade: rgba(0, 0, 0, .5); --glass: rgba(25, 25, 27, .9);
-    --dock: rgb(37, 37, 41); --field: rgb(25, 25, 27);
+    --shade: rgba(0, 0, 0, .5); --glass: rgba(26, 26, 28, .9);
+    --dock: rgb(50, 50, 54); --field: rgb(42, 42, 45);
     color-scheme: dark;
   }
 }
@@ -89,11 +89,11 @@ button:disabled { opacity: .45; cursor: default; }
 .switch > button[role="switch"][aria-checked="true"]::after { left: 19px; background: #fff; }
 .seg { display: inline-flex; background: var(--mine); border-radius: 9px; padding: 2px; gap: 2px; }
 .seg button { border: 0; border-radius: 7px; padding: 3px 10px; font-size: 12px; background: transparent; color: var(--quiet); }
-.seg button[aria-pressed="true"] { background: light-dark(#fff, rgb(70, 70, 74)); color: var(--words); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
+.seg button[aria-pressed="true"] { background: light-dark(#fff, rgb(84, 84, 88)); color: var(--words); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
 
 /* The window: a thin bar of places, a list, and the main part. */
 #app { display: grid; grid-template-columns: 72px 264px minmax(0, 1fr); height: 100%; }
-#rail { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 0; background: var(--deep); overflow-y: auto; scrollbar-width: none; }
+#rail { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 0; background: var(--deep); border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: none; }
 #rail .icon { position: relative; width: 42px; height: 42px; flex: none; border-radius: 12px; border-color: transparent; background: transparent; color: var(--quiet); }
 #rail .icon svg { width: 20px; height: 20px; }
 #rail .icon:hover { background: var(--hover); color: var(--words); }
@@ -199,8 +199,8 @@ button:disabled { opacity: .45; cursor: default; }
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; width: 100%; }
 .tile { min-height: 144px; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--edge); border-radius: 16px; box-shadow: 0 1px 4px rgba(10, 16, 32, .04); overflow: hidden; }
 .tile .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 36px; padding: 0 16px; background: var(--well); color: var(--quiet); font-size: 12px; }
-.tile .foot button { border: 0; background: transparent; color: var(--blue); padding: 4px; margin-right: -4px; font-size: 12px; }
-.tile.hero { background: linear-gradient(135deg, light-dark(rgb(50, 53, 58), rgb(51, 51, 54)), light-dark(rgb(22, 24, 28), rgb(25, 25, 27)) 70%); color: #fff; padding: 13px 15px; gap: 9px; }
+.tile .foot button { border: 0; background: transparent; color: light-dark(rgb(14, 120, 255), rgb(90, 165, 255)); padding: 4px; margin-right: -4px; font-size: 12px; }
+.tile.hero { background: linear-gradient(135deg, light-dark(rgb(50, 53, 58), rgb(66, 66, 70)), light-dark(rgb(22, 24, 28), rgb(42, 42, 45)) 70%); color: #fff; padding: 13px 15px; gap: 9px; }
 .hero .top { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; }
 .hero .top img { width: 24px; height: 24px; }
 .hero .top .chip { margin-left: auto; min-width: 0; background: rgb(10, 110, 230); color: #fff; border-radius: 7px; padding: 3px 8px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -288,8 +288,8 @@ button:disabled { opacity: .45; cursor: default; }
 #prefs nav h2 { font-size: 15px; padding: 4px 10px 12px; }
 #prefs nav button { display: flex; align-items: center; gap: 10px; border: 0; background: transparent; text-align: left; padding: 7px 10px; border-radius: 8px; }
 #prefs nav button svg { width: 17px; height: 17px; color: var(--quiet); }
-#prefs nav button[aria-current="true"] { background: var(--soft); color: var(--blue); font-weight: 600; }
-#prefs nav button[aria-current="true"] svg { color: var(--blue); }
+#prefs nav button[aria-current="true"] { background: var(--soft); color: light-dark(rgb(14, 120, 255), rgb(110, 178, 255)); font-weight: 600; }
+#prefs nav button[aria-current="true"] svg { color: light-dark(rgb(14, 120, 255), rgb(110, 178, 255)); }
 #prefs .content { overflow-y: auto; padding: 20px 26px; position: relative; }
 #closeprefs { position: absolute; top: 12px; right: 12px; }
 .part { display: none; flex-direction: column; gap: 14px; }

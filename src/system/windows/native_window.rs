@@ -292,7 +292,7 @@ unsafe fn shut(controller: &ICoreWebView2Controller, origin: &str) -> windows62:
     unsafe {
         if let Ok(second) = controller.cast::<ICoreWebView2Controller2>() {
             let (r, g, b) = if dark() {
-                (0x10, 0x10, 0x12)
+                (0x18, 0x18, 0x1a)
             } else {
                 (0xf6, 0xf5, 0xf2)
             };
