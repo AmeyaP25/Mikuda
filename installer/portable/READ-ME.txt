@@ -1,0 +1,17 @@
+Mikuda, portable
+
+1. Unpack this whole folder somewhere you keep, for example Documents.
+2. Open "Start Mikuda.bat".
+3. If Windows says it protected your PC, choose More info, then Run anyway.
+   Mikuda is a beta and is not signed yet.
+
+Nothing is installed and no administrator is needed. To remove Mikuda, quit it
+from its icon near the clock, then delete this folder. Its voice files, settings
+and history are in %LOCALAPPDATA%\Mikuda and %APPDATA%\Mikuda: delete those too
+if you want them gone.
+
+If the voice does not work, install Microsoft's free Visual C++ files:
+https://aka.ms/vs/17/release/vc_redist.x64.exe
+
+Docs: https://mikuda.ferdousmikdad.com/docs
+Code: https://github.com/ferdousmikdad/Mikuda (MIT license)

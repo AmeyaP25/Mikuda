@@ -21,5 +21,19 @@ try {
     if ($LASTEXITCODE) { throw 'The installer could not be made.' }
     $hash = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
     "$hash  Mikuda-Setup.exe" | Out-File -Encoding ascii "$out.sha256"
-    "$out`n$((Get-Item $out).Length) bytes`n$hash"
+
+    # The same program as a zip, for people who want no installer: unpack, then open Start Mikuda.bat.
+    $zip = Join-Path $root 'target\installer\Mikuda-Portable.zip'
+    $stage = Join-Path $root 'target\installer\portable'
+    Remove-Item -Recurse -Force $stage, $zip -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force "$stage\Mikuda" | Out-Null
+    foreach ($file in 'mikuda.exe', 'WebView2Loader.dll') { Copy-Item "target\release\$file" "$stage\Mikuda" }
+    Copy-Item LICENSE, THIRD-PARTY-NOTICES.md "$stage\Mikuda"
+    Copy-Item installer\portable\* "$stage\Mikuda"
+    Compress-Archive -Path "$stage\Mikuda" -DestinationPath $zip
+    Remove-Item -Recurse -Force $stage
+    $zipHash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+    "$zipHash  Mikuda-Portable.zip" | Out-File -Encoding ascii "$zip.sha256"
+
+    "$out`n$((Get-Item $out).Length) bytes`n$hash`n$zip`n$((Get-Item $zip).Length) bytes`n$zipHash"
 } finally { Pop-Location }

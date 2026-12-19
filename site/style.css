@@ -236,6 +236,8 @@ td{padding:0}
 .get li{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:30px;border:1px solid var(--line);border-radius:22px}
 .get li>svg{width:30px;height:30px;margin-bottom:8px}
 .get li p{flex:1;margin-bottom:14px;font-size:15.500px;color:var(--quiet)}
+.get li p.alt{flex:none;margin:0;font-size:13.500px}
+.get li p.alt a{color:#fff;text-decoration:underline;text-underline-offset:3px}
 .main{color:#fff;border-color:#05070b!important;background:radial-gradient(60% 80% at 100% 0,#3b82f6bf,transparent 70%),radial-gradient(60% 70% at 0 110%,#14b8a6a6,transparent 70%),#05070b}
 .get .main p{color:#ffffffc2}
 .faq{display:grid;grid-template-columns:1fr 2fr;gap:40px;margin-block:130px}

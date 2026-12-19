@@ -14,7 +14,7 @@
 <aside aria-label="On this page"><a href="#install">Install</a><a href="#setup">First setup</a><a href="#voice">Voice</a><a href="#commands">Commands</a><a href="#brains">Brains</a><a href="#ways">Ways of working</a><a href="#stop">Stop and confirm</a><a href="#background">Background</a><a href="#more">Memory, jobs, skills</a><a href="#privacy">Privacy</a><a href="#problems">Problems</a><a href="#remove">Remove</a></aside>
 <main id="main">
 <h1>Mikuda docs</h1>
-<p>How to use the Windows beta. Parts marked <span class="tag">Early</span> are built, but not tested enough yet.</p>
+<p>How to use the Windows beta. The Mac version is early; its install steps are on the <a href="/#questions">download page</a>. Parts marked <span class="tag">Early</span> are built, but not tested enough yet.</p>
 
 <h2 id="install">Install</h2>
 <p>You need Windows 10 or 11, 64-bit.</p>
@@ -23,6 +23,13 @@
   <li>The beta is not signed, so Windows may say it protected your PC. If you got the file from this site, choose <b>More info</b>, then <b>Run anyway</b>.</li>
   <li>Open Mikuda from the Start menu. Opening it again shows its window.</li>
 </ol>
+<p>No installer? Use the portable zip instead:</p>
+<ol>
+  <li>Download <a href="{{ziplink}}" download>Mikuda-Portable.zip</a>.</li>
+  <li>Right-click it, choose <b>Extract All</b>, and put the folder somewhere you keep, for example Documents. Do not run it from inside the zip.</li>
+  <li>Open <b>Start Mikuda.bat</b>. If Windows says it protected your PC, choose <b>More info</b>, then <b>Run anyway</b>.</li>
+</ol>
+<p>Nothing is installed. To remove it, quit Mikuda from its icon near the clock and delete the folder. Mikuda's voice files, settings and history stay in <code>%LOCALAPPDATA%\Mikuda</code> and <code>%APPDATA%\Mikuda</code> until you delete them.</p>
 <p>To check the file first, run this in PowerShell in your Downloads folder, and compare the result with the SHA-256 on the <a href="/#download">download page</a>:</p>
 <p class="note"><code>Get-FileHash .\Mikuda-Setup.exe</code></p>
 

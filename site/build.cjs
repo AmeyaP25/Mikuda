@@ -26,6 +26,12 @@ const dmg = fs.existsSync(dmgFile) ? fs.readFileSync(dmgFile) : null;
 values.mac = dmg
   ? `<li><svg><use href="#i-laptop"/></svg><h3>Mac <em class="early">Early</em></h3><p>macOS 14 or newer, Apple chip or Intel. Not tried on a real Mac yet: the voice and some actions are not built there.</p><a class="pill blue" href="/download/Mikuda.dmg?v=${sha(dmg).slice(0, 8)}" download>Download, ${(dmg.length / 1e6).toFixed(1)} MB</a></li>`
   : '<li><svg><use href="#i-laptop"/></svg><h3>Mac</h3><p>Not ready yet. There will be a file here when it works on a real Mac.</p><span class="pill off">Coming soon</span></li>';
+// The Windows zip, made by installer/build.ps1 next to the installer.
+const zip = fs.readFileSync(at('target', 'installer', 'Mikuda-Portable.zip'));
+const zipLink = `/download/Mikuda-Portable.zip?v=${sha(zip).slice(0, 8)}`;
+values.zip = `<p class="alt">No installer? Get the <a href="${zipLink}" download>portable zip</a>, ${(zip.length / 1e6).toFixed(1)} MB. Unpack it and open Start Mikuda.</p>`;
+values.ziplink = zipLink;
+values.ziphash = `<br>Zip SHA-256 <code>${sha(zip)}</code>`;
 values.machash = dmg ? `<br>Mac SHA-256 <code>${sha(dmg)}</code>` : '';
 for (const part of ['head', 'foot', 'github', 'icons', 'apps']) {
   values[part] = fs.readFileSync(path.join(__dirname, 'parts', part + '.html'), 'utf8').trim();
@@ -55,4 +61,5 @@ fs.copyFileSync(at('assets', 'mikuda.ico'), path.join(out, 'favicon.ico'));
 fs.copyFileSync(at('THIRD-PARTY-NOTICES.md'), path.join(out, 'third-party-notices.txt'));
 fs.writeFileSync(path.join(out, 'download', 'Mikuda-Setup.exe'), setup);
 if (dmg) fs.writeFileSync(path.join(out, 'download', 'Mikuda.dmg'), dmg);
+fs.writeFileSync(path.join(out, 'download', 'Mikuda-Portable.zip'), zip);
 console.log(`target/site is ready: Mikuda ${values.version}, installer ${values.size} MB, ${values.hash}`);

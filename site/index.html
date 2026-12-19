@@ -17,7 +17,7 @@
   <h1><span>Say it once.</span> <span>Watch it get done.</span></h1>
   <p class="lede">Mikuda floats on your desktop, listens, and works in the apps you already use. It clicks and types for you, and you can stop it any time.</p>
   <div class="btns"><a class="pill blue" href="/download/Mikuda-Setup.exe?v={{stamp}}" download><svg><use href="#i-windows"/></svg>Download for Windows</a><a class="pill white" href="/docs">Read the docs</a></div>
-  <p class="small">Free for Windows 10 and 11 · {{size}} MB · Mac is coming</p>
+  <p class="small">Free for Windows 10 and 11 · {{size}} MB · Mac (early) below</p>
   <div class="shot">
     <img class="win" src="/img/app-chatlight.png" width="2480" height="1600" alt="Mikuda's window. It was asked to find 4 YouTube videos about cats and list them in a Google Sheet, and shows the steps done so far.">
     <div class="float"><img src="/img/mikuda-idle.png" alt="Mikuda, a small cream face on a blue cloud"><span>Filling the sheet<i></i></span></div>
@@ -81,8 +81,8 @@
     <article class="tile g1"><h3>Works behind you <em class="early">Early</em></h3><p>It can use web pages in its own Chrome window while you do something else.</p>
       <div class="behind" aria-hidden="true"><div class="bar3"><i></i><i></i><i></i></div><s></s><s></s><s></s></div>
       <div class="mbar" aria-hidden="true"><img src="/img/mikuda-idle.png" alt=""><i><i></i></i><svg><use href="#i-close"/></svg></div></article>
-    <article class="tile g1"><h3>Windows now, Mac next</h3><p>The beta is for Windows. Mac comes when it works on a real Mac.</p>
-      <div class="os"><p><svg class="w"><use href="#i-windows"/></svg>Windows 10 &amp; 11</p><p><svg><use href="#i-laptop"/></svg>Mac<em>soon</em></p></div></article>
+    <article class="tile g1"><h3>Windows and Mac</h3><p>Windows is the main beta. Mac is early: built, but not tested on many Macs yet.</p>
+      <div class="os"><p><svg class="w"><use href="#i-windows"/></svg>Windows 10 &amp; 11</p><p><svg><use href="#i-laptop"/></svg>Mac<em>early</em></p></div></article>
     <article class="tile wide g3"><h3>You choose how much it does</h3><p>Let it work, let it only point, or let it guide you while you click.</p>
       <div class="chips"><span class="on">Do it</span><span>Show only</span><span>Guide</span><span>Background</span><span>Answer only</span></div>
       <div class="thumbs" aria-hidden="true"><div class="a"><svg class="ptr"><use href="#i-ptr"/></svg><em>Show only</em></div><div class="b"><i></i><b></b><table><tr><td></td><td></td></tr><tr><td></td><td></td></tr></table><em>Do it</em></div><div class="c"><b>1</b><b>2</b><b>3</b><em>Guide</em></div></div></article>
@@ -108,11 +108,11 @@
   <h2>Get Mikuda</h2>
   <p class="sub">A free beta. Expect mistakes, and check its work.</p>
   <ul>
-    <li class="main"><svg><use href="#i-windows"/></svg><h3>Windows</h3><p>Windows 10 or 11, 64-bit. No administrator needed. The voice is one more download inside Mikuda, 564 MB.</p><a class="pill blue" href="/download/Mikuda-Setup.exe?v={{stamp}}" download>Download, {{size}} MB</a></li>
+    <li class="main"><svg><use href="#i-windows"/></svg><h3>Windows</h3><p>Windows 10 or 11, 64-bit. No administrator needed. The voice is one more download inside Mikuda, 564 MB.</p><a class="pill blue" href="/download/Mikuda-Setup.exe?v={{stamp}}" download>Download, {{size}} MB</a>{{zip}}</li>
 {{mac}}
     <li><svg><use href="#i-screen"/></svg><h3>Linux</h3><p>Planned, after Mac.</p><span class="pill off">Later</span></li>
   </ul>
-  <p class="fine">Version {{version}} beta is not signed yet, so your browser and system may warn you. See <a href="#questions">Good to know</a> for how to open it. The pictures on this page show example tasks.<br>Windows SHA-256 <code>{{hash}}</code>{{machash}}</p>
+  <p class="fine">Version {{version}} beta is not signed yet, so your browser and system may warn you. See <a href="#questions">Good to know</a> for how to open it. The pictures on this page show example tasks.<br>Windows SHA-256 <code>{{hash}}</code>{{ziphash}}{{machash}}</p>
 </section>
 
 <section class="col faq" id="questions">
@@ -121,7 +121,7 @@
     <details open><summary>Does Mikuda listen all the time?</summary><p>No. The microphone opens while you hold the talk key. If you turn on “Hey Mikuda”, it also listens for its name, on your own PC.</p></details>
     <details><summary>What leaves my computer?</summary><p>With a cloud AI, your request, and text and pictures of your screen, go to that company. A local model keeps it all on your PC, and everyday commands use no AI. Private mode blocks every cloud service.</p></details>
     <details><summary>Does it understand Bangla?</summary><p>Yes, for everyday commands. Use the Bangla model on your PC, or the cloud service Sarvam with your own key, which then gets your voice. This part is early.</p></details>
-    <details><summary>Chrome or Windows blocks the download</summary><p>Mikuda is new and not signed yet, so Chrome may say the file is not commonly downloaded. Click the warning, then Keep, or open Downloads (Ctrl+J) and choose Download suspicious file. When Windows says it protected your PC, choose More info, then Run anyway. Check the file with the SHA-256 below the download.</p></details>
+    <details><summary>Chrome or Windows blocks the download</summary><p>Mikuda is new and not signed yet, so Chrome may say the file is not commonly downloaded. Click the warning, then Keep, or open Downloads (Ctrl+J) and choose Download suspicious file. When Windows says it protected your PC, choose More info, then Run anyway. Check the file with the SHA-256 below the download. If the browser keeps blocking the installer, use the portable zip instead: unpack it and open Start Mikuda. Windows may still say it protected your PC, and the same More info, Run anyway steps open it.</p></details>
     <details><summary>The Mac says it cannot open Mikuda</summary><p>Mikuda is not signed by Apple yet. Drag it to Applications and open it once. When macOS stops it, open System Settings, Privacy &amp; Security, scroll down and choose Open Anyway. Then allow Screen Recording, Accessibility, Input Monitoring and the Microphone there. After an update macOS may ask again.</p></details>
     <details><summary>Does it make mistakes?</summary><p>Yes. This is a beta, so watch it and check its work.</p></details>
     <details><summary>Is it open source?</summary><p>Yes. Mikuda has the MIT license, and the code is public on <a href="https://github.com/ferdousmikdad/Mikuda" target="_blank" rel="noopener">GitHub</a>.</p></details>
