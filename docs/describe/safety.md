@@ -170,6 +170,7 @@ The question shows in a small black box beside what will be clicked, with a ring
 - Keep the last 16 screenshots usable.
 - A reply from an older request is dropped without doing anything.
 - Refusing is normal. Tell the model "the screen changed, look again".
+- **[new, 2026-12-19, asked for by the user for speed]** In one list of steps, every step may point at the picture the list was decided on, while the front window is the same one, at the same place and size, on the same monitor. Before each such step this is checked again; if it changed, that step and the rest are not done, and the model gets a new picture. Every other check still runs for each step: the name at the point, Confirm, the same action 4 times, hands off, Stop, Esc and taking over. A window that comes to the front between steps stops the rest. Show only, Guide and Background still look again before a later place.
 
 ## 9. Going round in circles
 

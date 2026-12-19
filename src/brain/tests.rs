@@ -1039,14 +1039,13 @@ fn steps_are_checked_before_any_is_done() {
     let click = json!({"action": "click", "x": 0.5, "y": 0.5, "name": "Save"});
     let typing = json!({"action": "type", "text": "hi"});
     for (steps, part) in [
-        (json!([key("Ctrl+L"), click.clone()]), "only the first step"),
         (json!([key("Ctrl+L"), typing.clone()]), "which picture"),
         (
             json!([{"action": "steps", "steps": []}]),
             "cannot hold steps",
         ),
-        (json!([]), "1 to 10"),
-        (json!(vec![key("Tab"); 11]), "1 to 10"),
+        (json!([]), "1 to 50"),
+        (json!(vec![key("Tab"); 51]), "1 to 50"),
         (json!([key("Ctrl+Nothing")]), "Step 1"),
     ] {
         let input = json!({"action": "steps", "steps": steps});
@@ -1733,4 +1732,80 @@ fn choosing_one_way_lets_go_of_the_others() {
         showing.choose(&answer, way);
         assert_eq!(showing.way(&answer), way);
     }
+}
+
+fn clicks(desk: &Pretend) -> usize {
+    desk.world()
+        .sent
+        .iter()
+        .filter(|(_, input)| matches!(input, Input::ButtonDown(_)))
+        .count()
+}
+
+#[test]
+fn later_steps_may_point_at_the_same_picture_while_the_window_stays() {
+    let rig = rig();
+    let look = hands::read("look", &json!({}));
+    rig.hands.run(rig.ticket, look).unwrap();
+    let steps = json!({"action": "steps", "picture": 1, "steps": [
+        {"action": "keys", "keys": "t"},
+        {"action": "click", "x": 0.5, "y": 0.3, "name": "canvas"},
+        {"action": "type", "text": "12"},
+        {"action": "keys", "keys": "Escape"},
+        {"action": "keys", "keys": "t"},
+        {"action": "click", "x": 0.6, "y": 0.5, "name": "canvas"},
+        {"action": "type", "text": "3"},
+    ]});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("act", &steps))
+        .unwrap();
+    assert!(!answer.failed, "{}", answer.text);
+    assert!(
+        answer.text.starts_with("All 7 steps done"),
+        "{}",
+        answer.text
+    );
+    // One picture, at the end.
+    assert_eq!(answer.pictures.len(), 1);
+    assert_eq!(clicks(&rig.desk), 2);
+    assert_eq!(rig.typed(), "123");
+}
+
+#[test]
+fn later_steps_stop_when_the_window_moved() {
+    let rig = rig();
+    let look = hands::read("look", &json!({}));
+    rig.hands.run(rig.ticket, look).unwrap();
+    // "t" is 2 inputs; then the window moves.
+    rig.desk.after_inputs(
+        2,
+        change(|world| world.front.as_mut().unwrap().area.x += 60),
+    );
+    let steps = json!({"action": "steps", "picture": 1, "steps": [
+        {"action": "keys", "keys": "t"},
+        {"action": "click", "x": 0.5, "y": 0.3, "name": "canvas"},
+        {"action": "type", "text": "12"},
+    ]});
+    let answer = rig
+        .hands
+        .run(rig.ticket, hands::read("act", &steps))
+        .unwrap();
+    assert!(answer.failed, "{}", answer.text);
+    assert!(answer.text.contains("changed or moved"), "{}", answer.text);
+    assert_eq!(clicks(&rig.desk), 0);
+    assert_eq!(rig.typed(), "");
+}
+
+#[test]
+fn show_only_still_looks_again_before_a_later_place() {
+    let steps = json!({"action": "steps", "picture": 1, "steps": [
+        {"action": "keys", "keys": "t"},
+        {"action": "click", "x": 0.5, "y": 0.3, "name": "canvas"},
+        {"action": "click", "x": 0.6, "y": 0.3, "name": "canvas"},
+    ]});
+    let Ok(crate::hands::Call::Steps { steps, .. }) = hands::read("act", &steps) else {
+        panic!("not steps");
+    };
+    assert!(crate::hands::later_points(&steps));
 }

@@ -477,6 +477,9 @@ impl Hands {
                     Err(ended) => Err(ended),
                 }
             }
+            Call::Steps { steps, .. } if super::later_points(&steps) => {
+                Ok(Answer::failed(super::LATER_POINTS))
+            }
             Call::Steps { steps, picture } => self.steps_behind(ticket, behind, steps, picture),
             Call::Draw { .. } | Call::ClearDrawings => refused(NOT_HERE),
             Call::Status | Call::Stop => Ok(Answer::failed("Not done. That is not yours to use.")),

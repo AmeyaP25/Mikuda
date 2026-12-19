@@ -211,6 +211,14 @@ pub fn run(guard: &Guard, ticket: Ticket, request: &Request) -> Result<Done, Tro
     }
 }
 
+/// Do one action, with every check, and wait for the app to finish drawing,
+/// with no picture after it: the next step follows at once.
+pub fn run_settled(guard: &Guard, ticket: Ticket, request: &Request) -> Result<(), Trouble> {
+    let monitor = guard.shot(ticket, request.shot)?.monitor.clone();
+    run_unseen(guard, ticket, request)?;
+    settle(guard, ticket, &monitor)
+}
+
 /// Do one action, with every check, for when nobody needs the picture after it.
 pub fn run_unseen(guard: &Guard, ticket: Ticket, request: &Request) -> Result<(), Trouble> {
     guard.check(ticket)?;

@@ -176,7 +176,7 @@ const ACTIONS: [&str; 15] = [
     "minimize", "maximize", "close", "steps",
 ];
 /// Most actions in one "steps".
-pub const STEPS_AT_MOST: usize = 10;
+pub const STEPS_AT_MOST: usize = 50;
 /// Most characters of a step's check.
 const EXPECT_AT_MOST: usize = 120;
 /// How long a check waits for a page or window to show what it names.
@@ -222,9 +222,11 @@ pub fn tools(names: &[&str]) -> Vec<(&'static str, &'static str, Value)> {
              name. scroll: x, y, steps (up is positive). keys: keys. type: text. paste: text \
              (for long text; it replaces the clipboard). wait: ms. website: target (http or \
              https address). app: target (a Start menu name, never a path). show, minimize, \
-             maximize, close: window. steps: steps, a list of up to 10 of these actions done \
-             in order with one answer at the end; only the first may have x, y, and each later \
-             one waits for the screen to settle. A click in steps may give only its name, no x, \
+             maximize, close: window. steps: steps, a list of up to 50 of these actions done \
+             in order with one answer at the end. Every step may have x, y on the same picture: \
+             if the window changes or moves, Mikuda stops and tells you. Each step waits for the \
+             app to finish drawing; there is a new picture only at the end, or where a step has \
+             expect. A click in steps may give only its name, no x, \
              y: Mikuda finds it in the newest list. Each step may have expect: words that must \
              then be in the window title, the page address or a name in the list; Mikuda checks \
              them itself and stops if they do not show. When the last step's check holds, the \
@@ -458,6 +460,18 @@ fn read_act(parts: &Parts) -> Result<Call, String> {
 }
 
 /// Whether it points at a place in a picture.
+/// Show only, Guide and Background look again after each step.
+const LATER_POINTS: &str = "Not done: here only the first step may point at the picture. \
+                            Later ones click by \"name\" with no x, y, or come after a new look.";
+
+/// Whether a step after the first points at the picture.
+pub(crate) fn later_points(steps: &[Step]) -> bool {
+    steps
+        .iter()
+        .skip(1)
+        .any(|step| matches!(&step.todo, Todo::Do(action) if points(action)))
+}
+
 fn points(action: &Action) -> bool {
     matches!(
         action,
@@ -480,7 +494,7 @@ fn read_steps(parts: &Parts) -> Result<Call, String> {
         .get("steps")
         .and_then(Value::as_array)
         .filter(|list| (1..=STEPS_AT_MOST).contains(&list.len()))
-        .ok_or("Give \"steps\" as a list of 1 to 10 actions.")?;
+        .ok_or_else(|| format!("Give \"steps\" as a list of 1 to {STEPS_AT_MOST} actions."))?;
     let mut steps = Vec::new();
     for (i, step) in list.iter().enumerate() {
         let number = i + 1;
@@ -488,7 +502,7 @@ fn read_steps(parts: &Parts) -> Result<Call, String> {
             .as_object()
             .ok_or_else(|| format!("Step {number} is not an action."))?;
         let step = Parts(step);
-        let step = read_step(&step, i).map_err(|why| format!("Step {number}: {why}"))?;
+        let step = read_step(&step).map_err(|why| format!("Step {number}: {why}"))?;
         steps.push(step);
     }
     let needs = |step: &Step| matches!(&step.todo, Todo::Do(action) if needs_picture(action));
@@ -498,8 +512,8 @@ fn read_steps(parts: &Parts) -> Result<Call, String> {
     Ok(Call::Steps { steps, picture })
 }
 
-/// One step of a "steps". The `i`th, from 0.
-fn read_step(step: &Parts, i: usize) -> Result<Step, String> {
+/// One step of a "steps".
+fn read_step(step: &Parts) -> Result<Step, String> {
     let what = step.text("action")?;
     if what == "steps" {
         return Err("steps cannot hold steps.".into());
@@ -551,13 +565,6 @@ fn read_step(step: &Parts, i: usize) -> Result<Step, String> {
         });
     }
     let (action, reason) = read_one(step, &what, &["expect"])?;
-    if i > 0 && points(&action) {
-        return Err(
-            "only the first step may point at the picture. Later ones click by \"name\" with no \
-             x, y, or come after a new look."
-                .into(),
-        );
-    }
     Ok(Step {
         todo: Todo::Do(action),
         reason,
@@ -1152,6 +1159,9 @@ impl Hands {
                 picture,
                 reason,
             } if self.pointing.is_some() => self.point_act(ticket, &action, picture, &reason),
+            Call::Steps { steps, .. } if self.pointing.is_some() && later_points(&steps) => {
+                Ok(Answer::failed(LATER_POINTS))
+            }
             Call::Steps { steps, picture } if self.pointing.is_some() => {
                 self.point_steps(ticket, steps, picture)
             }
@@ -1210,7 +1220,7 @@ impl Hands {
         reason: String,
     ) -> Result<Answer, Trouble> {
         let start = self.guard.system().now();
-        let (done, _) = self.perform(ticket, action, picture, reason, None)?;
+        let (done, _) = self.perform(ticket, action, picture, reason, None, false)?;
         let took = (self.guard.system().now() - start).as_secs_f32();
         match done {
             Some(seen) => self.show(&format!("Done in {took:.1} s. "), &[seen]),
@@ -1230,10 +1240,11 @@ impl Hands {
         picture: Option<u64>,
         reason: String,
         of: Option<(usize, usize)>,
+        quick: bool,
     ) -> Result<(act::Done, Option<String>), Trouble> {
         let (doing, did) = live::words(&action);
         self.display.step(&live::now(of, &doing));
-        let result = self.perform_quietly(ticket, action, picture, reason);
+        let result = self.perform_quietly(ticket, action, picture, reason, quick);
         match &result {
             Ok(_) => {
                 self.display.step(&live::done(of, &did));
@@ -1249,12 +1260,14 @@ impl Hands {
         result
     }
 
+    /// `quick`: no picture after it, as the next step follows at once.
     fn perform_quietly(
         &self,
         ticket: Ticket,
         action: Action,
         picture: Option<u64>,
         reason: String,
+        quick: bool,
     ) -> Result<(act::Done, Option<String>), Trouble> {
         let waits = matches!(action, Action::Wait(_));
         if !waits {
@@ -1274,6 +1287,10 @@ impl Hands {
                     shot: 0,
                     reason,
                 };
+                if quick {
+                    act::run_unseen(&self.guard, ticket, &request)?;
+                    return Ok((None, None));
+                }
                 let done = act::run(&self.guard, ticket, &request)?;
                 self.record(&request.action, None, None, &done);
                 return Ok((done, None));
@@ -1288,10 +1305,43 @@ impl Hands {
             shot: shot.id,
             reason,
         };
-        let done = act::run(&self.guard, ticket, &request)?;
+        let done = if quick {
+            act::run_settled(&self.guard, ticket, &request)?;
+            None
+        } else {
+            act::run(&self.guard, ticket, &request)?
+        };
         self.note(&request.action, app.as_deref());
         self.record(&request.action, app.as_deref(), front.as_deref(), &done);
         Ok((done, front))
+    }
+
+    /// Whether a later step may still point at the first picture: its window
+    /// is the same one, at the same place, on the same monitor.
+    fn same_place(
+        &self,
+        ticket: Ticket,
+        first: Option<&Shot>,
+        picture: Option<u64>,
+    ) -> Result<(), String> {
+        const MOVED: &str = "The window changed or moved after the steps were decided, so their \
+                             places are old. Look again.";
+        let first = first.ok_or("Say which picture these were decided on.")?;
+        let newest = picture
+            .and_then(|id| self.guard.shot(ticket, id).ok())
+            .ok_or(MOVED)?;
+        let now = self.guard.system().front();
+        let same = |a: Option<&Front>, b: Option<&Front>| match (a, b) {
+            (Some(a), Some(b)) => a.id == b.id && a.area == b.area,
+            _ => false,
+        };
+        if newest.monitor != first.monitor
+            || !same(now.as_ref(), first.front.as_ref())
+            || !same(newest.front.as_ref(), first.front.as_ref())
+        {
+            return Err(MOVED.into());
+        }
+        Ok(())
     }
 
     /// Several actions, one answer. Stops at the first that is refused, or
@@ -1307,6 +1357,13 @@ impl Hands {
         let mut picture = picture;
         // The newest picture, and its list once it was asked for.
         let mut last: Option<(Seen, Option<Listed>)> = None;
+        // Later steps may point at the picture the steps were decided on, while
+        // its window is the same one, at the same place.
+        let first = picture.and_then(|id| self.guard.shot(ticket, id).ok());
+        let finds: Vec<bool> = steps
+            .iter()
+            .map(|step| matches!(step.todo, Todo::Find { .. }))
+            .collect();
         let mut checked = false;
         for (i, step) in steps.into_iter().enumerate() {
             let number = i + 1;
@@ -1319,6 +1376,7 @@ impl Hands {
                 reason,
                 expect,
             } = step;
+            let named = matches!(todo, Todo::Find { .. });
             let action = match todo {
                 Todo::Do(action) => action,
                 Todo::Find {
@@ -1365,9 +1423,32 @@ impl Hands {
                     }
                 }
             };
+            if i > 0
+                && !named
+                && points(&action)
+                && let Err(why) = self.same_place(ticket, first.as_ref(), picture)
+            {
+                let seen = act::look(&self.guard, ticket)?;
+                let mut answer = self.show(
+                    &format!(
+                        "{}Step {number} not done: {why} The steps after it were not done. ",
+                        done_before(number)
+                    ),
+                    &[seen],
+                )?;
+                answer.failed = true;
+                return Ok(answer);
+            }
             let switches = matches!(action, Action::Open(_) | Action::Window { .. });
             let brings = Brings::of(&action);
-            let (done, before) = match self.perform(ticket, action, picture, reason, of) {
+            // The next step follows at once, with no picture between, when
+            // nothing is to be checked or waited for. Its own checks still run.
+            let quick = number < total
+                && expect.is_none()
+                && !switches
+                && matches!(brings, Brings::Nothing)
+                && !finds[i + 1];
+            let (done, before) = match self.perform(ticket, action, picture, reason, of, quick) {
                 Ok(done) => done,
                 Err(Trouble::Refused(why)) => {
                     let seen = act::look(&self.guard, ticket)?;
@@ -1383,6 +1464,21 @@ impl Hands {
                 }
                 Err(ended) => return Err(ended),
             };
+            if quick {
+                // No picture, but the window in front is still asked for.
+                let now_front = self.guard.system().front().map(|front| front.id);
+                if before.is_some() && now_front != before {
+                    let seen = act::look(&self.guard, ticket)?;
+                    return self.show(
+                        &format!(
+                            "Steps 1 to {number} done. Then another window came to the front, so \
+                             the rest were not done. Look at it before you go on. "
+                        ),
+                        &[seen],
+                    );
+                }
+                continue;
+            }
             let Some(seen) = done else {
                 return Ok(Answer::said(format!(
                     "Steps 1 to {number} done, but I could not see the result, so the rest were \
@@ -1495,7 +1591,7 @@ impl Hands {
     /// asked. Every check is the same. True when its window is in front.
     pub fn open_first(&self, ticket: Ticket, action: Action) -> Result<bool, Trouble> {
         let brings = Brings::of(&action);
-        let (done, before) = self.perform(ticket, action, None, String::new(), None)?;
+        let (done, before) = self.perform(ticket, action, None, String::new(), None, false)?;
         self.guard.between_actions(ticket)?;
         match done {
             Some(seen) => Ok(self.comes(ticket, seen, before.as_deref(), &brings)?.1),

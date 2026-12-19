@@ -427,9 +427,14 @@ fn about(acts: bool) -> String {
          - Be quick. Shortcuts in the window in front, such as copy, paste, a new tab, the \
          address bar or undo, need no look first: send them as keys at once. Put the actions you \
          can already plan into one act with steps, as each answer costs time. After the first \
-         step, click by the thing's name alone; give each step that changes the page or window \
+         step, click a thing that has a name by its name alone; give each step that changes the page or window \
          an expect with a few words of the title or of something that should then show, so \
          Mikuda checks it without asking you. Field contents are never read, so do not expect them.\n\
+         - For a drawing or a design, plan the whole of it from one look at the reference and \
+         the canvas: work out every place yourself (such as the 12 numbers around a clock \
+         face, every tick and both hands) and send it all in one act with steps, up to 50, \
+         each click or drag at its place on that same picture. Look again only to check the \
+         result, then fix what is wrong in one more act.\n\
          - Each picture comes with a list of the things in the front window from Windows, with \
          their exact places. Click at those places when the thing is listed; use the picture for \
          the rest. When the job is about how something looks, look with size 1568.\n\
