@@ -267,6 +267,9 @@ pub struct How {
     pub held: bool,
     /// It began while a follow-up needed no name.
     pub follow: bool,
+    /// A follow-up was open, but another app played sound, so the name was
+    /// needed after all.
+    pub drowned: bool,
     /// Mikuda was talking at the same time.
     pub over: bool,
     /// When the first word came.

@@ -111,6 +111,10 @@ const LONGEST_HELD: usize = HEAR_RATE as usize * 28;
 /// How much is looked through for "stop" while Mikuda talks, and how often.
 const RECENT: usize = HEAR_RATE as usize * 22 / 10;
 const LOOK: Duration = Duration::from_secs(1);
+/// How often other apps' sound is looked at during a follow-up.
+const OTHERS_LOOK: Duration = Duration::from_millis(250);
+/// After another app was heard, a follow-up needs the name this long.
+const OTHERS_QUIET: Duration = Duration::from_secs(2);
 /// This much sound after Mikuda's own voice is enough to know a voice by: a
 /// second, and the quiet at the end.
 const ALONE: usize = HEAR_RATE as usize * 3 / 2;
@@ -307,6 +311,13 @@ struct Voice {
     count: u64,
     /// Until when a follow-up needs no name.
     follow: Option<Duration>,
+    /// Until when another app's sound counts as playing: then even a
+    /// follow-up needs the name, so a video cannot start work.
+    others_until: Option<Duration>,
+    /// When the other apps' sound was last looked at.
+    others_looked: Duration,
+    /// The user was told once in this follow-up that the name is needed.
+    told_name: bool,
     recent: VecDeque<f32>,
     look: Option<u64>,
     looked: Duration,
@@ -323,6 +334,7 @@ impl Voice {
         self.switch();
         let audible = self.mouth.as_ref().is_some_and(|mouth| mouth.audible());
         self.watch_state();
+        self.look_at_others(now);
         while let Ok(down) = self.keys.try_recv() {
             self.key(down, now);
         }
@@ -622,7 +634,8 @@ impl Voice {
         if step == Some(Step::Began) {
             let how = How {
                 held: false,
-                follow: self.follow.is_some() && !self.active(audible),
+                follow: self.follow.is_some() && !self.active(audible) && !self.others_play(now),
+                drowned: self.follow.is_some() && self.others_play(now),
                 over: audible,
                 began: now,
             };
@@ -819,6 +832,11 @@ impl Voice {
                 self.ears.armed_until = None;
             }
             None if how.held => self.panel.tell(wording::HEARD_NOTHING),
+            // Words while a video played: perhaps the user, so say why once.
+            None if how.drowned && !self.told_name => {
+                self.told_name = true;
+                self.panel.tell(wording::SAY_NAME);
+            }
             None => {}
         }
     }
@@ -838,6 +856,7 @@ impl Voice {
         self.listening = false;
         self.asked = Some(now);
         self.follow = self.wake.then_some(now + FOLLOW);
+        self.told_name = false;
         let _ = self.ask.send(request);
     }
 
@@ -886,6 +905,23 @@ impl Voice {
             }
             None => {}
         }
+    }
+
+    /// While a follow-up is open, look every so often whether another app
+    /// plays sound.
+    fn look_at_others(&mut self, now: Duration) {
+        if self.follow.is_none() || now.saturating_sub(self.others_looked) < OTHERS_LOOK {
+            return;
+        }
+        self.others_looked = now;
+        if self.system.others_playing() {
+            self.others_until = Some(now + OTHERS_QUIET);
+        }
+    }
+
+    /// Another app played sound a moment ago.
+    fn others_play(&self, now: Duration) -> bool {
+        self.others_until.is_some_and(|until| now < until)
     }
 
     /// Whether Mikuda works or talks, so it is not the user's turn.
@@ -1105,6 +1141,9 @@ impl Voice {
             waiting: Vec::new(),
             count: 0,
             follow: None,
+            others_until: None,
+            others_looked: Duration::ZERO,
+            told_name: false,
             recent: VecDeque::new(),
             look: None,
             asked: None,

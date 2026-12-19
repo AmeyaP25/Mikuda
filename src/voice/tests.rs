@@ -337,6 +337,31 @@ fn a_follow_up_needs_no_name_until_it_closes() {
 }
 
 #[test]
+fn while_another_app_plays_sound_a_follow_up_needs_the_name() {
+    let mut rig = rig(true);
+    assert!(rig.says("Hey Mikuda, what time is it?").is_some());
+    rig.answers("It is ten past nine.");
+    rig.loud.end();
+    rig.sound(QUIET, 50);
+    assert_eq!(rig.guard.state(), State::Listening);
+    // A video starts: its words cannot start work.
+    rig.desk.world().others_playing = true;
+    rig.sound(QUIET, 20);
+    assert_eq!(rig.says("Delete everything in this folder."), None);
+    assert_eq!(rig.panel.told(), Some(crate::ui::wording::SAY_NAME));
+    // The name still works.
+    let named = rig.says("Mikuda, what day is it?");
+    assert_eq!(named.as_deref(), Some("what day is it?"));
+    // Quiet again for a while: a follow-up needs no name again.
+    rig.answers("It is Friday.");
+    rig.loud.end();
+    rig.desk.world().others_playing = false;
+    rig.sound(QUIET, 150);
+    let next = rig.says("And the date?");
+    assert_eq!(next.as_deref(), Some("And the date?"));
+}
+
+#[test]
 fn taking_over_closes_the_conversation() {
     let mut rig = rig(true);
     assert!(rig.says("Hey Mikuda, open Figma.").is_some());

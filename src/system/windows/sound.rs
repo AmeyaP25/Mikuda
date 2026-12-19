@@ -17,17 +17,18 @@ use windows::{
         Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
         Media::Audio::{
             AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
-            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-            DEVICE_STATE_ACTIVE, EDataFlow, IAudioCaptureClient, IAudioClient, IAudioRenderClient,
-            IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, eCapture, eConsole,
-            eRender,
+            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_LOOPBACK,
+            AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE, EDataFlow,
+            Endpoints::IAudioMeterInformation, IAudioCaptureClient, IAudioClient,
+            IAudioRenderClient, IAudioSessionControl2, IAudioSessionManager2, IMMDevice,
+            IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, eCapture, eConsole, eRender,
         },
         System::Com::{
             CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
             STGM_READ,
         },
     },
-    core::{HSTRING, Result as Done},
+    core::{HSTRING, Interface, Result as Done},
 };
 
 use crate::system::{Caught, HEAR_RATE, PIECE, SAY_RATE, Speaker};
@@ -47,6 +48,11 @@ const FLOAT: u16 = 3;
 /// The user's usual device, or the one with this id if it is there, for one
 /// channel of plain sound.
 fn open(flow: EDataFlow, rate: u32, chosen: Option<&str>) -> Done<IAudioClient> {
+    open_as(flow, rate, chosen, false)
+}
+
+/// With `loopback`, the speakers are heard instead of played to.
+fn open_as(flow: EDataFlow, rate: u32, chosen: Option<&str>, loopback: bool) -> Done<IAudioClient> {
     let format = WAVEFORMATEX {
         wFormatTag: FLOAT,
         nChannels: 1,
@@ -72,14 +78,12 @@ fn open(flow: EDataFlow, rate: u32, chosen: Option<&str>) -> Done<IAudioClient> 
             None => devices.GetDefaultAudioEndpoint(flow, eConsole)?,
         };
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-        client.Initialize(
-            AUDCLNT_SHAREMODE_SHARED,
-            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-            ROOM,
-            0,
-            &format,
-            None,
-        )?;
+        let mut flags =
+            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        if loopback {
+            flags |= AUDCLNT_STREAMFLAGS_LOOPBACK;
+        }
+        client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, ROOM, 0, &format, None)?;
         Ok(client)
     }
 }
@@ -97,6 +101,48 @@ pub fn devices() -> (bool, bool) {
         let has = |flow| devices.GetDefaultAudioEndpoint(flow, eConsole).is_ok();
         (has(eCapture), has(eRender))
     }
+}
+
+/// Louder than this, an app is playing: about -40 dB.
+const PLAYING: f32 = 0.01;
+
+/// Whether an app other than Mikuda plays sound on the usual speakers now.
+/// Windows' own short dings do not count.
+pub fn others_playing() -> bool {
+    let own = std::process::id();
+    // SAFETY: COM is started on this thread before it is used on it; plain
+    // calls on live COM objects.
+    let playing = || -> Done<bool> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let devices: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
+            let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
+            let sessions = manager.GetSessionEnumerator()?;
+            for at in 0..sessions.GetCount()? {
+                let Ok(session) = sessions.GetSession(at) else {
+                    continue;
+                };
+                let Ok(control) = session.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
+                if control.GetProcessId().unwrap_or(own) == own
+                    || control.IsSystemSoundsSession().0 == 0
+                {
+                    continue;
+                }
+                let Ok(meter) = session.cast::<IAudioMeterInformation>() else {
+                    continue;
+                };
+                if meter.GetPeakValue().unwrap_or(0.0) > PLAYING {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+    };
+    playing().unwrap_or(false)
 }
 
 /// The microphones that work now, the usual one first, by id and name.
@@ -170,7 +216,24 @@ pub fn microphone(chosen: Option<String>, out: SyncSender<Caught>) -> Box<dyn Se
 }
 
 fn listen(chosen: Option<&str>, out: &SyncSender<Caught>, over: &AtomicBool) -> Done<()> {
-    let client = open(eCapture, HEAR_RATE, chosen)?;
+    capture(&open(eCapture, HEAR_RATE, chosen)?, out, over)
+}
+
+/// What this PC plays, as the microphone is heard. Only on request.
+pub fn playing(out: SyncSender<Caught>) -> Box<dyn Send> {
+    let closed = Arc::new(AtomicBool::new(false));
+    let over = closed.clone();
+    thread::spawn(move || {
+        let heard = open_as(eRender, HEAR_RATE, None, true)
+            .and_then(|client| capture(&client, &out, &over));
+        if heard.is_err() && !over.load(Ordering::Relaxed) {
+            let _ = out.try_send(Caught::Gone);
+        }
+    });
+    Box::new(Microphone(closed))
+}
+
+fn capture(client: &IAudioClient, out: &SyncSender<Caught>, over: &AtomicBool) -> Done<()> {
     // SAFETY: plain calls on live COM objects. The sound is read only between
     // GetBuffer and ReleaseBuffer, at the length Windows gave.
     unsafe {
@@ -328,5 +391,28 @@ impl Drop for Speakers {
     fn drop(&mut self) {
         self.0.lock().closed = true;
         self.0.more.notify_one();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On a real PC: whether something plays, and that the speakers can be
+    /// heard. Never the microphone. Run by hand, with or without sound.
+    #[test]
+    #[ignore = "hears the real speakers"]
+    fn the_real_speakers_can_be_heard() {
+        println!("others playing: {}", others_playing());
+        let (out, heard) = std::sync::mpsc::sync_channel(1000);
+        let open = playing(out);
+        thread::sleep(Duration::from_secs(2));
+        drop(open);
+        let mut pieces = 0;
+        while let Ok(caught) = heard.try_recv() {
+            assert!(matches!(caught, Caught::Sound(_)), "it could not be opened");
+            pieces += 1;
+        }
+        println!("pieces in 2 s: {pieces} (none while nothing plays)");
     }
 }

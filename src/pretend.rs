@@ -117,6 +117,12 @@ pub struct World {
     pub starts_with_system: bool,
     pub microphone_allowed: Option<bool>,
     pub opened_microphone_settings: u32,
+    /// Another app plays sound.
+    pub others_playing: bool,
+    /// What the PC plays, in pieces, given when it is heard.
+    pub played: Vec<Vec<f32>>,
+    /// How often the PC's sound was heard.
+    pub heard_playing: u32,
     /// The control test runs.
     pub checking: bool,
     /// What Chrome was told about the add-on's helper.
@@ -238,6 +244,9 @@ impl Pretend {
             starts_with_system: false,
             microphone_allowed: Some(true),
             opened_microphone_settings: 0,
+            others_playing: false,
+            played: Vec::new(),
+            heard_playing: 0,
             checking: false,
             abilities: Abilities {
                 see: true,
@@ -488,6 +497,24 @@ impl System for Pretend {
         world.microphone = Some(out);
         world.opened_microphone += 1;
         Some(Box::new(OpenMicrophone(self.0.clone())))
+    }
+
+    fn can_hear_playing(&self) -> bool {
+        !self.world().played.is_empty()
+    }
+
+    fn others_playing(&self) -> bool {
+        self.world().others_playing
+    }
+
+    /// Gives what the PC plays at once, as far as there is room.
+    fn hear_playing(&self, out: mpsc::SyncSender<Caught>) -> Option<Box<dyn Send>> {
+        let mut world = self.world();
+        world.heard_playing += 1;
+        for piece in &world.played {
+            let _ = out.try_send(Caught::Sound(piece.clone()));
+        }
+        Some(Box::new(()))
     }
 
     fn open(&self, launch: &Launch) -> Result<(), String> {

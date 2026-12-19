@@ -56,6 +56,8 @@ use work::Talk;
 
 const CLAUDE: &str = "https://api.anthropic.com/v1/messages";
 const CLAUDE_MODEL: &str = "claude-sonnet-5-5";
+/// Set once the user was told where the words of the PC's sound go.
+const SOUND_TOLD: &str = "sound_told";
 /// The quick Gemini, unless the user names another.
 const GEMINI_MODEL: &str = "gemini-flash-latest";
 const CLAUDE_TIME: Duration = Duration::from_secs(60);
@@ -1731,20 +1733,38 @@ impl Worker {
         let start = self.system.now();
         let system = &*self.system;
         let private = settings::private(system);
-        let page = system.front().and_then(|front| video::page(system, &front));
+        let front = system.front();
+        let page = front.as_ref().and_then(|front| video::page(system, front));
         let youtube = page.as_deref().and_then(video::youtube);
-        let Some(address) = page.as_deref().and_then(video::video_page) else {
-            display.problem(
-                "Open the video in Chrome or Edge first, in front: YouTube, Instagram, \
-                 Facebook, TikTok and the like.",
-            );
-            return;
+        let address = page.as_deref().and_then(video::video_page);
+        // The last way: hear what the PC plays, on this PC, while it plays.
+        let hear = system.can_hear_playing();
+        let brain_why = match Choice::saved(system) {
+            None => Some(NO_BRAIN.to_string()),
+            Some(choice) if choice.cloud() && private => Some(settings::PRIVATE.to_string()),
+            Some(_) => None,
         };
+        if address.is_none() {
+            let why = if hear {
+                brain_why.clone()
+            } else {
+                Some(
+                    "Open the video in Chrome or Edge first, in front: YouTube, Instagram, \
+                     Facebook, TikTok and the like."
+                        .to_string(),
+                )
+            };
+            if let Some(why) = why {
+                display.problem(&why);
+                return;
+            }
+        }
         let gemini = keys::get(system, Key::Gemini).filter(|_| !private);
         let program = tool::program(system);
         if youtube.is_none() || gemini.is_none() {
-            // The other ways need yt-dlp and a brain that may read the words.
-            let why = if program.is_none() {
+            // The other ways need yt-dlp, or the PC's sound, and a brain that
+            // may read the words.
+            let why = if program.is_none() && !hear {
                 Some(if private {
                     "Get yt-dlp first, in Settings, Dependencies. In private mode Gemini is not used."
                         .to_string()
@@ -1753,13 +1773,7 @@ impl Worker {
                         .to_string()
                 })
             } else {
-                match Choice::saved(system) {
-                    None => Some(NO_BRAIN.to_string()),
-                    Some(choice) if choice.cloud() && private => {
-                        Some(settings::PRIVATE.to_string())
-                    }
-                    Some(_) => None,
-                }
+                brain_why
             };
             if let Some(why) = why {
                 display.problem(&why);
@@ -1803,30 +1817,68 @@ impl Worker {
             }
         }
 
-        // 2. and 3. The video's words, then the chosen brain.
+        // 2. and 3. The video's words, else 4. the PC's own sound, then the
+        // chosen brain.
         if summary.is_none() && !over() {
-            let result = self
-                .video_words(&address, program.as_deref(), &over)
-                .and_then(|(words, way)| {
-                    let choice = Choice::saved(system).ok_or(NO_BRAIN)?;
-                    if choice.cloud() && private {
-                        return Err(settings::PRIVATE.to_string());
+            let words = match &address {
+                Some(address) if program.is_some() || !hear => {
+                    self.video_words(address, program.as_deref(), &over)
+                }
+                _ => Err(String::new()),
+            };
+            let words = match words {
+                Err(first) if hear && !over() => self
+                    .playing_words(front.as_ref(), &over)
+                    .map_err(|why| format!("{first} {why}").trim().to_string()),
+                other => other,
+            };
+            let result = words.and_then(|(words, way)| {
+                let choice = Choice::saved(system).ok_or(NO_BRAIN)?;
+                if choice.cloud() && private {
+                    return Err(settings::PRIVATE.to_string());
+                }
+                display.step("Summing it up…");
+                let longest = if matches!(choice, Choice::Local(_)) {
+                    12_000
+                } else {
+                    60_000
+                };
+                let mut asked = video::prompt(&words, bangla, longest);
+                if way == "PC sound" {
+                    // What the screen showed, as text: every brain takes it.
+                    if let Some(front) = &front {
+                        let names: Vec<String> = system
+                            .things(front)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter(|thing| thing.kind != "field")
+                            .map(|thing| thing.name)
+                            .collect();
+                        asked += "\n\n";
+                        asked += &video::screen_note(&front.title, &names);
                     }
-                    display.step("Summing it up…");
-                    let longest = if matches!(choice, Choice::Local(_)) {
-                        12_000
-                    } else {
-                        60_000
-                    };
-                    let asked = video::prompt(&words, bangla, longest);
-                    // No hands: the brain gets no tools, so the video's words cannot act.
-                    let ending = self.ask(kept, &choice, ticket, None, &asked, false)?;
-                    how_name = format!("{} ({way})", choice.written());
-                    if ending.answer.trim().is_empty() {
-                        return Err("The brain gave no summary.".into());
+                    // The first time, say where the words go.
+                    if choice.cloud() && settings::get(system, SOUND_TOLD).is_none() {
+                        self.story.add(
+                            Who::Note,
+                            &format!(
+                                "The words I heard from the PC's sound go to {} to be summed \
+                                     up. The sound itself stays on this PC and is not kept.",
+                                choice.title()
+                            ),
+                            None,
+                        );
+                        let _ = settings::set(system, &[(SOUND_TOLD, Some("yes".into()))]);
                     }
-                    Ok(ending.answer)
-                });
+                }
+                // No hands: the brain gets no tools, so the video's words cannot act.
+                let ending = self.ask(kept, &choice, ticket, None, &asked, false)?;
+                how_name = format!("{} ({way})", choice.written());
+                if ending.answer.trim().is_empty() {
+                    return Err("The brain gave no summary.".into());
+                }
+                Ok(ending.answer)
+            });
             match result {
                 Ok(text) => summary = Some(text),
                 // Say why the first way failed too, as it may be the one to fix.
@@ -1858,6 +1910,37 @@ impl Worker {
             &said,
             Vec::new(),
         );
+    }
+
+    /// What the PC plays, heard on this PC until the clip ends, made into
+    /// words by the chosen speech model. Never the microphone.
+    fn playing_words(
+        &self,
+        front: Option<&crate::system::Front>,
+        over: &dyn Fn() -> bool,
+    ) -> Result<(String, &'static str), String> {
+        let display = self.service.display();
+        let system = &*self.system;
+        // Hearing it is no use if it cannot be made into words.
+        crate::voice::models::ear(system)?;
+        if front.is_some_and(|front| system.is_ours(front)) {
+            return Err("Bring the video to the front and play it, then ask again.".into());
+        }
+        let most = crate::video::HEARD_AT_MOST.as_secs();
+        let tell = |seconds: u64| {
+            display.step(&format!(
+                "Listening to the video… {seconds} s (at most {most} s, Stop ends it)"
+            ));
+        };
+        let sound = crate::video::hear_playing(system, over, &tell)?;
+        let tell = |done: usize, all: usize| {
+            display.step(&format!("Turning the sound into words… {done} of {all}"));
+        };
+        let words = crate::voice::write_down(system, &sound, over, &tell)?;
+        if words.trim().is_empty() {
+            return Err("I heard no words in this video.".into());
+        }
+        Ok((words, "PC sound"))
     }
 
     /// The video's words: its own transcript, else its sound made into words.

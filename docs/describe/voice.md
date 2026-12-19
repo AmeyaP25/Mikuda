@@ -10,7 +10,7 @@ Phase N5. Everything runs on this PC, unless the user chooses Sarvam for Bangla 
 | "Hey Mikuda", then a request within 8 s | Does it |
 | Hold Ctrl+Space, speak, let go | Does it, no name needed |
 | Tap Ctrl+Space (shorter than 0.35 s), speak | Listens until 0.8 s of quiet after the words, then does it, no name needed. A second tap ends it at once; 6 s with nothing said ends it too. Esc twice throws it away. The microphone button does the same with a click |
-| A follow-up within 8 s after Mikuda is done | Does it, no name needed |
+| A follow-up within 8 s after Mikuda is done | Does it, no name needed, unless another app played sound in the last 2 s: then the name is needed, so a video cannot start work |
 | "Stop" while it works | Stops |
 | "Hey Mikuda, no, dogs instead" while it works | Changes course: the action in progress finishes, the rest of the old work ends, and the brain goes on from what was done |
 | Ctrl+Space while it acts | Counts as taking over, so it pauses at once (section 3 of safety.md); then the spoken request goes on from what was done |
@@ -82,6 +82,7 @@ Settings > Voice > Speech to text, and the setup's voice step. Code: `src/voice/
 - If most words are the same as what Mikuda just said, it is hearing itself. Ignore it.
 - While it talks, look through the last 2.2 s once a second for "stop" or the name. A word that is in its own sentence does not count.
 - If the user takes over, the follow-up window closes, so talk in the room cannot start work.
+- While a follow-up is open, Mikuda looks 4 times a second whether another app plays sound (Windows' own dings do not count, nor Mikuda's own voice). Speech that begins while one did, or up to 2 s after, needs the name. The first time words come that way, the bar says "Sound is playing, so say "Mikuda" first." Mac and Linux cannot tell yet, so there it is as before.
 
 ## 6. Speaking
 

@@ -1255,3 +1255,32 @@ fn a_file_is_found_by_its_name_and_shown_in_its_folder() {
         Some(Order::Command(Command::Open { .. }))
     ));
 }
+
+fn problems(rig: &Rig) -> Vec<String> {
+    rig.screen.problems.lock().unwrap().clone()
+}
+
+#[test]
+fn what_a_reel_says_is_heard_from_the_pc_only_when_it_can_be() {
+    // Not in a browser, and the PC's sound cannot be heard here.
+    let rig = setup();
+    worker(&rig, rig_instant(&rig), "what is this reel saying");
+    assert!(
+        problems(&rig)[0].contains("Open the video in Chrome"),
+        "{:?}",
+        problems(&rig)
+    );
+
+    // It can be heard, but there is no brain to sum it up: nothing is heard.
+    let rig = setup();
+    rig.desk.world().played = vec![vec![0.2; crate::system::PIECE]; 50];
+    worker(&rig, rig_instant(&rig), "what is this reel saying");
+    assert_eq!(problems(&rig), [crate::brain::NO_BRAIN]);
+    assert_eq!(rig.desk.world().heard_playing, 0);
+
+    // A brain, but no speech model: still nothing is heard.
+    crate::settings::set(&*rig.desk, &[("brain", Some("claude".into()))]).unwrap();
+    worker(&rig, rig_instant(&rig), "what is this video saying");
+    assert_eq!(rig.desk.world().heard_playing, 0);
+    assert!(rig.inputs().is_empty(), "nothing is touched");
+}

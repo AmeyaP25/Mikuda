@@ -195,6 +195,18 @@ impl System for Windows {
         Some(sound::speaker())
     }
 
+    fn others_playing(&self) -> bool {
+        sound::others_playing()
+    }
+
+    fn can_hear_playing(&self) -> bool {
+        true
+    }
+
+    fn hear_playing(&self, out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
+        Some(sound::playing(out))
+    }
+
     fn talk_key(&self, key: TalkKey, out: Sender<bool>) -> Result<(), String> {
         talk_key::watch(key, out)
     }

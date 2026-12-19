@@ -362,6 +362,21 @@ pub trait System: Send + Sync {
     fn speaker(&self) -> Option<Arc<dyn Speaker>> {
         None
     }
+    /// Whether an app other than Mikuda plays sound right now. False where it
+    /// cannot be told.
+    fn others_playing(&self) -> bool {
+        false
+    }
+    /// Whether `hear_playing` is built here.
+    fn can_hear_playing(&self) -> bool {
+        false
+    }
+    /// Hear what this PC plays, never the microphone, until what this returns
+    /// is dropped. Only when the user asks ("what is this reel saying"). Like
+    /// the microphone, it returns at once and a problem arrives as `Gone`.
+    fn hear_playing(&self, _out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
+        None
+    }
     /// Send `true` when the talk key goes down and `false` when it is let go.
     fn talk_key(&self, _key: TalkKey, _out: Sender<bool>) -> Result<(), String> {
         Err("A talk key is not built on this system yet.".into())
