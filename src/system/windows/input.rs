@@ -8,8 +8,8 @@ use windows_sys::Win32::UI::{
         MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
         MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyW, SendInput, VK_BACK,
         VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_INSERT,
-        VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU,
-        VK_SHIFT, VK_SNAPSHOT, VK_SPACE, VK_TAB, VK_UP, VkKeyScanW,
+        VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PACKET, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT,
+        VK_RMENU, VK_SHIFT, VK_SNAPSHOT, VK_SPACE, VK_TAB, VK_UP, VkKeyScanW,
     },
     WindowsAndMessaging::{
         GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN,
@@ -237,5 +237,26 @@ pub fn send(input: Input) -> Result<(), String> {
 /// Whether any key or button is down. It does not keep which.
 pub fn anything_down() -> bool {
     // SAFETY: a plain query.
-    (1..255).any(|code| unsafe { GetAsyncKeyState(code) } as u16 & 0x8000 != 0)
+    any_down(|code| unsafe { GetAsyncKeyState(code) } as u16 & 0x8000 != 0)
+}
+
+/// Typed text (Unicode) comes as this code. It is no key a hand holds, and
+/// Windows can leave it "down" for good after a program typed, which made
+/// Mikuda wait 2.5 s before every action.
+const TEXT: i32 = VK_PACKET as i32;
+
+fn any_down(down: impl Fn(i32) -> bool) -> bool {
+    (1..255).filter(|code| *code != TEXT).any(down)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_left_down_is_no_hand() {
+        assert!(!any_down(|code| code == TEXT));
+        assert!(any_down(|code| code == TEXT || code == i32::from(VK_SHIFT)));
+        assert!(!any_down(|_| false));
+    }
 }
