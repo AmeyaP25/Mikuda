@@ -48,6 +48,7 @@ const HELP: &str = "Use: mikuda [--help | --version | app [--toggle] | start | d
                     try notepad|long|drag|ask|background|brain|voice|instant|app|screen-text|sizes]";
 
 fn main() -> ExitCode {
+    system::current().find_programs();
     let words: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|word| word.to_string_lossy().into_owned())

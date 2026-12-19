@@ -12,7 +12,7 @@ Mikuda itself stays small. Everything big is downloaded later, inside Mikuda, wi
 | Local models | Our short list: size, memory needed, whether it suits this computer, Download, Use, Remove |
 | Your own model | The path of a `.gguf` file, or of a folder with one model in it |
 | Voice | The voice files and speech models of [voice.md](voice.md), the same rows as in Settings > Voice |
-| Cloud AI | A short guide for each cloud brain, whether it is ready, and its key |
+| Cloud AI | A button to Settings > Brain, where every brain is chosen and connected: [brains.md](brains.md) section 2b |
 
 **Only a local model needs llama.cpp.** Cloud brains work without it. Download on a model brings the engine too when it is missing, so it is one click.
 
@@ -27,8 +27,8 @@ Mikuda itself stays small. Everything big is downloaded later, inside Mikuda, wi
 | Models folder | `%LOCALAPPDATA%\Mikuda\models\<model>` | `~/Library/Application Support/Mikuda/models/<model>` |
 | Unpacked with | Windows' own `tar.exe` | macOS's own `tar` |
 | Also needs | Microsoft's Visual C++ runtime, which most PCs have | Nothing |
-| Saving API keys | Windows Credential Manager | Not built yet: step 13b |
-| Codex sign-in | Works | Shows the Windows command: step 13b |
+| Saving API keys | Windows Credential Manager | The Keychain. After an update macOS may ask once more to allow it |
+| Codex sign-in | Works | Shows the right command for the Mac's Terminal |
 
 Linux: the tab says that the engine is not offered yet. A `llama-server` on the search path works on all three.
 

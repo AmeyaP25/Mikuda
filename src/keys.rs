@@ -1,5 +1,6 @@
 //! The user's API keys. They come from the environment, as before, or from
-//! the system's own safe store: Windows Credential Manager. The environment
+//! the system's own safe store: Windows Credential Manager, or the Keychain
+//! on a Mac. The environment
 //! wins, like every other setting. A key is never shown, logged or sent
 //! anywhere but to its own service.
 
@@ -12,6 +13,10 @@ const LONGEST: usize = 512;
 pub enum Key {
     Claude,
     Gemini,
+    OpenAi,
+    OpenRouter,
+    CommandCode,
+    DeepSeek,
     /// Hearing and speaking Bangla in the cloud.
     Sarvam,
 }
@@ -28,6 +33,10 @@ impl Key {
         match name {
             "claude" => Some(Self::Claude),
             "gemini" => Some(Self::Gemini),
+            "openai" => Some(Self::OpenAi),
+            "openrouter" => Some(Self::OpenRouter),
+            "commandcode" => Some(Self::CommandCode),
+            "deepseek" => Some(Self::DeepSeek),
             "sarvam" => Some(Self::Sarvam),
             _ => None,
         }
@@ -37,6 +46,10 @@ impl Key {
         match self {
             Self::Claude => "ANTHROPIC_API_KEY",
             Self::Gemini => "GEMINI_API_KEY",
+            Self::OpenAi => "OPENAI_API_KEY",
+            Self::OpenRouter => "OPENROUTER_API_KEY",
+            Self::CommandCode => "COMMAND_CODE_API_KEY",
+            Self::DeepSeek => "DEEPSEEK_API_KEY",
             Self::Sarvam => "SARVAM_API_KEY",
         }
     }
@@ -46,6 +59,10 @@ impl Key {
         match self {
             Self::Claude => "claude-api-key",
             Self::Gemini => "gemini-api-key",
+            Self::OpenAi => "openai-api-key",
+            Self::OpenRouter => "openrouter-api-key",
+            Self::CommandCode => "commandcode-api-key",
+            Self::DeepSeek => "deepseek-api-key",
             Self::Sarvam => "sarvam-api-key",
         }
     }
@@ -54,6 +71,10 @@ impl Key {
         match self {
             Self::Claude => "Claude API key",
             Self::Gemini => "Gemini API key",
+            Self::OpenAi => "OpenAI key",
+            Self::OpenRouter => "OpenRouter key",
+            Self::CommandCode => "Command Code key",
+            Self::DeepSeek => "DeepSeek key",
             Self::Sarvam => "Sarvam API key",
         }
     }

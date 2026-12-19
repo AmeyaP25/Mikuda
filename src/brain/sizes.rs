@@ -297,6 +297,10 @@ pub fn run(system: &dyn System) -> Result<(), String> {
             let key =
                 key(system).ok_or("The Claude API needs a key. Add one in Mikuda's settings.")?;
             let server = Server {
+                name: super::messages::CLAUDE,
+                talks: super::messages::Talks::Messages,
+                extra: serde_json::Value::Null,
+                session: None,
                 url: CLAUDE.into(),
                 key: Some(key),
                 cloud: true,

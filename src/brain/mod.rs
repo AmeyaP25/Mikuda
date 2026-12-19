@@ -1,8 +1,10 @@
 //! The brains: choosing one, and giving it the user's requests. See
 //! `docs/describe/brains.md`.
 
+pub mod chat;
 pub mod claude_code;
 pub mod codex;
+pub mod link;
 pub mod live;
 pub mod local_files;
 pub mod local_model;
@@ -47,8 +49,9 @@ use crate::{
 };
 use claude_code::ClaudeCode;
 use codex::Codex;
+use link::Link;
 use local_model::Llama;
-use messages::{Secret, Server};
+use messages::{Secret, Server, Talks};
 use work::Talk;
 
 const CLAUDE: &str = "https://api.anthropic.com/v1/messages";
@@ -137,6 +140,8 @@ pub enum Choice {
     Claude,
     GeminiLive,
     Local(PathBuf),
+    /// A model at a service the user connected, or on their own server.
+    Linked(Link),
 }
 
 impl Choice {
@@ -146,10 +151,13 @@ impl Choice {
             "codex" => Some(Self::Codex),
             "claude" => Some(Self::Claude),
             "gemini-live" => Some(Self::GeminiLive),
-            other => {
-                let path = other.strip_prefix("local ")?.trim();
-                (!path.is_empty()).then(|| Self::Local(path.into()))
-            }
+            other => match other.strip_prefix("local ") {
+                Some(path) => {
+                    let path = path.trim();
+                    (!path.is_empty()).then(|| Self::Local(path.into()))
+                }
+                None => Link::read(other).map(Self::Linked),
+            },
         }
     }
 
@@ -160,6 +168,7 @@ impl Choice {
             Self::Claude => "claude".into(),
             Self::GeminiLive => "gemini-live".into(),
             Self::Local(path) => format!("local {}", path.display()),
+            Self::Linked(link) => link.written(),
         }
     }
 
@@ -174,7 +183,11 @@ impl Choice {
             Self::Codex => "Codex".into(),
             Self::Claude => "Claude API".into(),
             Self::GeminiLive => "Gemini Live".into(),
-            Self::Local(path) => format!("Local model, {}", path.display()),
+            Self::Local(path) => {
+                let name = path.file_name().unwrap_or(path.as_os_str());
+                format!("Local model, {}", name.to_string_lossy())
+            }
+            Self::Linked(link) => link.title(),
         }
     }
 
@@ -184,6 +197,7 @@ impl Choice {
             Self::Codex => "Uses your ChatGPT plan, with a sign-in of its own for Mikuda.",
             Self::Claude | Self::GeminiLive => "Billed to your own key.",
             Self::Local(_) => "Free.",
+            Self::Linked(link) => link.cost(),
         }
     }
 
@@ -200,12 +214,17 @@ impl Choice {
                  tasks."
             }
             Self::Local(_) => "Nothing leaves this PC.",
+            Self::Linked(link) => link.data(),
         }
     }
 
     /// Whether anything goes over the internet.
     pub fn cloud(&self) -> bool {
-        !matches!(self, Self::Local(_))
+        match self {
+            Self::Local(_) => false,
+            Self::Linked(link) => link.leaves(),
+            _ => true,
+        }
     }
 
     pub fn saved(system: &dyn System) -> Option<Self> {
@@ -343,6 +362,15 @@ fn list(system: &dyn System) -> String {
         _ => Choice::Local("<folder>".into()),
     };
     add("local <folder>", &local, "");
+    for link in link::kept(system) {
+        let choice = Choice::Linked(link);
+        let mark = if saved.as_ref() == Some(&choice) {
+            "*"
+        } else {
+            " "
+        };
+        text += &format!("\n{mark} Connected in the window\n    {}", choice.about());
+    }
     if saved.is_some() {
         text += "\nThe one with * is chosen.";
     } else {
@@ -601,6 +629,13 @@ impl Showing {
     }
 }
 
+/// A new name for a conversation. It says nothing about the user.
+fn new_talk() -> String {
+    let mut bytes = [0u8; 16];
+    let _ = getrandom::fill(&mut bytes);
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// What is kept between requests.
 struct Kept {
     choice: Option<Choice>,
@@ -608,6 +643,8 @@ struct Kept {
     code: ClaudeCode,
     codex: Codex,
     llama: Option<Llama>,
+    /// Names this conversation, for a service that wants a name.
+    talk: String,
     /// What this conversation did.
     notes: Arc<Notes>,
     /// The last request, if it was cut off before it was finished.
@@ -870,6 +907,7 @@ impl Worker {
             code: ClaudeCode::new(self.system.clone(), self.service.clone()),
             codex: Codex::new(self.system.clone(), self.service.clone()),
             llama: None,
+            talk: String::new(),
             notes: Arc::default(),
             unfinished: None,
         };
@@ -1263,6 +1301,7 @@ impl Worker {
                         Choice::Claude => "claude",
                         Choice::GeminiLive => "gemini-live",
                         Choice::Local(_) => "local",
+                        Choice::Linked(link) => link.service.id(),
                     },
                     match (quick, hands.stepped_up()) {
                         (true, true) => " quick>clever",
@@ -1759,12 +1798,25 @@ impl Worker {
                 let key = key(&*self.system)
                     .ok_or("The Claude API needs a key. Add one in Mikuda's settings.")?;
                 let server = Server {
+                    name: messages::CLAUDE,
+                    talks: Talks::Messages,
+                    extra: serde_json::Value::Null,
+                    session: None,
                     url: CLAUDE.into(),
                     key: Some(key),
                     cloud: true,
                     limit: CLAUDE_TIME,
                 };
                 (Arc::new(server), CLAUDE_MODEL)
+            }
+            Choice::Linked(link) => {
+                if kept.past.is_empty() || kept.talk.is_empty() {
+                    kept.talk = new_talk();
+                }
+                // Without eyes it must not click.
+                hands = hands.filter(|_| link.sees);
+                let server = link.server(&*self.system, &kept.talk)?;
+                (Arc::new(server), link.model.as_str())
             }
             Choice::GeminiLive => {
                 let key = gemini_key(&*self.system)
@@ -1953,6 +2005,16 @@ pub fn choices(system: &dyn System) -> Vec<(Choice, Option<String>)> {
                 .then(|| "Add a Gemini API key first.".to_string()),
         ),
     ];
+    let mut links = link::kept(system);
+    if let Some(Choice::Linked(link)) = Choice::saved(system)
+        && !links.contains(&link)
+    {
+        links.push(link);
+    }
+    for link in links {
+        let problem = link.problem(system);
+        all.push((Choice::Linked(link), problem));
+    }
     if settings::private(system) {
         for (choice, problem) in &mut all {
             if problem.is_none() && choice.cloud() {

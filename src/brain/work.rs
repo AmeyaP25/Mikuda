@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::{
     Ending, Past,
-    messages::{Got, Server, ask},
+    messages::{CLAUDE, Got, Server, ask},
 };
 use crate::{
     guard::{Display, Guard, Ticket, Trouble},
@@ -83,7 +83,7 @@ impl Talk<'_> {
                 })
                 .collect();
         }
-        if self.server.cloud {
+        if self.server.name == CLAUDE {
             body["output_config"] = json!({"effort": "low"});
             // What was sent before costs a twentieth when it is sent again.
             // The automatic mark follows the growing conversation; the one

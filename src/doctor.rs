@@ -44,7 +44,7 @@ fn check(part: &'static str, found: Result<String, String>) -> Check {
 
 type Test = fn(&dyn System) -> Result<String, String>;
 
-const TESTS: [(&str, Test); 14] = [
+const TESTS: [(&str, Test); 15] = [
     ("Settings", |system| match settings::trouble(system) {
         Some(trouble) => Err(trouble.into()),
         None => Ok("Read fine, or not made yet.".into()),
@@ -149,6 +149,18 @@ const TESTS: [(&str, Test); 14] = [
             ))
         } else {
             Err(codex::sign_in_words(&home))
+        }
+    }),
+    ("Connected AI", |system| {
+        let links = brain::link::kept(system);
+        let ready = links
+            .iter()
+            .filter(|link| link.problem(system).is_none())
+            .count();
+        match (links.len(), ready) {
+            (0, _) => Err("None. Connect any AI in Settings, Brain, if you want one.".into()),
+            (all, ready) if ready < all => Err(format!("{ready} of {all} have their key.")),
+            (all, _) => Ok(format!("{all} connected. Not called now.")),
         }
     }),
     ("Gemini API key", |system| {

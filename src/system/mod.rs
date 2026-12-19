@@ -495,6 +495,13 @@ pub trait System: Send + Sync {
     fn keep_secret(&self, _name: &str, _value: Option<&str>) -> Result<(), String> {
         Err("Keys cannot be kept on this system yet.".into())
     }
+    /// Look for programs also where people usually put them. Only called
+    /// first in `main`, while nothing else runs.
+    fn find_programs(&self) {}
+    /// What to type once in a terminal, to run `command` with `name` set.
+    fn typed_with(&self, name: &str, value: &str, command: &str) -> String {
+        format!("{name}='{value}' {command}")
+    }
     /// Whether Mikuda starts when the user signs in. None where that cannot
     /// be chosen yet.
     fn starts_with_system(&self) -> Option<bool> {

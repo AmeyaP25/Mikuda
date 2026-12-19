@@ -237,7 +237,7 @@ td{padding:0}
 /* AI */
 .brains{margin-top:130px;padding:110px 20px 100px;text-align:center;background:#f1f3f6}
 .brains>p{max-width:640px;margin:16px auto 0;font-size:17px;color:var(--quiet)}
-.brains ul{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;width:min(1192px,100%);margin:52px auto 30px;text-align:left}
+.brains ul{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;width:min(1192px,100%);margin:52px auto 30px;text-align:left}
 .brains li{display:flex;flex-direction:column;gap:8px;padding:24px 22px;border:1px solid var(--line);border-radius:20px;background:#fff}
 .brains li>svg{width:34px;height:34px;margin-bottom:10px}
 .brains h3{font-size:17px;white-space:nowrap}

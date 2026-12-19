@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use tiny_skia::{Color, Pixmap};
 
 use crate::{
-    brain::{self, Choice, Showing, local_files},
+    brain::{self, Choice, Showing, link, local_files},
     character::face::{Face, Mood, character},
     control_check,
     guard::{Display, Guard, State},
@@ -564,6 +564,7 @@ impl Window {
                 .map(|(choice, problem)| {
                     json!({
                         "name": choice.written(),
+                        "title": choice.title(),
                         "about": choice.about(),
                         "problem": problem,
                         "chosen": chosen.as_ref() == Some(&choice),
@@ -606,6 +607,7 @@ impl Window {
             "lines": lines,
             "acts": guard.may_act(),
             "brains": self.parts.brains,
+            "brainTitle": chosen.as_ref().map(Choice::title),
             "brain": chosen.map(|choice| choice.about()),
             "choices": brains,
             "voice": voice,
@@ -654,6 +656,8 @@ impl Window {
                         "cost": choice.cost(),
                         "data": choice.data(),
                         "cloud": choice.cloud(),
+                        "linked": matches!(choice, Choice::Linked(_)),
+                        "blind": matches!(&choice, Choice::Linked(link) if !link.sees),
                         "problem": problem,
                         "chosen": chosen.as_ref() == Some(&choice),
                     })
@@ -676,11 +680,16 @@ impl Window {
             "keys": {
                 "claude": found(Key::Claude),
                 "gemini": found(Key::Gemini),
+                "openai": found(Key::OpenAi),
+                "openrouter": found(Key::OpenRouter),
+                "commandcode": found(Key::CommandCode),
+                "deepseek": found(Key::DeepSeek),
                 "sarvam": found(Key::Sarvam),
             },
             "hearing": hearing(system),
             "voiceFiles": voice_files(system),
             "local": local_files::view(system),
+            "services": link::view(),
             "shared": settings::get(system, "shared").as_deref() == Some("screen"),
             "microphone": system.microphone_allowed(),
             "input": system.input_allowed(),
@@ -945,6 +954,24 @@ impl Window {
             ("local-own", path) if self.parts.brains => {
                 self.chosen(local_files::choose_own(&**system, path))
             }
+            ("link-models" | "link-use", line) if self.parts.brains => {
+                let Ok(asked) = serde_json::from_str::<Value>(line) else {
+                    return Answer::text(400, "Broken request.");
+                };
+                let text = |name: &str| asked[name].as_str().unwrap_or_default();
+                let Some(service) = link::Service::read(text("service")) else {
+                    return Answer::text(404, "I do not know that service.");
+                };
+                let address = text("address");
+                if what == "link-use" {
+                    return self.chosen(link::choose(&**system, service, address, text("model")));
+                }
+                match link::models(&**system, service, address, text("key")) {
+                    Ok(list) => Answer::json(&list),
+                    Err(why) => Answer::text(409, &why),
+                }
+            }
+            ("link-forget", written) => answered(link::forget(&**system, written)),
             ("switch", line) => {
                 let Some(controls) = controls else {
                     return Answer::text(409, "Voice is not ready.");

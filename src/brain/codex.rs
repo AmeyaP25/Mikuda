@@ -79,12 +79,16 @@ pub fn signed_in(home: &Path) -> bool {
     home.join("auth.json").is_file()
 }
 
-/// What the user types once, in cmd, to sign in.
+/// What the user types once in a terminal, to sign in.
 pub fn sign_in_words(home: &Path) -> String {
+    let typed = crate::system::current().typed_with(
+        "CODEX_HOME",
+        &home.display().to_string(),
+        "codex login",
+    );
     format!(
-        "Codex needs its own sign-in for Mikuda, so it sees only Mikuda's tools. In cmd, run \
-         once:\n    set CODEX_HOME={}\n    codex login",
-        home.display()
+        "Codex needs its own sign-in for Mikuda, so it sees only Mikuda's tools. In a terminal, \
+         run once:\n    {typed}"
     )
 }
 

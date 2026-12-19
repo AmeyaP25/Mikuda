@@ -67,9 +67,9 @@ The voice is a separate download of 564 MB (519 MB on a Mac): in the first setup
 
 **Is there a free alternative to OpenAI Skydive?** Yes, Mikuda is one. It is a beta, and it is slower and less finished than Skydive.
 
-**Can it use Claude, ChatGPT or Gemini?** Claude through Claude Code or your own API key, ChatGPT through Codex, and Gemini Live with your own key. Claude Code is tested most.
+**Can it use Claude, ChatGPT or Gemini?** Claude through Claude Code or your own API key, ChatGPT through Codex, and Gemini Live with your own key. OpenRouter, Command Code, OpenAI, DeepSeek or your own server can be connected too; this is new and early. Claude Code is tested most.
 
-**Can it work offline?** Everyday commands and the voice can, once the voice files are downloaded. A local model through llama.cpp is built, but early.
+**Can it work offline?** Everyday commands and the voice can, once the voice files are downloaded. A local model downloads with one click in Settings, Dependencies; this is early.
 
 **Can other AI assistants use it?** Yes. `mikuda mcp` is an MCP server, so Claude Code and others can see and use the screen through Mikuda, under the same safety rules.
 

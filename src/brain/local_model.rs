@@ -10,7 +10,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{messages::Server, on_path, program};
+use serde_json::Value;
+
+use super::{
+    messages::{Server, Talks},
+    on_path, program,
+};
 use crate::system::System;
 
 /// Large models read many gigabytes from disk on first load.
@@ -129,6 +134,10 @@ impl Llama {
             ready: false,
             sees: files.sight.is_some(),
             server: Arc::new(Server {
+                name: "The local model",
+                talks: Talks::Messages,
+                extra: Value::Null,
+                session: None,
                 url: format!("http://127.0.0.1:{port}/v1/messages"),
                 key: None,
                 cloud: false,

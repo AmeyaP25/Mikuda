@@ -349,8 +349,12 @@ button:disabled { opacity: .45; cursor: default; }
 .keyrow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; font-size: 12px; color: var(--quiet); }
 .keyrow input { flex: 1; min-width: 140px; font-size: 12px; padding: 5px 8px; }
 .keyrow button { font-size: 12px; padding: 4px 10px; }
-.hearbox .keyrow, #depown .keyrow, #depcloud .keyrow { margin: 0 0 12px; }
-#depnote { position: sticky; top: 0; z-index: 1; background: var(--card); color: var(--red); border: 1px solid var(--red); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+.hearbox .keyrow, #depown .keyrow, #brainlist .keyrow, #brainlinks .keyrow { margin: 0 0 12px; }
+.picker { padding: 0 0 12px; }
+.picker input { width: 100%; }
+.models { max-height: 220px; overflow-y: auto; margin-top: 6px; }
+.models button { padding: 3px 12px; font-size: 12px; }
+#depnote { position: sticky; top: 0; z-index: 1; margin: 0 40px 10px 0; background: var(--card); color: var(--red); border: 1px solid var(--red); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
 #depnote:empty { display: none; }
 .addmodel .keyrow { margin: 0 0 12px; }
 .hearbox .keyrow + .switch, .hearbox .keyrow + p + .switch { border-top: 1px solid var(--line); }
@@ -624,6 +628,7 @@ body.quick .ways button svg { display: none; }
     </nav>
     <div class="content">
       <button type="button" id="closeprefs" class="icon plain" aria-label="Close settings" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <p id="depnote" role="alert"></p>
 
       <section class="part shown" id="part-general">
         <h2>General</h2>
@@ -663,15 +668,17 @@ body.quick .ways button svg { display: none; }
 
       <section class="part" id="part-brains">
         <h2>Brain</h2>
-        <div class="card"><p>Choose it in the message box, or in the first setup. Each brain says what it sends, and where.</p><p id="brainabout"></p></div>
-        <h3>Keys</h3>
-        <div class="card" id="setkeys"></div>
+        <p class="small quiet">The brain understands what you ask. Choose any of these, and change it whenever you like. <b id="brainabout"></b></p>
+        <h3>Choose your brain</h3>
+        <div class="card" id="brainlist"></div>
+        <h3>Connect any other AI</h3>
+        <div class="card" id="brainlinks"></div>
+        <div class="row"><button type="button" id="brainagain">Check again</button><span class="quiet small">Installed or signed in to something? Check again.</span></div>
       </section>
 
       <section class="part" id="part-dependencies">
         <h2>Dependencies</h2>
         <p class="small quiet">Mikuda stays small. Get only what you need, with one click. Nothing downloads by itself, and every file is checked.</p>
-        <p id="depnote" role="alert"></p>
         <h3>Local AI: free, on this computer</h3>
         <div class="card" id="depengine"></div>
         <div class="card" id="depmodels"></div>
@@ -680,8 +687,7 @@ body.quick .ways button svg { display: none; }
         <div class="filesbox" id="depfiles"></div>
         <div class="card hearbox" id="depears"></div>
         <h3>Cloud AI: no download</h3>
-        <div class="card" id="depcloud"></div>
-        <div class="row"><button type="button" id="depagain">Check again</button><span class="quiet small">Installed or signed in to something? Check again.</span></div>
+        <div class="card"><div class="switch"><span>Claude Code, Codex, Gemini, OpenRouter, Command Code and more<br><span class="quiet small">Choose and connect them in Brain. They need no download here.</span></span><button type="button" id="depbrain">Open Brain</button></div></div>
       </section>
 
       <section class="part" id="part-skills">
@@ -1353,19 +1359,19 @@ function show(now) {
     } else {
       if (!now.choices.some((c) => c.chosen)) { pick.append(new Option("Choose a brain", "")); }
       for (const choice of now.choices) {
-        const option = new Option(choice.about.split(".")[0] + (choice.problem ? " (" + choice.problem + ")" : ""), choice.name, false, choice.chosen);
+        const option = new Option(choice.title + (choice.problem ? " (" + choice.problem + ")" : ""), choice.name, false, choice.chosen);
         option.title = choice.about;
         option.disabled = !!choice.problem;
         pick.append(option);
       }
     }
   }
-  $("cardbrain").textContent = now.brain ? now.brain.split(".")[0] : "Instant commands";
+  $("cardbrain").textContent = now.brainTitle || "Instant commands";
   $("cardbrain").title = now.brain || "";
   $("agenttag").textContent = $("cardbrain").textContent;
   const way = WAYS.find(([name]) => name === now.way);
   $("cardway").textContent = way ? way[2] : "";
-  $("brainabout").textContent = now.brain ? "Now: " + now.brain : "No brain is chosen yet.";
+  $("brainabout").textContent = now.brainTitle ? "Now: " + now.brainTitle + "." : "No brain is chosen yet.";
   for (const [id, way] of [["doit", "do"], ["showonly", "show"], ["guide", "guide"], ["background", "background"], ["answeronly", "answer"]]) {
     $(id).setAttribute("aria-pressed", now.way === way ? "true" : "false");
   }
@@ -1672,7 +1678,7 @@ async function refresh() {
   if ($("prefs").classList.contains("shown")) { fillSettings(); }
 }
 
-function store() { return setup && setup.system === "Windows" ? "Windows Credential Manager" : "the system's safe store"; }
+function store() { return setup && setup.system === "Windows" ? "Windows Credential Manager" : setup && setup.system === "Mac" ? "your Mac's Keychain" : "the system's safe store"; }
 
 function stateMark(kind, text) { return el("span", "state " + kind, text); }
 
@@ -1691,7 +1697,7 @@ function switchRow(title, sub, on, disabled, flip) {
   return row;
 }
 
-const KEY_NAMES = { claude: ["ANTHROPIC_API_KEY", "Claude"], gemini: ["GEMINI_API_KEY", "Gemini"], sarvam: ["SARVAM_API_KEY", "Sarvam"] };
+const KEY_NAMES = { claude: ["ANTHROPIC_API_KEY", "Claude"], gemini: ["GEMINI_API_KEY", "Gemini"], openai: ["OPENAI_API_KEY", "OpenAI"], openrouter: ["OPENROUTER_API_KEY", "OpenRouter"], commandcode: ["COMMAND_CODE_API_KEY", "Command Code"], deepseek: ["DEEPSEEK_API_KEY", "DeepSeek"], sarvam: ["SARVAM_API_KEY", "Sarvam"] };
 function keyRow(which) {
   const row = el("div", "keyrow");
   const found = setup.keys[which];
@@ -1758,7 +1764,7 @@ function brainCards() {
   again.type = "button";
   again.addEventListener("click", refresh);
   const row = el("div", "row");
-  row.append(again, el("span", "quiet small", "Installed Claude Code or Codex, or signed in? Check again."));
+  row.append(again, el("span", "quiet small", "Installed Claude Code or Codex, or signed in? Check again. OpenRouter, Command Code, OpenAI, DeepSeek and your own server are in Settings, Brain."));
   box.append(picks, row);
   return box;
 }
@@ -2117,33 +2123,142 @@ function drawOwn() {
   row.append(path, smallButton("Use", use, "main"));
   box.append(row);
 }
-const CLOUD = [
-  ["claude-code", "Install Claude Code from claude.com/claude-code and sign in once. No key needed."],
-  ["codex", "Install Codex from OpenAI and sign in once with your ChatGPT plan. No key needed."],
-  ["claude", "Make a key at platform.claude.com.", "claude"],
-  ["gemini-live", "Make a key at aistudio.google.com.", "gemini"],
-];
-function drawCloud() {
-  const box = $("depcloud");
+$("depbrain").addEventListener("click", () => part("brains"));
+$("brainagain").addEventListener("click", refresh);
+
+/* Brain: every brain there is, and connecting any other AI. */
+const HOW = {
+  "claude-code": ["Install Claude Code from claude.com/claude-code and sign in once. No key needed."],
+  codex: ["Install Codex from OpenAI and sign in with your ChatGPT plan. No key needed."],
+  claude: ["Make a key at platform.claude.com.", "claude"],
+  "gemini-live": ["Make a key at aistudio.google.com.", "gemini"],
+};
+function drawBrains() {
+  const box = $("brainlist");
   box.replaceChildren();
-  for (const [name, how, key] of CLOUD) {
-    const brain = setup.brains.find((one) => one.name === name);
-    if (!brain) { continue; }
-    const [row, words, right] = depRow(brain.title, "", how);
-    words.append(el("br"), el("span", "quiet small", brain.cost + " " + brain.data));
-    if (brain.problem) { words.append(el("br"), el("span", "state no", brain.problem)); }
-    else if (brain.chosen) { right.append(stateMark("ok", "In use")); }
-    else { right.append(smallButton("Use", async () => { if (await change("brain", name) != null) { refresh(); } })); }
+  if (!setup.brains.length) { box.append(el("p", null, "Only instant commands work in this mode.")); return; }
+  for (const brain of setup.brains) {
+    const [how, key] = HOW[brain.name] || ["", null];
+    const [row, words, right] = depRow(brain.title, "", brain.cost + " " + brain.data);
+    if (brain.blind) { words.append(el("br"), el("span", "state no", "Cannot see the screen, so it only answers")); }
+    if (brain.problem) {
+      if (how) { words.append(el("br"), el("span", "quiet small", how)); }
+      const why = el("span", "state no", brain.problem);
+      why.style.whiteSpace = "pre-wrap";
+      words.append(el("br"), why);
+    } else if (brain.chosen) { right.append(stateMark("ok", "In use")); }
+    else { right.append(smallButton("Use", async () => { if (await change("brain", brain.name) != null) { refresh(); } }, "main")); }
+    if (brain.linked && !brain.chosen) {
+      right.append(sureButton("Forget", async () => { if (await change("link-forget", brain.name) != null) { refresh(); } }));
+    }
     box.append(row);
-    if (!key) { continue; }
-    if (setup.system === "Windows" || setup.keys[key]) { box.append(keyRow(key)); }
-    else { box.append(el("p", "small", "Saving keys is not built on this computer yet. Until then Mikuda reads " + KEY_NAMES[key][0] + " when it starts.")); }
+    if (key) { box.append(keyRow(key)); }
   }
-  const [soon, , side] = depRow("OpenAI, OpenRouter, DeepSeek, or your own server", "", "Paste a key or an address.");
-  side.append(stateMark("off", "Coming next"));
-  box.append(soon);
+  if (!setup.brains.some((brain) => brain.name.startsWith("local "))) {
+    const [row, , right] = depRow("Local model", "", "Free. Nothing leaves this computer.");
+    right.append(smallButton("Get one", () => part("dependencies")));
+    box.append(row);
+  }
 }
-$("depagain").addEventListener("click", refresh);
+// Which service is open, its models, and what was typed, kept while redrawing.
+let link = { open: "", models: null, address: "", find: "", busy: "" };
+async function listModels(service, address, key) {
+  link.busy = "Getting the list of models…";
+  link.models = null;
+  drawLinks();
+  const got = await change("link-models", JSON.stringify({ service: service.id, address, key }));
+  link.busy = "";
+  if (link.open !== service.id) { return; }
+  if (got != null) {
+    const list = JSON.parse(got);
+    link.models = list.models;
+    if (service.own) { link.address = list.address; }
+  }
+  drawLinks();
+}
+async function useModel(service, model) {
+  if (link.busy || !model.trim()) { return; }
+  link.busy = "Testing " + model + " with a tiny picture, not your screen…";
+  drawLinks();
+  const done = await change("link-use", JSON.stringify({ service: service.id, address: link.address, model }));
+  link.busy = "";
+  if (done != null) { link = { open: "", models: null, address: link.address, find: "", busy: "" }; refresh(); } else { drawLinks(); }
+}
+function modelPicker(service) {
+  const box = el("div", "picker");
+  const find = el("input");
+  find.placeholder = link.models.length ? "Search " + link.models.length + " models, or write a name" : "Write the model's name";
+  find.value = link.find;
+  find.spellcheck = false;
+  find.setAttribute("aria-label", "Model");
+  const list = el("div", "models");
+  const fill = () => {
+    list.replaceChildren();
+    const words = link.find.toLowerCase().split(/\s+/).filter(Boolean);
+    const fits = link.models.filter((model) => words.every((word) => (model.id + " " + model.name).toLowerCase().includes(word)));
+    for (const model of fits.slice(0, 60)) {
+      const row = el("div", "recipe"), name = el("span", null, model.name);
+      name.title = model.id;
+      row.append(name);
+      if (model.sees === false) { row.append(el("small", "quiet", "Only answers")); }
+      row.append(smallButton("Use", () => useModel(service, model.id)));
+      list.append(row);
+    }
+    if (fits.length > 60) { list.append(el("p", "small", (fits.length - 60) + " more. Search to find them.")); }
+    if (link.find.trim() && !fits.some((model) => model.id === link.find.trim())) {
+      const row = el("div", "recipe");
+      row.append(el("span", null, "Use the name \"" + link.find.trim() + "\""), smallButton("Use", () => useModel(service, link.find)));
+      list.append(row);
+    }
+  };
+  find.addEventListener("input", () => { link.find = find.value; fill(); });
+  find.addEventListener("keydown", (event) => event.stopPropagation());
+  fill();
+  box.append(find, list);
+  return box;
+}
+function drawLinks() {
+  const box = $("brainlinks");
+  box.replaceChildren();
+  for (const service of setup.services) {
+    const open = link.open === service.id;
+    const [row, , right] = depRow(service.name, "", service.about);
+    const toggle = smallButton(open ? "Close" : !service.own && setup.keys[service.id] ? "Choose a model" : "Connect", () => {
+      link = { open: open ? "" : service.id, models: null, address: link.address, find: "", busy: "" };
+      drawLinks();
+      if (!open && !service.own && setup.keys[service.id]) { listModels(service, "", ""); }
+    }, open ? null : "main");
+    toggle.disabled = !setup.brains.length || (!!link.busy && !open);
+    right.append(toggle);
+    box.append(row);
+    if (!open) { continue; }
+    if (service.own) {
+      const line = el("div", "keyrow"), address = el("input"), key = el("input");
+      address.placeholder = "http://localhost:11434/v1";
+      address.value = link.address;
+      address.setAttribute("aria-label", "The server's address");
+      key.placeholder = "Key, if it needs one";
+      key.type = "password";
+      key.autocomplete = "off";
+      key.setAttribute("aria-label", key.placeholder);
+      for (const input of [address, key]) { input.spellcheck = false; input.addEventListener("keydown", (event) => event.stopPropagation()); }
+      address.addEventListener("input", () => { link.address = address.value; });
+      const go = smallButton("Find models", () => listModels(service, address.value, key.value), "main");
+      go.disabled = !!link.busy;
+      line.append(address, key, go);
+      box.append(line);
+    } else {
+      box.append(keyRow(service.id));
+      if (setup.keys[service.id] && !link.models && !link.busy) {
+        const line = el("div", "keyrow");
+        line.append(smallButton("Show the models", () => listModels(service, "", ""), "main"));
+        box.append(line);
+      }
+    }
+    if (link.busy) { box.append(el("p", "small", link.busy)); }
+    else if (link.models) { box.append(modelPicker(service)); }
+  }
+}
 
 function addModelBox() {
   const box = el("div", "card addmodel");
@@ -2309,15 +2424,8 @@ function fillSettings() {
   startup.disabled = setup.startup === null;
   startup.setAttribute("aria-checked", setup.startup ? "true" : "false");
   $("startupwhy").textContent = setup.startup === null ? "Not on this system yet." : "Mikuda opens when you sign in.";
-  const keys = $("setkeys");
-  keys.replaceChildren();
-  for (const [which, name] of [["claude", "Claude API"], ["gemini", "Gemini Live"], ["sarvam", "Sarvam (Bangla voice)"]]) {
-    const line = el("div", "switch");
-    const words = el("span", null, name);
-    words.append(el("br"), el("span", "quiet small", "Only needed for " + name + ". Kept in " + store() + ", never shown."));
-    line.append(words);
-    keys.append(line, keyRow(which));
-  }
+  drawBrains();
+  drawLinks();
   const voice = $("setvoice");
   voice.replaceChildren();
   voiceRows(voice);
@@ -2331,7 +2439,6 @@ function fillSettings() {
   drawOwn();
   drawFiles($("depfiles"));
   drawHearing($("depears"));
-  drawCloud();
   const privacy = $("setprivate");
   privacy.replaceChildren(privateRow());
   loadMemory();

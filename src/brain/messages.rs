@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 
+use super::chat;
 use serde_json::{Map, Value, json};
 use ureq::{
     Agent,
@@ -20,7 +21,7 @@ use ureq::{
 
 const VERSION: &str = "2026-10-21";
 /// One line of a reply is never longer than this.
-const LONGEST_LINE: usize = 4 * 1024 * 1024;
+pub(super) const LONGEST_LINE: usize = 4 * 1024 * 1024;
 
 /// A key that cannot be printed by accident.
 #[derive(Clone)]
@@ -44,8 +45,27 @@ impl fmt::Debug for Secret {
     }
 }
 
+/// The form a service wants requests in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Talks {
+    /// The Claude way. Our own llama.cpp server speaks it too.
+    Messages,
+    /// The OpenAI way: see `chat`.
+    Chat,
+}
+
+/// The name of the Claude API's own server.
+pub const CLAUDE: &str = "Claude";
+
 #[derive(Clone, Debug)]
 pub struct Server {
+    /// For the user, when something goes wrong.
+    pub name: &'static str,
+    pub talks: Talks,
+    /// Sent beside the conversation, only for `Talks::Chat`.
+    pub extra: Value,
+    /// Names one conversation, where the service wants that.
+    pub session: Option<String>,
     pub url: String,
     pub key: Option<Secret>,
     /// Over the internet, not on this PC.
@@ -89,7 +109,7 @@ pub fn tls() -> TlsConfig {
         .build()
 }
 
-fn agent(server: &Server) -> Agent {
+pub(super) fn agent(server: &Server) -> Agent {
     let config = Agent::config_builder()
         // The key must never follow a redirect.
         .max_redirects(0)
@@ -108,51 +128,72 @@ fn agent(server: &Server) -> Agent {
 }
 
 /// An error in words for the user. Never holds the key or the request.
-fn no_connection(server: &Server, error: &ureq::Error) -> String {
+pub(super) fn no_connection(server: &Server, error: &ureq::Error) -> String {
+    let name = server.name;
     match error {
-        ureq::Error::Timeout(_) => "The brain took too long to answer.",
-        _ if !server.cloud => "The local model stopped answering.",
+        ureq::Error::Timeout(_) => "The brain took too long to answer.".into(),
+        _ if !server.cloud => format!("{name} does not answer. Is it running?"),
         ureq::Error::Tls(_) | ureq::Error::NativeTls(_) => {
-            "I could not make a safe connection to Claude."
+            format!("I could not make a safe connection to {name}.")
         }
-        _ => "I cannot reach Claude. Check the internet.",
+        _ => format!("I cannot reach {name}. Check the internet."),
     }
-    .into()
 }
 
-fn bad_status(server: &Server, status: u16, body: &str) -> String {
-    if !server.cloud {
-        return if body.contains("context") {
-            "This became too long for the local model. Ask again in fewer steps.".into()
-        } else {
-            format!("The local model gave an error ({status}).")
-        };
+pub(super) fn bad_status(server: &Server, status: u16, body: &str) -> String {
+    let name = server.name;
+    let body = body.to_lowercase();
+    if !server.cloud && body.contains("context") {
+        return "This became too long for the local model. Ask again in fewer steps.".into();
     }
     match status {
-        401 => "Claude does not accept the key. Check ANTHROPIC_API_KEY.",
-        402 => "The Claude account has a billing problem.",
-        400 if body.contains("credit balance") => "The Claude account has no credit left.",
-        403 => "This key may not use that Claude model.",
-        404 => "That Claude model was not found.",
-        413 => "The request was too big for Claude.",
-        429 => "The Claude limit is reached. Try again in a while.",
-        500..=599 => "Claude is busy or down. Try again in a while.",
-        _ => return format!("Claude did not accept the request ({status})."),
+        401 if name == CLAUDE => "Claude does not accept the key. Check ANTHROPIC_API_KEY.".into(),
+        401 => format!("{name} does not accept the key. Check it in Settings, Brain."),
+        402 => format!("{name} says there is no credit left, or a billing problem."),
+        400 if body.contains("credit balance") => {
+            format!("The {name} account has no credit left.")
+        }
+        403 => format!("{name} does not let this key use that model."),
+        400 | 404 if body.contains("tool") => {
+            "That model cannot use tools, so it cannot work here. Choose another.".into()
+        }
+        400 | 404 if body.contains("image") => {
+            "That model cannot take pictures. Choose another.".into()
+        }
+        404 => format!("That model was not found at {name}."),
+        413 => format!("The request was too big for {name}."),
+        429 => format!("The limit at {name} is reached. Try again in a while."),
+        500..=599 => format!("{name} is busy or down. Try again in a while."),
+        _ => format!("{name} did not accept the request ({status})."),
     }
-    .into()
 }
 
 fn reply(server: &Server, body: &Value, give: &Sender<Got>) -> Result<Vec<Value>, String> {
     let agent = agent(server);
+    let chat = server.talks == Talks::Chat;
+    let body = if chat {
+        chat::body(server, body).to_string()
+    } else {
+        body.to_string()
+    };
     let send = || {
         let mut request = agent
             .post(&server.url)
-            .header("content-type", "application/json")
-            .header("anthropic-version", VERSION);
-        if let Some(key) = &server.key {
-            request = request.header("x-api-key", &key.0);
+            .header("content-type", "application/json");
+        if !chat {
+            request = request.header("anthropic-version", VERSION);
         }
-        request.send(body.to_string())
+        if let Some(session) = &server.session {
+            request = request.header("CommandCode-Session-Id", session);
+        }
+        if let Some(key) = &server.key {
+            request = if server.name == CLAUDE {
+                request.header("x-api-key", &key.0)
+            } else {
+                request.header("authorization", format!("Bearer {}", key.0))
+            };
+        }
+        request.send(body.as_str())
     };
     // Nothing has run yet, so a connection that breaks while starting may be
     // tried once more. Not after a time limit: that would double the wait.
@@ -168,7 +209,12 @@ fn reply(server: &Server, body: &Value, give: &Sender<Got>) -> Result<Vec<Value>
         let _ = body.as_reader().take(64 * 1024).read_to_end(&mut text);
         return Err(bad_status(server, status, &String::from_utf8_lossy(&text)));
     }
-    read(BufReader::new(body.into_reader()), give)
+    let pieces = BufReader::new(body.into_reader());
+    if chat {
+        chat::read(pieces, give)
+    } else {
+        read(pieces, give)
+    }
 }
 
 /// One part of the reply while it is still arriving.
@@ -196,7 +242,7 @@ impl Block {
     }
 }
 
-const CUT_OFF: &str = "The answer stopped in the middle.";
+pub(super) const CUT_OFF: &str = "The answer stopped in the middle.";
 
 fn read(mut from: impl BufRead, give: &Sender<Got>) -> Result<Vec<Value>, String> {
     let mut done: Vec<Value> = Vec::new();
@@ -275,9 +321,9 @@ fn read(mut from: impl BufRead, give: &Sender<Got>) -> Result<Vec<Value>, String
             }
             "error" => {
                 return Err(match event["error"]["type"].as_str() {
-                    Some("overloaded_error") => "Claude is busy. Try again in a while.".into(),
+                    Some("overloaded_error") => "The brain is busy. Try again in a while.".into(),
                     Some("rate_limit_error") => {
-                        "The Claude limit is reached. Try again in a while.".into()
+                        "The brain's limit is reached. Try again in a while.".into()
                     }
                     _ => "The brain had an error in the middle of its answer.".into(),
                 });
@@ -326,6 +372,10 @@ mod tests {
     #[test]
     fn a_key_cannot_be_printed() {
         let server = Server {
+            name: CLAUDE,
+            talks: Talks::Messages,
+            extra: Value::Null,
+            session: None,
             url: "https://example.com".into(),
             key: Secret::new(" sk-very-secret \n"),
             cloud: true,

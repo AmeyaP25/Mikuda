@@ -274,3 +274,8 @@ Use `target\release\mikuda.exe app` with Claude Code chosen. Chrome must be inst
 | 163 | Windows and Mac: press Remove at the model in use, choose another brain, press Remove twice | First it says to choose another brain; then the files are gone from the models folder and Download is back | ⬜ |
 | 164 | Windows and Mac: under "Your own model" paste the path of a .gguf, then a path that does not exist | The first becomes the brain; the second says why not | ⬜ |
 | 165 | Windows without a graphics card, or on another PC: 160 and 161 | It works on the processor, slower. If Windows says MSVCP140.dll is missing, write it down | ⬜ |
+| 166 | Windows and Mac: Settings, Brain, OpenRouter, Connect. Save a key, search a model, press Use, then ask "what app is in front" | The list appears, the test passes, the model is "In use", and the answer is right | ⬜ |
+| 167 | Mac: close and open Mikuda after 166 | The key is still there, and the model still works. macOS may ask to allow the Keychain | ⬜ |
+| 168 | Windows and Mac: the same with Command Code, once with a Claude model and once with another; and with an own server such as Ollama | Each answers. A wrong key or a server that is off gives a plain reason, and the brain does not change | ⬜ |
+| 169 | Mac: open Mikuda from Finder with Codex installed | Codex is found, and the sign-in line works when pasted in Terminal | ⬜ |
+| 170 | Windows and Mac: choose a model that cannot see, and ask it to click something; then switch Private on | It says it only answers and does not click; in private mode the service is refused | ⬜ |

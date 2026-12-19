@@ -5,6 +5,7 @@ mod allowed;
 mod app_window;
 mod apps;
 mod input;
+mod keychain;
 mod library;
 mod names;
 mod room;
@@ -332,6 +333,46 @@ impl System for Mac {
 
     fn big_folder(&self) -> Option<PathBuf> {
         self.data_folder()
+    }
+
+    fn secret(&self, name: &str) -> Option<String> {
+        keychain::secret(name)
+    }
+
+    fn keep_secret(&self, name: &str, value: Option<&str>) -> Result<(), String> {
+        keychain::keep_secret(name, value)
+    }
+
+    /// An app opened from Finder knows only the system's own folders, not
+    /// where Homebrew, npm and the like put programs such as Codex.
+    fn find_programs(&self) {
+        let Some(home) = std::env::home_dir() else {
+            return;
+        };
+        let mut folders: Vec<PathBuf> = std::env::var_os("PATH")
+            .map(|path| std::env::split_paths(&path).collect())
+            .unwrap_or_default();
+        let mut usual = vec![
+            home.join(".local/bin"),
+            "/opt/homebrew/bin".into(),
+            "/usr/local/bin".into(),
+            home.join(".npm-global/bin"),
+            home.join(".bun/bin"),
+            home.join(".volta/bin"),
+            home.join(".cargo/bin"),
+        ];
+        if let Ok(versions) = std::fs::read_dir(home.join(".nvm/versions/node")) {
+            usual.extend(versions.flatten().map(|one| one.path().join("bin")));
+        }
+        for folder in usual {
+            if folder.is_dir() && !folders.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+        if let Ok(path) = std::env::join_paths(folders) {
+            // SAFETY: called first in `main`, before any other thread.
+            unsafe { std::env::set_var("PATH", path) };
+        }
     }
 
     fn local_engine(&self) -> Option<LocalEngine> {

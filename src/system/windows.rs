@@ -227,6 +227,10 @@ impl System for Windows {
         Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("Mikuda"))
     }
 
+    fn typed_with(&self, name: &str, value: &str, command: &str) -> String {
+        format!("set {name}={value}\n    {command}")
+    }
+
     fn local_engine(&self) -> Option<LocalEngine> {
         cfg!(target_arch = "x86_64").then_some(LocalEngine::WindowsVulkan)
     }

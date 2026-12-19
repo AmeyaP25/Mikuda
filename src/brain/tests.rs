@@ -16,7 +16,8 @@ use serde_json::{Value, json};
 
 use super::{
     Choice, Ending, Past,
-    messages::{Got, Secret, Server, ask},
+    link::{self, Link},
+    messages::{CLAUDE, Got, Secret, Server, Talks, ask},
     work::Talk,
 };
 use crate::{
@@ -60,6 +61,9 @@ fn request(stream: &TcpStream) -> Option<(String, Value)> {
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).ok()?;
+    if body.is_empty() {
+        return Some((head, Value::Null));
+    }
     Some((head, serde_json::from_slice(&body).ok()?))
 }
 
@@ -100,6 +104,10 @@ fn server(cloud: bool, limit: Duration, plays: Vec<Play>) -> Pretended {
     });
     Pretended {
         server: Arc::new(Server {
+            name: if cloud { CLAUDE } else { "The local model" },
+            talks: Talks::Messages,
+            extra: Value::Null,
+            session: None,
             url: format!("http://127.0.0.1:{port}/v1/messages"),
             key: Secret::new("sk-secret-key"),
             cloud,
@@ -660,6 +668,7 @@ fn choices_are_read_back_as_written() {
         Choice::Claude,
         Choice::GeminiLive,
         Choice::Local("C:\\AI Models\\One".into()),
+        Choice::Linked(Link::read("openrouter sees qwen/qwen4").unwrap()),
     ] {
         assert_eq!(Choice::read(&choice.written()), Some(choice));
     }
@@ -2100,4 +2109,231 @@ fn short_names_and_spaces_in_addresses_are_understood() {
     assert!(!crate::act::disagree("X field", "X-position"));
     assert!(crate::act::disagree("X field", "Export"));
     assert!(crate::act::disagree("Save", "Delete"));
+}
+
+/// One piece of a reply in the OpenAI way.
+fn chunk(delta: Value, why: Value) -> String {
+    format!(
+        "data: {}\n\n",
+        json!({"choices": [{"index": 0, "delta": delta, "finish_reason": why}]})
+    )
+}
+
+fn chatting(mut server: Pretended, name: &'static str) -> Pretended {
+    let old = Arc::get_mut(&mut server.server).unwrap();
+    old.name = name;
+    old.talks = Talks::Chat;
+    old.extra = json!({"reasoning": {"effort": "low"}});
+    server
+}
+
+#[test]
+fn a_brain_that_speaks_the_openai_way_looks_acts_and_answers() {
+    let rig = rig();
+    let input = json!({"action": {"do": "wait", "ms": 1}}).to_string();
+    let (a, b) = input.split_at(9);
+    let server = server(
+        true,
+        ms(5000),
+        vec![
+            play(&[
+                ": a comment\n\n".into(),
+                chunk(
+                    json!({"role": "assistant", "content": "", "reasoning_details": [{"n": 1}]}),
+                    Value::Null,
+                ),
+                chunk(
+                    json!({"reasoning_details": [{"n": 2}], "content": "Looking."}),
+                    Value::Null,
+                ),
+                chunk(
+                    json!({"tool_calls": [{"index": 0, "id": "c1", "type": "function", "function": {"name": "look", "arguments": ""}}]}),
+                    Value::Null,
+                ),
+                chunk(
+                    json!({"tool_calls": [{"index": 0, "function": {"arguments": "{}"}}]}),
+                    Value::Null,
+                ),
+                chunk(
+                    json!({"tool_calls": [{"index": 1, "id": "c2", "function": {"name": "nonsense", "arguments": a}}]}),
+                    Value::Null,
+                ),
+                chunk(
+                    json!({"tool_calls": [{"index": 1, "function": {"arguments": b}}]}),
+                    Value::Null,
+                ),
+                chunk(json!({}), json!("tool_calls")),
+                "data: [DONE]\n\n".into(),
+            ]),
+            play(&[
+                chunk(json!({"content": "Done."}), Value::Null),
+                chunk(json!({}), json!("stop")),
+                "data: [DONE]\n\n".into(),
+            ]),
+        ],
+    );
+    let server = chatting(server, "OpenRouter");
+    let ending = rig.talk(&server, &[]);
+    assert!(ending.finished, "{}", rig.problem());
+    assert_eq!((ending.answer.as_str(), ending.replies), ("Done.", 2));
+    let heard = server.heard.lock().unwrap();
+    let (head, first) = &heard[0];
+    let head = head.to_lowercase();
+    assert!(
+        head.contains("authorization: bearer sk-secret-key"),
+        "{head}"
+    );
+    assert!(!head.contains("x-api-key") && !head.contains("anthropic"));
+    assert_eq!(first["messages"][0]["role"], "system");
+    assert_eq!(first["tools"][0]["type"], "function");
+    assert!(first["tools"][0]["function"]["parameters"].is_object());
+    assert_eq!(first["reasoning"]["effort"], "low");
+    assert!(first["max_tokens"].is_number());
+    for only_claude in ["system", "cache_control", "output_config"] {
+        assert!(first[only_claude].is_null(), "{only_claude}");
+    }
+    let second = heard[1].1["messages"].as_array().unwrap();
+    let said = second
+        .iter()
+        .find(|one| one["role"] == "assistant")
+        .unwrap();
+    assert_eq!(said["content"], "Looking.");
+    assert_eq!(said["reasoning_details"], json!([{"n": 1}, {"n": 2}]));
+    assert_eq!(said["tool_calls"][0]["id"], "c1");
+    assert_eq!(said["tool_calls"][1]["function"]["name"], "nonsense");
+    let answers: Vec<&Value> = second.iter().filter(|one| one["role"] == "tool").collect();
+    assert_eq!(answers.len(), 2, "each request gets its answer");
+    assert_eq!(answers[0]["tool_call_id"], "c1");
+    assert!(
+        answers[1]["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("It failed.")
+    );
+    let picture = &second.last().unwrap()["content"][0];
+    let url = picture["image_url"]["url"].as_str().unwrap();
+    assert!(url.starts_with("data:image/jpeg;base64,"));
+}
+
+#[test]
+fn a_cut_off_reply_in_the_openai_way_runs_nothing() {
+    let call = json!({"tool_calls": [{"index": 0, "id": "c", "function": {"name": "look", "arguments": "{}"}}]});
+    for (last, why) in [
+        (String::new(), "stopped in the middle"),
+        (chunk(json!({}), json!("length")), "too long"),
+        (
+            "data: {\"error\": {\"message\": \"x\"}}\n\n".into(),
+            "error",
+        ),
+    ] {
+        let rig = rig();
+        let pieces = [chunk(call.clone(), Value::Null), last];
+        let server = chatting(server(true, ms(5000), vec![play(&pieces)]), "OpenAI");
+        let ending = rig.talk(&server, &[]);
+        assert!(!ending.finished);
+        assert!(rig.problem().contains(why), "{}", rig.problem());
+    }
+}
+
+#[test]
+fn errors_name_the_service_and_never_the_key() {
+    for (status, body, words) in [
+        (401, "bad key", "OpenRouter does not accept the key"),
+        (402, "", "no credit"),
+        (
+            404,
+            "No endpoints found that support tool use",
+            "cannot use tools",
+        ),
+        (429, "", "limit at OpenRouter"),
+    ] {
+        let rig = rig();
+        let play = Play::Send(status, vec![body.as_bytes().to_vec()]);
+        let server = chatting(server(true, ms(5000), vec![play]), "OpenRouter");
+        rig.talk(&server, &[]);
+        let said = rig.problem();
+        assert!(said.contains(words), "{said}");
+        assert!(
+            !said.contains("secret") && !said.contains("Claude"),
+            "{said}"
+        );
+    }
+}
+
+/// The user's own server: its list, the test with a picture, and the choice.
+#[test]
+fn an_own_server_is_connected_tested_and_remembered() {
+    let dir = tempfile::tempdir().unwrap();
+    let desk = Pretend::new();
+    desk.world().folder = Some(dir.path().to_owned());
+    let says = |words: &str| {
+        play(&[
+            chunk(json!({"content": words}), json!("stop")),
+            "data: [DONE]\n\n".into(),
+        ])
+    };
+    let list = json!({"data": [{"id": "llava"}, {"id": "nomic-embed"}]}).to_string();
+    let server = server(
+        false,
+        ms(5000),
+        vec![
+            Play::Send(200, vec![list.into_bytes()]),
+            says("Red, blue."),
+            Play::Send(400, vec![b"no images here".to_vec()]),
+            says("Hello"),
+        ],
+    );
+    let address = server.server.url.replace("/messages", "");
+    let got = link::models(&desk, link::Service::Own, &address, "my-own-key").unwrap();
+    assert_eq!(got["models"].as_array().unwrap().len(), 1);
+    assert!(!got.to_string().contains("my-own-key"));
+    // Nothing leaves this computer, so private mode allows it.
+    crate::settings::set(&desk, &[("private", Some("true".into()))]).unwrap();
+    let Choice::Linked(one) = link::choose(&desk, link::Service::Own, &address, "llava").unwrap()
+    else {
+        panic!("a linked model")
+    };
+    assert!(one.sees);
+    assert_eq!(Choice::saved(&desk), Some(Choice::Linked(one.clone())));
+    let Choice::Linked(blind) = link::choose(&desk, link::Service::Own, &address, "words").unwrap()
+    else {
+        panic!("a linked model")
+    };
+    assert!(!blind.sees, "it can only answer");
+    assert_eq!(link::kept(&desk), [blind.clone(), one.clone()]);
+    let heard = server.heard.lock().unwrap();
+    assert!(heard.iter().all(|(head, _)| head.contains("my-own-key")));
+    assert!(heard[0].0.starts_with("GET /v1/models"));
+    drop(heard);
+    // The key goes to its own address only.
+    let other = Link {
+        at: "http://localhost:9/v1".into(),
+        ..one.clone()
+    };
+    assert!(other.server(&desk, "").unwrap().key.is_none());
+    assert!(link::forget(&desk, &blind.written()).is_err(), "in use");
+    link::forget(&desk, &one.written()).unwrap();
+    assert_eq!(link::kept(&desk), [blind]);
+    // A service on the internet is refused in private mode, with no call.
+    assert_eq!(
+        link::models(&desk, link::Service::OpenRouter, "", ""),
+        Err(crate::settings::PRIVATE.into())
+    );
+}
+
+#[test]
+fn command_code_gets_its_own_form_for_claude_and_a_session() {
+    let desk = Pretend::new();
+    crate::keys::keep(&desk, crate::keys::Key::CommandCode, Some("cmd-key-12345")).unwrap();
+    let at = |model: &str| {
+        let link = Link::read(&format!("commandcode sees {model}")).unwrap();
+        link.server(&desk, "talk-1").unwrap()
+    };
+    let claude = at("claude-sonnet-5-5");
+    assert_eq!(claude.talks, Talks::Messages);
+    assert!(claude.url.ends_with("/provider/v1/messages"));
+    assert_eq!(claude.session.as_deref(), Some("talk-1"));
+    let other = at("Qwen/Qwen4-Max");
+    assert_eq!(other.talks, Talks::Chat);
+    assert!(other.url.ends_with("/provider/v1/chat/completions"));
 }

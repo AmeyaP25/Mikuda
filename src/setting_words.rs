@@ -408,6 +408,10 @@ pub fn read(request: &str) -> Option<Change> {
             "codex" if named => return Some(Change::Cloud("Codex")),
             "claude" | "claude api" if named => return Some(Change::Cloud("The Claude API")),
             "gemini" | "gemini live" if named => return Some(Change::Cloud("Gemini Live")),
+            "openrouter" | "open router" if named => return Some(Change::Cloud("OpenRouter")),
+            "command code" if named => return Some(Change::Cloud("Command Code")),
+            "openai" | "open ai" if named => return Some(Change::Cloud("OpenAI")),
+            "deepseek" | "deep seek" if named => return Some(Change::Cloud("DeepSeek")),
             "cloud" if named => return Some(Change::Cloud("A cloud brain")),
             _ => {}
         }
@@ -661,11 +665,11 @@ pub fn apply(change: Change, here: &Here) -> Done {
             }
             let Some((choice, _)) = all
                 .into_iter()
-                .find(|(choice, problem)| !choice.cloud() && problem.is_none())
+                .find(|(choice, problem)| matches!(choice, Choice::Local(_)) && problem.is_none())
             else {
                 return said(
-                    "No local model is set up yet, so I cannot switch to one. Choose its folder \
-                     in the first setup.",
+                    "No local model is set up yet, so I cannot switch to one. Get one in \
+                     Settings, Dependencies.",
                 );
             };
             match choice.save(system) {

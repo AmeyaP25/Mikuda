@@ -497,7 +497,7 @@ dependencies = [
 
 [[package]]
 name = "mikuda"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64",
  "block2",
@@ -512,6 +512,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-quartz-core",
  "objc2-screen-capture-kit",
+ "security-framework",
  "serde_json",
  "sha2",
  "tempfile",

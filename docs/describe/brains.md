@@ -26,6 +26,25 @@ It gives back words and actions, in pieces as they are made.
 
 The picker shows Claude Code only if it is installed, then Claude API, then the local models in the chosen folder. The last choice is remembered.
 
+## 2b. Any other AI
+
+Settings > Brain lists every brain, with Use. Under it, "Connect any other AI":
+
+| Service | Needs | Spoken to in |
+|---|---|---|
+| OpenRouter | A key | The OpenAI way (Chat Completions) |
+| Command Code | A key from its Studio. Its Go plan has no key access | The OpenAI way; Claude models in the Claude way |
+| OpenAI | A key | The OpenAI way |
+| DeepSeek | A key | The OpenAI way |
+| Your own server (Ollama, LM Studio, vLLM and others) | Its address, and a key if it wants one | The OpenAI way |
+
+- The models come from the service's own list. Those known to have no tools are left out. A name can also be written.
+- Use tests the model first with a tiny picture made by Mikuda, red and blue, never the user's screen. A model that cannot name the colours can only answer: it never looks or clicks. A model that does not answer is not chosen, and the reason is shown.
+- The last 12 connected models stay in the list until Forget.
+- A plain `http://` address is taken only for this computer or the home network. The key for an own server goes to that address only.
+- Private mode refuses all of these but a server on this computer itself.
+- Command Code is used through its key, not through its `cmd` program, which brings its own tools: Mikuda could not limit it to Mikuda's tools.
+
 ## 3. Pictures
 
 Longest side, JPEG quality 85. Since phase F2 most clicks are by name from the list of things, so the picture matters less; it still matters for what the list does not name.
