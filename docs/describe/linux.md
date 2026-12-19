@@ -7,13 +7,15 @@ Phase N9. X11 first, then Wayland. The old version was never tried on Linux by u
 - Modern Linux desktops often use Wayland and run X11 beside it. Both can look present, and old settings can point to one that is gone.
 - So **check which one answers**; do not only read the settings. Connecting to an X11 server and leaving again can make it restart, so first look for its running process.
 - Order: what the user chose, then what is found, then a remembered answer, then ask.
+- **[built]** The sockets are looked at, also the hidden ("abstract") ones in `/proc/net/unix`; nothing connects to find out. **Wayland wins whenever it runs**, and there is no choosing X11 beside it: through X11 only the older apps are seen, so the user's hand over the others could not be, and Mikuda must not act.
 - Never ask inside the tool server: its input is not a person.
 - With no desktop at all, talking still works. Say that the screen cannot be used.
 
 ## 2. X11
 
-- Pictures through shared memory, with the slow way as a backup.
-- Mouse and keys through the test extension. Its own virtual devices show which input is ours. Anything unknown counts as the user.
+- Pictures through shared memory, with the slow way as a backup. **[built: the slow way only, for now]**
+- Mouse and keys through the test extension. Its own virtual devices show which input is ours. Anything unknown counts as the user. **[built]** XTest cannot carry a mark, so its devices count as Mikuda for 1 s after Mikuda sent something, and as another program otherwise. Neither ever pauses or confirms. The hands are watched through XInput2's raw events, which come whatever window is under the pointer; devices coming and going can only be asked of all devices.
+- **[built]** Control is "no" until the control test in the setup passed on this computer, the same as on a Mac, and a real hand must have been seen since Mikuda started.
 - Devices can be plugged in while running. Read the list again then.
 - **Typing other languages:** X11 sends keys, not letters. A letter that is not on the keyboard must be put on an unused key for a moment. Give the app time to notice (about 34 ms) before changing it again, or it types the wrong letter. Put everything back afterwards, but not if the user changed the layout meanwhile.
 - See-through windows need a "compositor". Without one the cloud would have a black box: cut the window to its shape.

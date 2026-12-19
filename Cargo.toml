@@ -71,6 +71,11 @@ objc2-screen-capture-kit = "0.3.2"
 # Keys in the Keychain. MIT or Apache; `native-tls` brings it already.
 security-framework = "3.7.0"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# X11 in pure Rust: screens, pictures, XTest input and XInput2 watching (N9).
+# MIT or Apache.
+x11rb = { version = "0.13", features = ["randr", "xinput", "xtest"] }
+
 [dev-dependencies]
 tempfile = "3.27.0"
 

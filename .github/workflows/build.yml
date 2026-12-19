@@ -29,3 +29,12 @@ jobs:
       - run: cargo test
       - run: cargo build --release
       - run: cargo run --release
+
+      # N9: screen, input and the watcher on a pretend X11 screen. Never a real one.
+      - name: Linux on a pretend X11 screen
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y -qq xvfb xdotool
+          Xvfb :99 -screen 0 1280x800x24 &
+          sleep 1
+          DISPLAY=:99 MIKUDA_XVFB=:99 XDG_DATA_HOME="$(mktemp -d)" cargo test pretend_screen -- --ignored

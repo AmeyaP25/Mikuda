@@ -286,3 +286,17 @@ Use `target\release\mikuda.exe app` with Claude Code chosen. Chrome must be inst
 | 175 | Mac: a Confirm question while TextEdit is in front; press Tab once. Then another question, and press Shift+Tab | Tab alone answers and TextEdit gets no tab. Shift+Tab goes to TextEdit and takes over as any key | ⬜ |
 | 176 | Mac: Background, Show the folder, load the add-on in Chrome, then ask for a web task in Background with Chrome closed | Chrome starts with no window, the task runs in Mikuda's own Chrome window, and Esc twice stops it | ⬜ |
 | 177 | Mac: Dock on the bottom, then on the left; turn on Reduce motion in Accessibility; run `mikuda app` a second time in Terminal | The character and bar never sit under the Dock or menu bar. With Reduce motion nothing slides. The second start brings the first window to the front | ⬜ |
+
+## N9: Linux
+
+On a computer with Linux. Run `mikuda` from a terminal. "X11" means the login screen's "Ubuntu on Xorg" (or another X11 desktop); Ubuntu's usual login is Wayland.
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 178 | Automatic, on a pretend X11 screen (Xvfb, also in GitHub's checks): `DISPLAY=:99 MIKUDA_XVFB=:99 cargo test pretend_screen -- --ignored` | The screen and picture are right; Mikuda's moves and keys are not taken for a hand; a Bangla letter is typed through a lent key, which is given back; xdotool's input counts as a program, never the user; it still may not act | ✅ |
+| 179 | X11: `mikuda doctor` | The monitors with their right scaling, and "Picture: Seen" | ⬜ |
+| 180 | X11: `mikuda app`, then the control test in the setup | The pointer moves, your hand stops it, and then `mikuda` says it can see and control the screen | ⬜ |
+| 181 | X11, after 180: ask for a task; move the mouse during it; then another task and press Esc twice; then one while `xdotool mousemove 10 10` runs in another terminal | The mouse pauses it, Esc twice stops it, xdotool's move does not pause it | ⬜ |
+| 182 | X11, after 180: ask Mikuda to type "হ্যালো, Mikuda" into a text editor | Every letter is right, and the keyboard types as before afterwards | ⬜ |
+| 183 | X11 with two screens: `mikuda doctor`, then a task on the second screen | Both screens found; clicks land on the right place on both | ⬜ |
+| 184 | Ubuntu's usual Wayland login: `mikuda` and `mikuda doctor` | It says Linux (Wayland), cannot see or control the screen, and explains how to choose X11. Nothing moves. Tried in WSL on 2026-12-20: right, but WSL is not a full desktop | ⬜ |

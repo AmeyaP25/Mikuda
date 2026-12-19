@@ -6,7 +6,7 @@
 
 **[Download for Windows](https://mikuda.ferdousmikdad.com/#download)** · [Docs](https://mikuda.ferdousmikdad.com/docs) · [Mikuda and Skydive compared](#mikuda-and-openai-skydive)
 
-> **This is a beta, for Windows 10 and 11.** Daily commands and work with Claude Code have been tried on a real computer. Many other parts are built but not tried enough: the [live tests](docs/describe/plans/live-tests.md) say which. **On a Mac** it is early: it can hear you, speak and use your screen, but that is new and not tried enough yet. Linux can only build it.
+> **This is a beta, for Windows 10 and 11.** Daily commands and work with Claude Code have been tried on a real computer. Many other parts are built but not tried enough: the [live tests](docs/describe/plans/live-tests.md) say which. **On a Mac** it is early: it can hear you, speak and use your screen, but that is new and not tried enough yet. **On Linux** it is very early: on an X11 desktop it can see and use the screen after its control test, but that is not tried on a real Linux desktop yet. On Wayland it cannot see the screen yet.
 
 ## What it looks like
 

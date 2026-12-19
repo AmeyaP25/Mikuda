@@ -20,7 +20,7 @@
 | 12 | App skills: Figma, Photoshop, Google Sheets first | skills, **safety**, section 3 below | 🟨 |
 | 13 | Dependencies, and connecting any AI (Windows and Mac) | **dependencies**, brains, safety | 🟨 |
 | N8 | Mac | mac | 🟨 |
-| N9 | Linux | linux | ⬜ |
+| N9 | Linux | linux | 🟨 |
 
 ## 1. Rules
 
@@ -165,7 +165,8 @@ Windows and Mac are built together. Read first: `dependencies.md`.
 - [x] Mac: speaking (live tests 158, 159), keys kept safe (167)
 - [x] Mac, the same as Windows: file actions in Finder, Voice ID, start at sign-in, Tab answers a question, Background in Chrome, the area the Dock leaves free, Reduce motion, a second start brings the window forward (live tests 171 to 177)
 - [x] Mac: permissions first in the setup (live test 151)
-- [ ] Linux: screen, control, safety, character, voice, actions, in that order
+- [x] Linux on X11: which desktop, screens, pictures, windows, mouse and keys (any language), watching the user, control only after the control test (live tests 178 to 184)
+- [ ] Linux: character, voice, actions, app list, then Wayland
 - [ ] An installer for each system (Windows: built, live tests 139 to 142; Mac: live test 149)
 
 **Done when:** someone with that computer has tried it.
@@ -347,3 +348,4 @@ Rules: every agent obeys `safety.md` as Mikuda does. Only one may use the mouse 
 | 2026-12-20 | Release | **Asked for by the user:** push and put the new version on the website. **Built:** version 0.4.0, with the Mac parts that match Windows (N8 above). The push makes the Windows and Mac installers and deploys the site. No library added. **Not tested:** live tests 171 to 177 on a Mac; on Windows the user is trying Voice ID and Tab now |
 | 2026-12-20 | Website | **Asked for by the user:** make Mikuda easier to find. **Built:** every new version in `Cargo.toml` makes a GitHub Release with the Windows installer, the zip, the Mac disk image and their SHA-256; the homepage title says "free, open-source OpenAI Skydive alternative for Windows and Mac". Most other advice (description, topics, README, sitemap, structured data, comparison page) was there already. **Left to the user:** Google Search Console, Bing Webmaster Tools, Show HN, Reddit, Product Hunt and directories |
 | 2026-12-20 | Help | **Asked for by the user:** make it easy for people to help. **Built:** `CONTRIBUTING.md` (build, rules for code, checks, good places to start), `SECURITY.md` (safety problems by GitHub's private report), issue forms for a bug, an idea and a live test result, and a pull request checklist; the README links them. No code, no library. **Left to the user:** turn on private vulnerability reports in the repository's settings, and make the labels `bug`, `idea`, `live test` and `good first issue` |
+| 2026-12-20 | N9 | **Asked for by the user:** start Linux. **Built:** `src/system/linux/`: which desktop runs (sockets, also hidden ones; Wayland wins whenever it runs, so X11 is never chosen beside it); on X11 the monitors (RandR), pictures (the slow way), the front window and the window list with show, minimize, maximize and close, the pointer, mouse and keys through XTest with letters of any language lent to a spare key and given back, and the watcher through XInput2 raw events (XTest's devices are Mikuda or another program, anything else the user; only Esc or "a key" is kept). Abilities stay "no" until the control test in the setup passes, as on a Mac. The app window opens in Chrome or Chromium, else the browser; websites open through `xdg-open`. On Wayland it says it cannot see, and how to choose X11. **Library:** `x11rb` 0.13 (MIT or Apache, pure Rust, Linux only): the Linux program went from 3,901,888 to 4,224,088 bytes; Windows and Mac unchanged. **Checked:** fmt, clippy and tests on Windows and in Ubuntu 24.04 (518 tests); live test 178 passed on a pretend X11 screen (Xvfb) in WSL, and now runs in GitHub's checks. **Not tested:** a real X11 desktop with a real hand (179 to 183), Ubuntu's own Wayland login (184), the app window and the control test on Linux, the Mac build (left to GitHub). Not built yet: shared-memory pictures, names of things on screen, apps by name, files, voice, the character and bar |
