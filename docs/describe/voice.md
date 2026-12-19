@@ -94,7 +94,9 @@ Settings > Voice > Speech to text, and the setup's voice step. Code: `src/voice/
 **Lessons:**
 - Use sherpa-onnx **2.0.4 or newer**. Older ones contain espeak (GPL), which we cannot use. The Kokoro download has a folder for it; do not install it.
 - `voice_process.rs` fits version 2.0.4 exactly. Check it before any upgrade, or it can crash.
-- Without espeak, the voice knows only its word list, and **silently skips other words**. `words.rs` adds endings (also "copied" and "unpinned", where the spelling changes), reads numbers, splits or spells unknown words, and has its own list of names, such as "Mikuda", "Figma" and "GitHub". A name that is in neither list is still spelled letter by letter: add it to `OWN`.
+- Without espeak, the voice knows only its word list, and **silently skips other words**. `words.rs` adds endings (also "copied" and "unpinned", where the spelling changes), reads numbers, splits unknown words in two, and has its own list of names, such as "Mikuda", "Figma" and "GitHub". All others are sounded out from their letters by `sounds.rs`; only what cannot be a word, such as "PDF" and "src", is spelled. If a name comes out wrong, add it to `OWN`.
+- sherpa-onnx joins words written with "-" with no gap. So each sound has a word of its own in our list (`zq0`, `zq1`...), and any word can be given sound by sound.
+- Supertonic 3 and Pocket TTS, also free and offline, were tried on 2026-12-19. The user liked Kokoro more.
 - Windows has its own older copy of a library the voice needs. Load it so that the voice's own folder is searched first.
 
 ## 7. The talk key

@@ -9,6 +9,7 @@ pub mod models;
 pub mod mouth;
 mod sarvam;
 pub mod settings;
+mod sounds;
 mod split;
 mod whisper;
 pub mod who;

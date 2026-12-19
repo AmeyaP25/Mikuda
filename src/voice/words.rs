@@ -5,6 +5,8 @@ use std::{
     fmt::Write as _,
 };
 
+use super::sounds;
+
 /// Long text with no full stop is cut here, so speaking can start.
 const LONG: usize = 200;
 
@@ -98,9 +100,15 @@ fn digits(text: &str, out: &mut Vec<String>) {
 /// "plugin". The list has many odd ones.
 const SMALL: [&str; 8] = ["by", "go", "in", "my", "no", "on", "to", "up"];
 
-/// A word the list does not have: as two it does, or letter by letter.
-fn unknown(word: &str, known: &HashSet<String>, out: &mut Vec<String>) {
-    let part = |part: &str| known.contains(part) && (part.len() > 2 || SMALL.contains(&part));
+/// A word the list does not have: as two it does, sounded out, or letter by
+/// letter. `written` has its capitals, which tell "IT" from a name.
+fn unknown(word: &str, written: &str, known: &HashSet<String>, out: &mut Vec<String>) {
+    // A name is not to be cut into chance words, as "Nusrat" into "nus rat".
+    let name = written.starts_with(char::is_uppercase);
+    let least = if name { 4 } else { 3 };
+    let part = |part: &str| {
+        known.contains(part) && (part.len() >= least || !name && SMALL.contains(&part))
+    };
     let split = (2..word.len().saturating_sub(1))
         .rev()
         .filter(|&i| word.is_char_boundary(i))
@@ -108,7 +116,10 @@ fn unknown(word: &str, known: &HashSet<String>, out: &mut Vec<String>) {
         .find(|(a, b)| part(a) && part(b));
     match split {
         Some((a, b)) => out.extend([a.to_owned(), b.to_owned()]),
-        None => out.extend(word.chars().map(String::from)),
+        None => match sounds::out(written) {
+            Some(word) => out.push(word),
+            None => out.extend(word.chars().map(String::from)),
+        },
     }
 }
 
@@ -129,14 +140,15 @@ pub fn speakable(text: &str, known: &HashSet<String>) -> String {
         let mut run = String::new();
         let mut chars = token.chars().peekable();
         let flush = |run: &mut String, out: &mut Vec<String>| {
-            let word = run.trim_matches('\'').to_lowercase();
+            let written = run.trim_matches('\'');
+            let word = written.to_lowercase();
             if word.is_empty() {
             } else if word.bytes().all(|b| b.is_ascii_digit()) {
                 digits(&word, out);
             } else if known.contains(&word) {
                 out.push(word);
             } else {
-                unknown(&word, known, out);
+                unknown(&word, written, known, out);
             }
             run.clear();
         };
@@ -173,7 +185,7 @@ pub fn speakable(text: &str, known: &HashSet<String>) -> String {
 }
 
 /// Words the list lacks, spelled in its own sounds. The name comes first.
-const OWN: [(&str, &str); 35] = [
+const OWN: [(&str, &str); 36] = [
     ("mikuda", "m i k ˈ u d ə"),
     ("api", "ˌ A p ˌ i ˈ I"),
     ("canva", "k ˈ æ n v ə"),
@@ -181,6 +193,7 @@ const OWN: [(&str, &str); 35] = [
     ("config", "k ˈ ɑ n f ɪ ɡ"),
     ("ctrl", "k ə n t ɹ ˈ O l"),
     ("davinci", "d ə v ˈ ɪ n ʧ i"),
+    ("dropbox", "d ɹ ˈ ɑ p b ˌ ɑ k s"),
     ("esc", "ə s k ˈ A p"),
     ("figma", "f ˈ ɪ ɡ m ə"),
     ("firefox", "f ˈ I ə ɹ f ˌ ɑ k s"),
@@ -234,7 +247,7 @@ pub fn more_words(list: &str) -> (String, HashSet<String>) {
         .filter_map(|line| line.split_once(' '))
         .collect();
     let mut known: HashSet<String> = words.keys().map(|w| (*w).to_owned()).collect();
-    let mut more = String::new();
+    let mut more = sounds::lines();
     let mut add = |word: String, sounds: &str, end: &str| {
         if known.insert(word.clone()) {
             let end = if end.is_empty() {
@@ -360,7 +373,10 @@ mod tests {
             .map(str::to_owned)
             .into();
         assert_eq!(speakable("signin onscreen", &known), "sign in on screen");
-        assert_eq!(speakable("zapxq", &known), "z a p x q");
+        assert_eq!(speakable("zpxq", &known), "z p x q");
+        // A name is sounded out in one piece.
+        assert_eq!(speakable("screenzap", &known), "screen zap");
+        assert!(speakable("Screenzap", &known).starts_with("zq"));
     }
 
     #[test]
