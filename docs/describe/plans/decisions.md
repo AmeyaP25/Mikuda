@@ -22,7 +22,7 @@
 | Cursor, quick panel and setup are our own new drawings | 2026-12-17 |
 | Mikuda should know what is open without asking a model | 2026-12-17 |
 | The assistant may commit to the new repository, and asks before the first push | 2026-12-17 |
-| The repository is private, and becomes public when Mikuda is done | 2026-12-18 |
+| The repository is public now (it was private before); the website says so and links to it | 2026-12-19 |
 | Live tests come together, after all the N phases are built, not after each one | 2026-12-18 |
 | Mikuda's own license is MIT | 2026-12-18 |
 | The bar sits in the middle under the character; every bar with Stop has the same width | 2026-12-18 |
