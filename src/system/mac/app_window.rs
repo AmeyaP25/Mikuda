@@ -75,9 +75,41 @@ fn app(browser: &Path, address: &str) -> Result<(), String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| "The browser did not start, so I have no window.")?;
+    note_window(child.id());
     // It closes with Mikuda.
     together::keep(&child);
     let bundle = browser.ancestors().nth(3).unwrap_or(browser).to_owned();
     *OURS.lock().unwrap_or_else(|e| e.into_inner()) = Some((child, bundle));
     Ok(())
+}
+
+/// The file that names the process of Mikuda's window, for a second start.
+fn pid_file() -> Option<PathBuf> {
+    Some(Mac.data_folder()?.join("window.pid"))
+}
+
+fn note_window(pid: u32) {
+    if let Some(file) = pid_file() {
+        let _ = crate::settings::write_safely(&file, &pid.to_string());
+    }
+}
+
+/// Bring the window of the Mikuda that runs already to the front. Only a
+/// running browser of ours is woken, never a program that took its number.
+pub fn show_running() -> bool {
+    use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+    let Some(pid) = pid_file()
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .and_then(|text| text.trim().parse::<i32>().ok())
+    else {
+        return false;
+    };
+    let Some(running) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) else {
+        return false;
+    };
+    let ours = running
+        .executableURL()
+        .and_then(|url| url.path())
+        .is_some_and(|path| BROWSERS.contains(&path.to_string().as_str()));
+    ours && running.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows)
 }

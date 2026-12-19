@@ -66,8 +66,8 @@ fn place(words: &str) -> Option<Place> {
 }
 
 /// `words` are lowercase with no polite parts. `said` keeps the case, for a
-/// new name. File requests count only while File Explorer or the Desktop is in
-/// front. No window being in front means the Desktop is.
+/// new name. File requests count only while File Explorer (Finder on a Mac)
+/// or the Desktop is in front. No window being in front means the Desktop is.
 pub fn parse(
     words: &str,
     said: &str,
@@ -75,9 +75,9 @@ pub fn parse(
     can_undo: bool,
     on_desktop: bool,
 ) -> Option<Ask> {
-    let explorer = windows
-        .iter()
-        .any(|w| w.front && w.app.eq_ignore_ascii_case("explorer"));
+    let explorer = windows.iter().any(|w| {
+        w.front && (w.app.eq_ignore_ascii_case("explorer") || w.app.eq_ignore_ascii_case("finder"))
+    });
     let desktop = on_desktop && !windows.iter().any(|w| w.front);
     let undo = [
         "undo",
@@ -418,6 +418,11 @@ mod tests {
         assert_eq!(
             parse("undo", "undo", &explorer, true, true),
             Some(Ask::Undo)
+        );
+        // Finder on a Mac is the same.
+        assert_eq!(
+            parse("move this to the trash", "", &front("Finder"), false, true),
+            Some(Ask::Trash)
         );
         // Where file actions are not built, nothing counts as the Desktop.
         assert_eq!(parse("delete this", "delete this", &[], false, false), None);

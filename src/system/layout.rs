@@ -174,6 +174,24 @@ pub fn to_pixels(screens: &[Points], pixels: &[Rect], x: f64, y: f64) -> (i32, i
     }
 }
 
+/// What is left of a screen in pixels when bars cover its edges. `gaps` are in
+/// points: left, top, right, bottom. Never less than a tenth of the screen,
+/// in case the system says something odd.
+pub fn inset(area: Rect, gaps: [f64; 4], scale: f64) -> Rect {
+    let [left, top, right, bottom] = gaps.map(|gap| (gap.max(0.0) * scale).round() as i32);
+    let width = area.width - left - right;
+    let height = area.height - top - bottom;
+    if width < area.width / 10 || height < area.height / 10 {
+        return area;
+    }
+    Rect {
+        x: area.x + left,
+        y: area.y + top,
+        width,
+        height,
+    }
+}
+
 fn nearest(rects: &[Rect], x: i32, y: i32) -> Option<usize> {
     let distance = |rect: &Rect| {
         let dx = (rect.x - x).max(x - (rect.x + rect.width - 1)).max(0);
@@ -325,5 +343,29 @@ mod tests {
                 height: 800
             }
         );
+    }
+
+    #[test]
+    fn the_menu_bar_and_dock_are_left_out() {
+        let area = Rect {
+            x: 100,
+            y: 0,
+            width: 2880,
+            height: 1800,
+        };
+        // A menu bar of 25 points on top and a Dock of 70 at the bottom.
+        assert_eq!(
+            inset(area, [0.0, 25.0, 0.0, 70.0], 2.0),
+            Rect {
+                x: 100,
+                y: 50,
+                width: 2880,
+                height: 1610
+            }
+        );
+        // A Dock on the left.
+        assert_eq!(inset(area, [60.0, 0.0, 0.0, 0.0], 1.0).x, 160);
+        // Nonsense keeps the whole screen.
+        assert_eq!(inset(area, [0.0, 2000.0, 0.0, 0.0], 1.0), area);
     }
 }

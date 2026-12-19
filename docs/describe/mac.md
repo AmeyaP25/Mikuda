@@ -54,6 +54,12 @@ Open windows, selected files, Trash, undo, clock times for reminders, talk key, 
 - **Mikuda's own window is a Chrome with its own profile.** macOS takes it for the user's Chrome, so "open Chrome" and websites start the user's own beside it (`open -n`). It is never listed as an open window and closes with Mikuda.
 - A minimized window is not listed; opening its app brings it back.
 
+- **File actions** (`src/system/mac/files.rs`): the selection is asked of Finder's front window, so macOS asks once to let Mikuda control Finder. Moves never replace a file. Delete goes to the Trash; undo can put it back while Mikuda still runs. Zip and unzip use macOS's own `zip` and `unzip`; a zip with a name that climbs out of its folder is refused.
+- **Voice ID** uses the same sherpa-onnx library as speaking. Its file is locked with CommonCrypto and a key kept in the Keychain, so a copy is useless elsewhere.
+- **Start at sign-in** is a launch agent in `~/Library/LaunchAgents`, read at the next sign-in.
+- **Tab answers a question** only when the watcher's tap may keep events from apps, which needs Accessibility. Without it the tap only listens, and only a click answers.
+- **Background**: Chrome's helper file goes to `~/Library/Application Support/Google/Chrome/NativeMessagingHosts`, and Chrome is started with `open -n`, because Mikuda's own window is a Chrome too.
+
 - **Downloads, the local AI engine and its models** are described for Windows and Mac together in [dependencies.md](dependencies.md).
 
 ## 7. How to test

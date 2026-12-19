@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 
-use super::library::Library;
+use super::voice_process::Find;
 use crate::{
     system::HEAR_RATE,
     voice::who::{WHO_MODEL, give, take},
@@ -48,27 +48,26 @@ struct Engine {
 }
 
 impl Engine {
-    fn load(folder: &Path) -> Result<Self, String> {
+    fn load(folder: &Path, find: &Find) -> Result<Self, String> {
         let file = CString::new(folder.join(WHO_MODEL).to_string_lossy().as_bytes())
             .map_err(|_| "Bad voice folder name.")?;
-        let library = Library::load(folder)?;
         // SAFETY: each name is called with the signature in its C header, and
         // the config and its strings live through the call.
         unsafe {
-            let create: Create =
-                transmute(library.find(c"SherpaOnnxCreateSpeakerEmbeddingExtractor")?);
-            let size: Size = transmute(library.find(c"SherpaOnnxSpeakerEmbeddingExtractorDim")?);
+            let create: Create = transmute(find(c"SherpaOnnxCreateSpeakerEmbeddingExtractor")?);
+            let size: Size = transmute(find(c"SherpaOnnxSpeakerEmbeddingExtractorDim")?);
             let new_stream: NewStream =
-                transmute(library.find(c"SherpaOnnxSpeakerEmbeddingExtractorCreateStream")?);
-            let accept: Accept = transmute(library.find(c"SherpaOnnxOnlineStreamAcceptWaveform")?);
-            let finish: OnStream = transmute(library.find(c"SherpaOnnxOnlineStreamInputFinished")?);
-            let end_stream: OnStream = transmute(library.find(c"SherpaOnnxDestroyOnlineStream")?);
-            let ready: Ready =
-                transmute(library.find(c"SherpaOnnxSpeakerEmbeddingExtractorIsReady")?);
-            let compute: Compute =
-                transmute(library.find(c"SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding")?);
-            let free: Free =
-                transmute(library.find(c"SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding")?);
+                transmute(find(c"SherpaOnnxSpeakerEmbeddingExtractorCreateStream")?);
+            let accept: Accept = transmute(find(c"SherpaOnnxOnlineStreamAcceptWaveform")?);
+            let finish: OnStream = transmute(find(c"SherpaOnnxOnlineStreamInputFinished")?);
+            let end_stream: OnStream = transmute(find(c"SherpaOnnxDestroyOnlineStream")?);
+            let ready: Ready = transmute(find(c"SherpaOnnxSpeakerEmbeddingExtractorIsReady")?);
+            let compute: Compute = transmute(find(
+                c"SherpaOnnxSpeakerEmbeddingExtractorComputeEmbedding",
+            )?);
+            let free: Free = transmute(find(
+                c"SherpaOnnxSpeakerEmbeddingExtractorDestroyEmbedding",
+            )?);
             let model = create(&Config {
                 model: file.as_ptr(),
                 num_threads: THREADS,
@@ -120,8 +119,9 @@ impl Engine {
     }
 }
 
-pub fn serve(folder: &Path) -> Result<(), String> {
-    let engine = Engine::load(folder)?;
+/// `find` gives the library's functions by name.
+pub fn serve(folder: &Path, find: &Find) -> Result<(), String> {
+    let engine = Engine::load(folder, find)?;
     let mut out = std::io::stdout().lock();
     let mut sounds = std::io::stdin().lock();
     let gone = |e: std::io::Error| e.to_string();

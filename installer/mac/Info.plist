@@ -17,6 +17,7 @@
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Mikuda hears you only while you hold the talk key, or listens for its name if you turn that on.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Mikuda asks Finder which files you selected, for file actions such as zip, rename or move to the Trash.</string>
   <key>NSHumanReadableCopyright</key><string>MIT License</string>
 </dict>
 </plist>

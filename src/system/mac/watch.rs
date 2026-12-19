@@ -1,8 +1,9 @@
-//! The watcher for the user's own mouse and keys: a listen-only event tap on
+//! The watcher for the user's own mouse and keys: an event tap on
 //! a thread that does nothing else. macOS switches a slow tap off; that is
 //! "I cannot see your hands", and Mikuda stops.
 //!
-//! For keys only "Esc" or "some other key" is kept. Never which key.
+//! For keys only "Esc" or "some other key" is kept. Never which key. The one
+//! exception is Tab, and only while a question waits for it.
 
 use std::{
     ffi::c_void,
@@ -18,15 +19,18 @@ use std::{
 
 use objc2_core_foundation::{CFMachPort, CFRunLoop, kCFRunLoopCommonModes};
 use objc2_core_graphics::{
-    CGEvent, CGEventField, CGEventMask, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement,
-    CGEventTapProxy, CGEventType,
+    CGEvent, CGEventField, CGEventFlags, CGEventMask, CGEventTapLocation, CGEventTapOptions,
+    CGEventTapPlacement, CGEventTapProxy, CGEventType,
 };
 
 use super::{MARK, Mac, screen::Screens};
 use crate::{
     guard::{Event, Hand, Inbox, Whose},
     screen::Rect,
-    system::{System, Touch, mac_keys},
+    system::{
+        System, Touch, mac_keys,
+        tab::{Tabbed, tab},
+    },
 };
 
 /// We sent something and saw none of it for this long: the watcher is gone.
@@ -37,6 +41,9 @@ static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 static UNSEEN: Mutex<Option<Instant>> = Mutex::new(None);
 /// macOS switched the tap off.
 static OFF: AtomicBool = AtomicBool::new(false);
+
+/// The tap may keep events from apps, so Tab can answer a question.
+static KEEPS_KEYS: AtomicBool = AtomicBool::new(false);
 
 /// A real hand was seen, and known as one.
 static HAND: AtomicBool = AtomicBool::new(false);
@@ -165,6 +172,42 @@ fn touch(down: bool, x: i32, y: i32, from: Whose) {
     }
 }
 
+pub fn watch_tab(when: Option<(Duration, Duration)>) -> bool {
+    tab().when = when;
+    KEEPS_KEYS.load(Ordering::Relaxed) && alive()
+}
+
+/// Tab, while a question may wait for it. True when the app in front must
+/// not get this event.
+fn tabbed(kind: CGEventType, event: &CGEvent) -> bool {
+    let down = match kind {
+        CGEventType::KeyDown => true,
+        CGEventType::KeyUp => false,
+        _ => return false,
+    };
+    let field = |name| CGEvent::integer_value_field(Some(event), name);
+    if !KEEPS_KEYS.load(Ordering::Relaxed)
+        || field(CGEventField::KeyboardEventKeycode) != i64::from(mac_keys::TAB)
+        || field(CGEventField::EventSourceUserData) == MARK
+    {
+        return false;
+    }
+    let real = field(CGEventField::EventSourceUnixProcessID) == 0;
+    let held = CGEventFlags::MaskCommand
+        | CGEventFlags::MaskShift
+        | CGEventFlags::MaskControl
+        | CGEventFlags::MaskAlternate;
+    let alone = || !CGEvent::flags(Some(event)).intersects(held);
+    match tab().key(down, real, alone, Mac.now()) {
+        Tabbed::Pass => false,
+        Tabbed::Counts => {
+            tell(Hand::Tab, Whose::User);
+            true
+        }
+        Tabbed::Swallow => true,
+    }
+}
+
 unsafe extern "C-unwind" fn callback(
     _: CGEventTapProxy,
     kind: CGEventType,
@@ -178,7 +221,12 @@ unsafe extern "C-unwind" fn callback(
         }
     } else {
         // SAFETY: the system passes a valid event for this call.
-        heard(kind, unsafe { event.as_ref() });
+        let event = unsafe { event.as_ref() };
+        if tabbed(kind, event) {
+            // The app in front never gets it.
+            return std::ptr::null_mut();
+        }
+        heard(kind, event);
     }
     event.as_ptr()
 }
@@ -215,15 +263,24 @@ pub fn start(inbox: Inbox) -> Result<(), String> {
         .spawn(move || {
             // SAFETY: the callback lives as long as the program and takes no
             // data of ours.
-            let tap = unsafe {
+            let make = |options| unsafe {
                 CGEvent::tap_create(
                     CGEventTapLocation::HIDEventTap,
                     CGEventTapPlacement::HeadInsertEventTap,
-                    CGEventTapOptions::ListenOnly,
+                    options,
                     mask,
                     Some(callback),
                     std::ptr::null_mut(),
                 )
+            };
+            // A tap that may keep a Tab from the app needs Accessibility too.
+            // Without it, only listen, and Tab does not answer questions.
+            let tap = match make(CGEventTapOptions::Default) {
+                Some(tap) => {
+                    KEEPS_KEYS.store(true, Ordering::Relaxed);
+                    Some(tap)
+                }
+                None => make(CGEventTapOptions::ListenOnly),
             };
             let Some(tap) = tap else {
                 let _ = ready.send(false);

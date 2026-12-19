@@ -4,12 +4,16 @@
 mod allowed;
 mod app_window;
 mod apps;
+mod browser;
+mod files;
 mod input;
 mod keychain;
 mod library;
 mod names;
 mod room;
 mod screen;
+mod seal;
+mod sign_in;
 mod sound;
 mod speaker;
 mod stage;
@@ -29,8 +33,8 @@ use std::{
 };
 
 use super::{
-    Abilities, Caught, CloseAsked, Front, Launch, LocalEngine, OpenWindow, Shell, Speaker, Stage,
-    System, Thing, Touch, WindowAction, single_file,
+    Abilities, Caught, CloseAsked, Files, Front, Launch, LocalEngine, OpenWindow, Shell, Speaker,
+    Stage, System, Thing, Touch, WindowAction, single_file,
 };
 use crate::{
     guard::Inbox,
@@ -92,7 +96,8 @@ impl System for Mac {
                     see: on && allowed::screen(),
                     control: on && allowed::control(),
                     watch_user: on && allowed::input(),
-                    browse: false,
+                    // Background needs no screen, but Stop by the keys must work.
+                    browse: on && allowed::input(),
                 };
                 *known = Some((Instant::now(), can));
                 can
@@ -154,6 +159,59 @@ impl System for Mac {
 
     fn area_at(&self, x: i32, y: i32) -> Option<Rect> {
         names::area_at(x, y)
+    }
+
+    fn watch_tab(&self, when: Option<(Duration, Duration)>) -> bool {
+        watch::watch_tab(when)
+    }
+
+    fn free_area(&self, monitor: &Monitor) -> Rect {
+        screen::free_area(monitor)
+    }
+
+    fn animations(&self) -> bool {
+        !objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+    }
+
+    fn files(&self) -> Option<&dyn Files> {
+        Some(&files::Finder)
+    }
+
+    fn knows_voices(&self) -> bool {
+        true
+    }
+
+    fn who_process(&self, folder: &std::path::Path) -> Result<(), String> {
+        let library = library::Library::load(folder)?;
+        super::who_process::serve(folder, &|name| library.find(name))
+    }
+
+    fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
+        seal::seal(plain)
+    }
+
+    fn unseal(&self, sealed: &[u8]) -> Result<Vec<u8>, String> {
+        seal::unseal(sealed)
+    }
+
+    fn starts_with_system(&self) -> Option<bool> {
+        Some(sign_in::starts())
+    }
+
+    fn start_with_system(&self, on: bool) -> Result<(), String> {
+        sign_in::start(on)
+    }
+
+    fn show_running(&self) -> bool {
+        app_window::show_running()
+    }
+
+    fn add_browser_helper(&self, name: &str, file: &std::path::Path) -> Result<(), String> {
+        browser::add_helper(name, file)
+    }
+
+    fn start_browser(&self) -> Result<(), String> {
+        browser::start()
     }
 
     fn things(&self, window: &Front) -> Option<Vec<Thing>> {

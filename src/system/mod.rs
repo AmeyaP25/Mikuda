@@ -30,8 +30,11 @@ mod linux;
 mod mac;
 mod mac_keys;
 mod single_file;
+mod tab;
 #[cfg(any(windows, target_os = "macos"))]
 mod voice_process;
+#[cfg(any(windows, target_os = "macos"))]
+mod who_process;
 #[cfg(windows)]
 mod windows;
 

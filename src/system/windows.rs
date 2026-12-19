@@ -22,7 +22,6 @@ mod talk_key;
 mod things;
 mod unpack;
 mod watch;
-mod who_process;
 
 use std::{
     env,
@@ -212,7 +211,12 @@ impl System for Windows {
     }
 
     fn who_process(&self, folder: &Path) -> Result<(), String> {
-        who_process::serve(folder)
+        let library = library::Library::load(folder)?;
+        super::who_process::serve(folder, &|name| {
+            library
+                .find(name)
+                .map(|found| found as *const std::ffi::c_void)
+        })
     }
 
     fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, String> {

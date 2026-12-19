@@ -398,3 +398,54 @@ pub fn pointer() -> (i32, i32) {
     });
     Screens::now().to_pixels(place)
 }
+
+/// What the menu bar and Dock cover on each screen, in points: left, top,
+/// right, bottom. Only the first thread may ask AppKit, so it is kept here
+/// for the others.
+static GAPS: Mutex<Vec<(CGDirectDisplayID, [f64; 4])>> = Mutex::new(Vec::new());
+
+fn gaps() -> MutexGuard<'static, Vec<(CGDirectDisplayID, [f64; 4])>> {
+    GAPS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn ask_gaps(mtm: objc2::MainThreadMarker) -> Vec<(CGDirectDisplayID, [f64; 4])> {
+    let key = NSString::from_str("NSScreenNumber");
+    objc2_app_kit::NSScreen::screens(mtm)
+        .iter()
+        .filter_map(|screen| {
+            let id = screen
+                .deviceDescription()
+                .objectForKey(&key)?
+                .downcast::<NSNumber>()
+                .ok()?
+                .unsignedIntValue();
+            // Counted from the bottom left here.
+            let (all, free) = (screen.frame(), screen.visibleFrame());
+            let gaps = [
+                free.origin.x - all.origin.x,
+                (all.origin.y + all.size.height) - (free.origin.y + free.size.height),
+                (all.origin.x + all.size.width) - (free.origin.x + free.size.width),
+                free.origin.y - all.origin.y,
+            ];
+            Some((id, gaps))
+        })
+        .collect()
+}
+
+/// The part of a monitor that the menu bar and the Dock do not cover.
+pub fn free_area(monitor: &Monitor) -> Rect {
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        *gaps() = ask_gaps(mtm);
+    }
+    let scale = f64::from(monitor.dpi) / 96.0;
+    let found = monitor.id.parse::<CGDirectDisplayID>().ok().and_then(|id| {
+        gaps()
+            .iter()
+            .find(|(one, _)| *one == id)
+            .map(|(_, gaps)| *gaps)
+    });
+    match found {
+        Some(gaps) => layout::inset(monitor.area, gaps, scale),
+        None => monitor.area,
+    }
+}
