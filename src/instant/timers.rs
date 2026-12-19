@@ -26,7 +26,7 @@ pub enum Ask {
     Left,
 }
 
-fn number(word: &str) -> Option<u64> {
+pub fn number(word: &str) -> Option<u64> {
     const WORDS: [&str; 20] = [
         "one",
         "two",
@@ -74,7 +74,7 @@ fn number(word: &str) -> Option<u64> {
     small(word)
 }
 
-fn unit(word: &str) -> Option<u64> {
+pub fn unit(word: &str) -> Option<u64> {
     match word.trim_end_matches('s') {
         "second" | "sec" => Some(1),
         "minute" | "min" => Some(60),

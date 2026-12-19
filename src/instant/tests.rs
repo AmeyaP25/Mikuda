@@ -832,3 +832,82 @@ fn background_never_uses_the_real_keyboard() {
     run("press enter", "do");
     assert!(!rig.inputs().is_empty());
 }
+
+fn downs(rig: &Rig) -> usize {
+    rig.inputs()
+        .iter()
+        .filter(|input| **input == Input::KeyDown(Key::Down))
+        .count()
+}
+
+#[test]
+fn a_repeat_runs_with_no_model_and_ends_at_its_limit() {
+    let rig = setup();
+    let done = rig.run("press down every 2 seconds 5 times").unwrap();
+    assert_eq!(done, "Done: press down, 5 times.");
+    // The same key five times is no circle: the user asked for it.
+    assert_eq!(downs(&rig), 5);
+
+    let rig = setup();
+    let start = rig.desk.world().clock;
+    let done = rig
+        .run("scroll down every 10 seconds for 30 seconds")
+        .unwrap();
+    assert!(done.starts_with("Done: scroll down"), "{done}");
+    assert!(rig.desk.world().clock - start <= ms(42_000));
+}
+
+#[test]
+fn a_repeat_stops_when_another_app_comes_to_the_front() {
+    let rig = setup();
+    rig.desk.later(
+        ms(3000),
+        change(|world| world.front = Some(crate::pretend::front("2", "chrome"))),
+    );
+    let done = rig.run("press down every 2 seconds");
+    assert_eq!(
+        done,
+        Err(Trouble::Refused(
+            "notepad is not in front any more, so I stopped after 2 times.".into()
+        ))
+    );
+    assert_eq!(downs(&rig), 2);
+}
+
+#[test]
+fn the_hand_pauses_a_repeat_and_continue_goes_on() {
+    let rig = setup();
+    rig.desk.later(ms(3000), user(Hand::Move { dx: 60, dy: 0 }));
+    assert_eq!(
+        rig.run("press down every 2 seconds 5 times"),
+        Err(Trouble::Ended)
+    );
+    assert_eq!(rig.guard.state(), State::Paused);
+    assert_eq!(downs(&rig), 2);
+    assert_eq!(
+        rig.instant.paused_note().unwrap(),
+        "Paused after 2 times. Say or type \"continue\" to go on."
+    );
+    assert_eq!(rig.run("continue").unwrap(), "Done: press down, 5 times.");
+    assert_eq!(downs(&rig), 5);
+    // Nothing is left to go on with.
+    assert!(rig.instant.understand("continue").is_none());
+}
+
+#[test]
+fn esc_twice_forgets_a_paused_repeat() {
+    let rig = setup();
+    rig.desk.later(ms(3000), user(Hand::Move { dx: 60, dy: 0 }));
+    assert!(rig.run("press down every 2 seconds").is_err());
+    assert!(rig.instant.understand("continue").is_some());
+    rig.guard.stop();
+    assert!(rig.instant.understand("continue").is_none());
+}
+
+#[test]
+fn a_repeat_that_could_send_or_delete_is_refused_before_anything_happens() {
+    let rig = setup();
+    let answer = rig.run("press enter every 5 seconds").unwrap();
+    assert!(answer.contains("needs your click"), "{answer}");
+    assert!(rig.inputs().is_empty());
+}

@@ -1732,7 +1732,14 @@ impl Worker {
                 "refused"
             }
             Err(Trouble::Ended) => match self.guard.state() {
-                crate::guard::State::Paused | crate::guard::State::Typing => "taken over",
+                crate::guard::State::Paused | crate::guard::State::Typing => {
+                    // A repeat the hand paused can go on.
+                    if let Some(note) = instant.and_then(Instant::paused_note) {
+                        display.note(&note);
+                        self.story.add(Who::Note, &note, None);
+                    }
+                    "taken over"
+                }
                 crate::guard::State::Stopped => "stopped",
                 _ => "error",
             },

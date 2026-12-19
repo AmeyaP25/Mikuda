@@ -1305,6 +1305,24 @@ impl Guard {
         })
     }
 
+    /// One round of a repeat the user asked for begins: like a new request,
+    /// the same action counts from zero again. Only for repeats that are
+    /// bounded and checked before each round (Repeat mode, safety.md 9).
+    pub fn new_round(&self, ticket: Ticket) -> Result<(), Trouble> {
+        self.with(|inner, _| {
+            Self::alive(inner, ticket)?;
+            inner.last_same = None;
+            Ok(())
+        })
+    }
+
+    /// What this work is doing now, in a few words. Shown, never spoken.
+    pub fn step(&self, ticket: Ticket, words: &str) {
+        if !self.is_over(ticket) {
+            self.display.step(words);
+        }
+    }
+
     /// Count an action. Refuses the 4th same one in a row, and those after it.
     pub fn count_same(&self, ticket: Ticket, same: Sameness) -> Result<(), Trouble> {
         self.with(|inner, _| {

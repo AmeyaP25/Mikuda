@@ -308,3 +308,11 @@ On a computer with Linux. Run `mikuda` from a terminal. "X11" means the login sc
 | 185 | Windows and Mac: tap the talk key once, wait 2 s, say "open calculator", then be quiet | It keeps listening after the tap, and the calculator opens about a second after you stop. The microphone sign goes away | ⬜ |
 | 186 | Tap, say nothing for 6 s; then tap, speak, and tap again in the middle; then tap, speak, and press Esc twice; then click the microphone button once and speak | Nothing said: it says it heard nothing. The second tap ends it at once with what was said. Esc twice throws it away. The button works like a tap. Holding the key still works as before | ⬜ |
 | 187 | Windows with two microphones (a USB one or a headset): Settings, Voice, choose the second; tap the talk key and speak into it; unplug it and speak into the first; choose "The usual one" | `mikuda doctor` lists both. The chosen one hears you; unplugged, the usual one does. The microphone sign shows only while listening | ⬜ |
+
+## Repeat mode
+
+| # | Run | Look for | Result |
+|---|---|---|---|
+| 188 | Open a long web page or Instagram Reels in Chrome. Say or type "scroll down every 5 seconds 4 times"; for Reels "press down every 15 to 20 seconds" | It scrolls (or goes to the next reel) on its own, with no brain, and the bar shows "Repeating: … · 2 done" with Stop. It ends with "Done: …, 4 times" | ⬜ |
+| 189 | During a repeat, move the mouse; then type "continue"; then during it press Esc twice, and type "continue" again | The mouse pauses it and it says "Paused after N. Say or type "continue" to go on"; continue goes on counting from N; after Esc twice, "continue" is not a command any more | ⬜ |
+| 190 | During a repeat, click another app; then try "press enter every 10 seconds" and "scroll down every second" | It stops and says the first app is not in front any more. Enter is refused before anything happens; every second is refused as too often | ⬜ |

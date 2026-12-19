@@ -13,6 +13,7 @@ Only whole, clear sentences. Anything else goes to the brain.
 | Kind | Examples |
 |---|---|
 | Scroll | "scroll down": 5 steps, at the middle of the front window |
+| Repeat | "scroll down every 20 seconds", "press down every 15 to 20 seconds": only scrolling and moving keys, with no brain; each round checks the same app is in front. Hand pauses, "continue" goes on, Esc twice stops. See safety.md section 9 |
 | Shortcuts | copy, paste, undo, save, new tab, close tab, go back, zoom in, show desktop |
 | Keys | "press ctrl+shift+f5" |
 | Type | "type hello". Only if it is clearly the text itself, not "type my address" |

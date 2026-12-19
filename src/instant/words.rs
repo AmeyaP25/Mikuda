@@ -10,7 +10,7 @@ use crate::{
     system::{Launch, OpenWindow, WindowAction},
 };
 
-const SCROLL_STEPS: i32 = 5;
+pub const SCROLL_STEPS: i32 = 5;
 
 const SITES: &[(&str, &str)] = &[
     ("youtube", "https://youtube.com"),
@@ -107,13 +107,17 @@ pub enum Command {
         launch: Launch,
         label: String,
     },
+    /// Again and again, with no model: see `repeat`.
+    Repeat(super::repeat::Repeat),
+    /// Go on with the repeat the user's hand paused.
+    Continue,
 }
 
 impl Command {
     /// Whether this acts on whichever window has the keyboard.
     pub fn needs_window(&self) -> bool {
         match self {
-            Self::Scroll(_) | Self::Type(_) => true,
+            Self::Scroll(_) | Self::Type(_) | Self::Repeat(_) | Self::Continue => true,
             Self::Keys(keys) => keys != "alt+tab" && keys != "win+d",
             _ => false,
         }
@@ -133,6 +137,8 @@ pub struct Around<'a> {
     /// Ctrl, or Command on a Mac.
     pub main_key: &'a str,
     pub can_undo: bool,
+    /// A repeat was paused by the user's hand, and "continue" goes on with it.
+    pub can_continue: bool,
     /// No window in front means the Desktop is, where files can be selected.
     pub desktop: bool,
 }
@@ -157,7 +163,7 @@ fn keys(chord: &str, main: &str) -> String {
     chord.replace("mod", main)
 }
 
-fn pressed(chord: &str) -> Option<String> {
+pub fn pressed(chord: &str) -> Option<String> {
     let parts: Vec<String> = chord.split('+').map(|k| k.trim().to_owned()).collect();
     let known = |key: &String| {
         KEYS.contains(&key.as_str())
@@ -615,6 +621,25 @@ pub fn parse(text: &str, around: &Around) -> Option<Command> {
         let label = title_case(alias(name));
         return (!ids.is_empty()).then_some(Command::Quit { ids, label });
     }
+    if let Some(read) = super::repeat::parse(words) {
+        return Some(match read {
+            Ok(repeat) => Command::Repeat(repeat),
+            Err(why) => Command::Say(why),
+        });
+    }
+    if around.can_continue
+        && [
+            "continue",
+            "go on",
+            "keep going",
+            "resume",
+            "carry on",
+            "continue repeating",
+        ]
+        .contains(&words)
+    {
+        return Some(Command::Continue);
+    }
     match words {
         "scroll down" => return Some(Command::Scroll(-SCROLL_STEPS)),
         "scroll up" => return Some(Command::Scroll(SCROLL_STEPS)),
@@ -675,6 +700,8 @@ pub fn done(command: &Command) -> String {
         Command::Open { label, .. } => format!("Opened {label}."),
         Command::Say(answer) => answer.clone(),
         Command::File(_) => String::new(),
+        Command::Repeat(repeat) => format!("Repeated {}.", repeat.what),
+        Command::Continue => "Went on.".into(),
         Command::Quit { label, .. } => format!("Closed {label}."),
         Command::Window {
             label,
@@ -712,6 +739,7 @@ mod tests {
             windows,
             main_key: "ctrl",
             can_undo: false,
+            can_continue: false,
             desktop: false,
         };
         parse(text, &around)
@@ -803,6 +831,7 @@ mod tests {
                 windows,
                 main_key: "ctrl",
                 can_undo: false,
+                can_continue: false,
                 desktop: false,
             };
             first_app(text, &around)

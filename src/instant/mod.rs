@@ -6,6 +6,7 @@ pub mod actions;
 pub mod bangla;
 pub mod direct;
 pub mod files;
+pub mod repeat;
 pub mod timers;
 pub mod words;
 
@@ -52,6 +53,19 @@ fn refused<T>(why: &str) -> Result<T, Trouble> {
     Err(Trouble::Refused(why.into()))
 }
 
+/// A repeat on its way, or paused by the user's hand.
+#[derive(Clone)]
+struct Going {
+    repeat: repeat::Repeat,
+    done: u32,
+    /// Time it ran before this run.
+    used: Duration,
+    /// The app it works in, from its first round.
+    app: Option<String>,
+    /// Esc twice since the pause forgets it.
+    stops: u64,
+}
+
 pub struct Instant {
     guard: Arc<Guard>,
     system: Arc<dyn System>,
@@ -63,6 +77,8 @@ pub struct Instant {
     began: Mutex<Option<Duration>>,
     /// A file action is still finishing.
     busy: Arc<AtomicBool>,
+    /// A repeat the user's hand paused.
+    paused: Mutex<Option<Going>>,
 }
 
 impl Instant {
@@ -84,6 +100,7 @@ impl Instant {
             busy: Arc::default(),
             fresh: Mutex::default(),
             began: Mutex::default(),
+            paused: Mutex::default(),
         }
     }
 
@@ -115,6 +132,7 @@ impl Instant {
             windows: &windows,
             main_key: self.system.main_key(),
             can_undo: self.kept().can_undo(self.system.now()),
+            can_continue: self.can_continue(),
             desktop: self.system.files().is_some(),
         })
     }
@@ -136,8 +154,143 @@ impl Instant {
             Order::Timer(ask) => Ok(self.timers.handle(ask)),
             Order::Command(Command::Say(answer)) => Ok(answer),
             Order::Command(Command::File(ask)) => self.files(ticket, ask),
+            Order::Command(Command::Repeat(repeat)) => self.repeat(
+                ticket,
+                Going {
+                    repeat,
+                    done: 0,
+                    used: Duration::ZERO,
+                    app: None,
+                    stops: 0,
+                },
+            ),
+            Order::Command(Command::Continue) => {
+                // Taken first: the lock must be free while it runs.
+                let paused = self.paused().take();
+                match paused {
+                    Some(going) => self.repeat(ticket, going),
+                    None => refused("There is no repeat to go on with."),
+                }
+            }
             Order::Command(command) => self.act(ticket, command),
         }
+    }
+
+    fn paused(&self) -> MutexGuard<'_, Option<Going>> {
+        self.paused.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A paused repeat that "continue" can go on with. Esc twice forgets it.
+    fn can_continue(&self) -> bool {
+        let mut paused = self.paused();
+        if paused
+            .as_ref()
+            .is_some_and(|going| going.stops != self.guard.stops())
+        {
+            *paused = None;
+        }
+        paused.is_some()
+    }
+
+    /// What to tell the user when the hand paused a repeat.
+    pub fn paused_note(&self) -> Option<String> {
+        let paused = self.paused();
+        let going = paused.as_ref()?;
+        Some(format!(
+            "Paused after {}. Say or type \"continue\" to go on.",
+            plural(going.done)
+        ))
+    }
+
+    /// Again and again, with no model. Each round checks that the same app is
+    /// in front, and counts as a new request, so the same action may come
+    /// back. Risky steps were refused when it was understood.
+    fn repeat(&self, ticket: Ticket, mut going: Going) -> Result<String, Trouble> {
+        *self.paused() = None;
+        let started = self.system.now();
+        let result = self.rounds(ticket, &mut going, started);
+        going.used += self.system.now().saturating_sub(started);
+        if matches!(result, Err(Trouble::Ended))
+            && self.guard.state() == crate::guard::State::Paused
+        {
+            going.stops = self.guard.stops();
+            *self.paused() = Some(going);
+        }
+        result
+    }
+
+    fn rounds(
+        &self,
+        ticket: Ticket,
+        going: &mut Going,
+        started: Duration,
+    ) -> Result<String, Trouble> {
+        let guard = &self.guard;
+        let repeat = going.repeat.clone();
+        let what = &repeat.what;
+        loop {
+            let ran = going.used + self.system.now().saturating_sub(started);
+            if going.done >= repeat.times || ran >= repeat.longest {
+                return Ok(format!("Done: {what}, {}.", plural(going.done)));
+            }
+            guard.hands_off(ticket)?;
+            if going.app.is_none() {
+                act::leave_own(guard, ticket)?;
+            }
+            let front = self.system.front();
+            if front
+                .as_ref()
+                .is_some_and(|front| self.system.is_ours(front))
+            {
+                return refused("My own window is in front, so I did not repeat anything.");
+            }
+            let app = front.map(|front| front.app);
+            match (&going.app, &app) {
+                (None, _) => going.app = app.clone(),
+                (Some(was), Some(now)) if was == now => {}
+                (Some(was), _) => {
+                    return refused(&format!(
+                        "{was} is not in front any more, so I stopped after {}.",
+                        plural(going.done)
+                    ));
+                }
+            }
+            if self.began().is_none() {
+                self.set_began(Some(self.system.now()));
+            }
+            guard.new_round(ticket)?;
+            match &repeat.step {
+                repeat::Step::Scroll(steps) => self.scroll(ticket, *steps)?,
+                repeat::Step::Keys(keys) => self.one(ticket, Action::Keys(keys.clone()), "")?,
+            }
+            going.done += 1;
+            guard.step(
+                ticket,
+                &format!(
+                    "Repeating: {what} {} · {} done",
+                    repeat.every_in_words(),
+                    going.done
+                ),
+            );
+            let mut random = [0_u8; 8];
+            let _ = getrandom::fill(&mut random);
+            guard.wait(ticket, repeat.pause(u64::from_le_bytes(random)))?;
+        }
+    }
+
+    /// Scroll the middle of the window in front.
+    fn scroll(&self, ticket: Ticket, steps: i32) -> Result<(), Trouble> {
+        let shot = act::look(&self.guard, ticket)?.shot;
+        let area = shot.front.as_ref().map_or(shot.monitor.area, |f| f.area);
+        let (x, y) = area.middle();
+        let (x, y) = shot.monitor.part(x, y);
+        let at = (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+        let request = Request {
+            action: Action::Scroll { at, steps },
+            shot: shot.id,
+            reason: String::new(),
+        };
+        act::run_unseen(&self.guard, ticket, &request)
     }
 
     /// One action, on the newest picture, with every check.
@@ -200,7 +353,7 @@ impl Instant {
                 }
                 return Ok(self.closed(ticket, &ids, done));
             }
-            Command::Say(_) | Command::File(_) => {}
+            Command::Say(_) | Command::File(_) | Command::Repeat(_) | Command::Continue => {}
         }
         Ok(done)
     }
@@ -372,3 +525,11 @@ impl Instant {
 
 #[cfg(test)]
 mod tests;
+
+fn plural(times: u32) -> String {
+    if times == 1 {
+        "1 time".into()
+    } else {
+        format!("{times} times")
+    }
+}

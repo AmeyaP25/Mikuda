@@ -180,6 +180,7 @@ The question shows in a small black box beside what will be clicked, with a ring
 - If a model asks for the same action **4 times in a row**, refuse the 4th and tell it to try something else.
 - Clicks closer than 0.8% of the screen count as the same.
 - Looking and waiting do not count. A new request starts from zero.
+- **[new, Repeat mode, 2026-12-20]** A repeat the user asked for ("scroll down every 20 seconds") is no circle: each round counts as a new request. Only scrolling and keys that move around (arrows, Page Up and Down, Home, End, Space, a letter or digit alone) are repeated; anything that could send, delete or close is refused before anything happens. Each round checks first that the same app is in front, and stops if not. At most every 2 s, 200 times or 1 hour unless the user says more, never more than 2,000 times or 8 hours. The user's hand pauses it and Esc twice stops it, as all work; "continue", said or typed, goes on from where it was, and Esc twice forgets it.
 
 ## 10. Time limits
 
