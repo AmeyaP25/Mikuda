@@ -1,6 +1,6 @@
 # Photoshop Expert: start here
 
-Written 2026-12-20, so any new chat on any computer can go on from here. **Nothing is built yet.**
+Written 2026-12-20, so any new chat on any computer can go on from here. **State: section 5.** The code is in [mikuda-skills](https://github.com/ferdousmikdad/mikuda-skills).
 
 ## 1. In one minute
 
@@ -48,7 +48,7 @@ Do one step, show the user how to try it, update this table, stop.
 
 | # | Step | Done when | Status |
 |---|---|---|---|
-| P1 | Plugin with the first commands and its own test page | Every command works on a blank document in real Photoshop | ⬜ |
+| P1 | Plugin with the first commands and its own test page | Every command works on a blank document in real Photoshop | 🟨 built, not yet tried in real Photoshop |
 | P2 | Expert guide and the recipes for banner 1 | The plan for banner 1 reads right to the user | ⬜ |
 | P3 | Connection to Mikuda, and Test | Test shows a tick for every part; Stop works in the middle | ⬜ |
 | P4 | Make banner 1, timed | The user says it is good; times are in section 7 | ⬜ |
@@ -85,3 +85,4 @@ Say "faster" or "better" only after this is filled.
 |---|---|
 | 2026-12-20 | Idea, search and plan written. Nothing built. The Mac used has Photoshop 2025 |
 | 2026-12-20 | The user showed five more banners and set the goal: beat everyone. Added `quality.md` |
+| 2026-12-20 | P1: the plugin's 25 commands, plans with Stop, and the Test page are written. 12 unit tests pass with a pretend Photoshop. **Not tried in real Photoshop:** the script version (`node tools/live.js`) opened Photoshop 26.5, which showed a box and was closed before the test ran. The panel was not loaded either: the UXP Developer Tool is not on this Mac |

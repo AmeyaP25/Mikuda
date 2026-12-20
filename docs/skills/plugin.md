@@ -1,6 +1,6 @@
 # The Photoshop plugin
 
-**Status:** not built. Lines marked **[check]** are beliefs to test in real Photoshop first.
+**Status:** the commands are written, not yet tried in real Photoshop. The connection is not built. Lines marked **[check]** are beliefs to test in real Photoshop first.
 
 ## 1. What it is
 
