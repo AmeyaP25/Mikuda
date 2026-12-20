@@ -204,6 +204,10 @@ impl System for Windows {
         media::now_playing(cover)
     }
 
+    fn media(&self, key: crate::system::Media) -> bool {
+        media::press(key)
+    }
+
     fn can_hear_playing(&self) -> bool {
         true
     }

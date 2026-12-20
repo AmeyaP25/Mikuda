@@ -733,6 +733,7 @@ fn a_song_shows_on_the_bar_while_mikuda_dances_and_work_comes_first() {
             artist: "Band".into(),
             cover: None,
             paused: false,
+            at: None,
         });
     }
     // The sound is looked at beside the window thread, every 2 s.
@@ -754,6 +755,36 @@ fn a_song_shows_on_the_bar_while_mikuda_dances_and_work_comes_first() {
     assert!(matches!(rig.ui.fun, Some(Fun::Music | Fun::Dance)));
     let (_, bar) = rig.ui.drawn_bar.as_ref().unwrap();
     assert!(bar.buttons.is_empty(), "a song has nothing to stop");
+
+    // With the mouse on it, it opens into a player; pause goes to the app.
+    let middle = bar.area.middle();
+    rig.desk.world().pointer = middle;
+    rig.pass(ms(1));
+    rig.pass(ms(1));
+    let (words, player) = rig.ui.drawn_bar.clone().unwrap();
+    assert_eq!(words.kind, Kind::Player);
+    let pause = player
+        .buttons
+        .iter()
+        .find(|(button, _)| *button == Button::PlayPause)
+        .unwrap()
+        .1
+        .middle();
+    rig.click_at(pause, Whose::User);
+    for _ in 0..200 {
+        if !rig.desk.world().media_pressed.is_empty() {
+            break;
+        }
+        thread::sleep(ms(5));
+    }
+    assert_eq!(
+        rig.desk.world().media_pressed,
+        [crate::system::Media::PlayPause]
+    );
+    // A click Mikuda sent does nothing.
+    rig.click_at(pause, Whose::Mikuda);
+    thread::sleep(ms(50));
+    assert_eq!(rig.desk.world().media_pressed.len(), 1);
 
     // Work hides the song and the dance at once.
     let _ticket = rig.work();

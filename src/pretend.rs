@@ -121,6 +121,8 @@ pub struct World {
     pub others_playing: bool,
     /// The song it plays, as the system tells it.
     pub now_playing: Option<crate::system::Playing>,
+    /// The player's buttons pressed.
+    pub media_pressed: Vec<crate::system::Media>,
     /// What the PC plays, in pieces, given when it is heard.
     pub played: Vec<Vec<f32>>,
     /// How often the PC's sound was heard.
@@ -248,6 +250,7 @@ impl Pretend {
             opened_microphone_settings: 0,
             others_playing: false,
             now_playing: None,
+            media_pressed: Vec::new(),
             played: Vec::new(),
             heard_playing: 0,
             checking: false,
@@ -508,6 +511,11 @@ impl System for Pretend {
 
     fn others_playing(&self) -> bool {
         self.world().others_playing
+    }
+
+    fn media(&self, key: crate::system::Media) -> bool {
+        self.world().media_pressed.push(key);
+        true
     }
 
     fn now_playing(&self, cover: bool) -> Option<crate::system::Playing> {

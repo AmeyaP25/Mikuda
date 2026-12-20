@@ -47,7 +47,7 @@ fn view(mood: Mood, at: (i32, i32), s: f32, time: Duration) -> View {
         typed: String::new(),
         resume: false,
         beat: 0,
-        cover: None,
+        song: None,
     };
     match mood {
         Mood::Idle => {}
@@ -271,7 +271,14 @@ fn music_sheet(writer: &mut Writer) -> Option<Pixmap> {
             );
         }
     }
-    let cover = Some(super::song::Cover(std::sync::Arc::new(art)));
+    let song = Some(super::song::Song {
+        title: "Paper Lanterns".into(),
+        artist: "The Night Market".into(),
+        cover: Some(super::song::Cover(std::sync::Arc::new(art))),
+        paused: false,
+        at: Some((Duration::from_secs(84), Duration::from_secs(175))),
+        found: Duration::ZERO,
+    });
     let words = Words {
         kind: Kind::Music,
         mood: Mood::Idle,
@@ -280,12 +287,17 @@ fn music_sheet(writer: &mut Writer) -> Option<Pixmap> {
         typed: String::new(),
         resume: false,
         beat: 300,
-        cover,
+        song,
     };
-    let (width, height) = (px(520.0), px(190.0));
-    let mut sheet = Pixmap::new(width as u32 * 2, height as u32 * 2)?;
+    let (width, height) = (px(520.0), px(300.0));
+    let mut sheet = Pixmap::new(width as u32 * 2, height as u32 * 4)?;
     for (column, shade) in [(14, 15, 18), (236, 238, 242)].into_iter().enumerate() {
-        for row in 0..2 {
+        for row in 0..4 {
+            let kind = if row < 2 { Kind::Music } else { Kind::Player };
+            let words = Words {
+                kind,
+                ..words.clone()
+            };
             let free = Rect {
                 x: column as i32 * width,
                 y: row * height,
@@ -303,9 +315,9 @@ fn music_sheet(writer: &mut Writer) -> Option<Pixmap> {
                 sway: 4,
                 ..Face::default()
             };
-            if row == 0 {
+            if row % 2 == 0 {
                 let at = (free.x + (width - px(layout::ROOM.0)) / 2, free.y + px(20.0));
-                let place = layout::bar(Kind::Music, wide, false, at, free, s, None);
+                let place = layout::bar(kind, wide, false, at, free, s, None);
                 let bar = draw::bar(Some(writer), &words, &place, s)?;
                 put(&mut sheet, &bar, (place.area.x, place.area.y));
                 let room = layout::room(at, s);
@@ -314,7 +326,7 @@ fn music_sheet(writer: &mut Writer) -> Option<Pixmap> {
                 character(&mut body, centre, layout::CLOUD * s, Mood::Idle, face, s);
                 put(&mut sheet, &body, at);
             } else {
-                let place = layout::notch(Some(Kind::Music), wide, false, free, s, None);
+                let place = layout::notch(Some(kind), wide, false, free, s, None);
                 let mut bar = draw::bar(Some(writer), &words, &place, s)?;
                 draw::notch_face(&mut bar, &place, Mood::Idle, face, s);
                 put(&mut sheet, &bar, (place.area.x, place.area.y));
@@ -361,7 +373,7 @@ fn notch_sheet(writer: &mut Writer) -> Option<Pixmap> {
                 typed: String::new(),
                 resume: false,
                 beat: 0,
-                cover: None,
+                song: None,
             };
             let mut bar = draw::bar(Some(writer), words.as_ref().unwrap_or(&empty), &place, s)?;
             let face = Face {

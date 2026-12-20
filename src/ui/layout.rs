@@ -30,6 +30,9 @@ pub const COVER: f32 = 36.0;
 pub const SOUND_BARS: f32 = 34.0;
 /// A song's bar is never narrower than this, so it looks like a player.
 const MUSIC_LEAST: f32 = 250.0;
+/// The player: its size, and where its buttons are from its top.
+pub const PLAYER: (f32, f32) = (340.0, 150.0);
+const PLAYER_BUTTONS: f32 = 108.0;
 /// The first place is in the middle at the top, where a notch would be, this
 /// far down.
 const FIRST_DOWN: f32 = 12.0;
@@ -67,6 +70,8 @@ pub enum Kind {
     Reply,
     /// The song another app plays: its cover, its name and moving bars.
     Music,
+    /// The same song opened into a player, while the mouse is on it.
+    Player,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -76,6 +81,10 @@ pub enum Button {
     Cancel,
     Confirm,
     Close,
+    /// The player's buttons.
+    Previous,
+    PlayPause,
+    Next,
 }
 
 fn px(points: f32, scale: f32) -> i32 {
@@ -132,6 +141,10 @@ pub fn bar(
     scale: f32,
     held: Option<i32>,
 ) -> Bar {
+    if kind == Kind::Player {
+        let below = at.1 + px(BAR_TOP, scale);
+        return player(at.0 + px(CENTRE.0, scale), below, at.1, free, scale);
+    }
     let widest = match kind {
         Kind::Asking => WIDEST_ASKING,
         Kind::Message => WIDEST_MESSAGE,
@@ -207,6 +220,18 @@ pub fn notch(
             }),
         };
     };
+    if kind == Kind::Player {
+        let mut player = player(middle, free.y, free.y, free, scale);
+        // Mikuda dances in its top right corner.
+        let side = px(NOTCH_FACE, scale);
+        player.face = Some(Rect {
+            x: player.area.x + player.area.width - side - px(NOTCH_EDGE, scale),
+            y: player.area.y + px(6.0, scale),
+            width: side,
+            height: side,
+        });
+        return player;
+    }
     let face = px(NOTCH_EDGE + NOTCH_FACE + NOTCH_GAP, scale);
     // As the bar, with the face where its first edge was.
     let mut bar = bar(
@@ -225,6 +250,44 @@ pub fn notch(
         height: px(NOTCH_FACE, scale),
     });
     bar
+}
+
+/// The player, in the middle at `middle`, its top at `top`. If it does not
+/// fit below, it goes above `above`.
+fn player(middle: i32, top: i32, above: i32, free: Rect, scale: f32) -> Bar {
+    let (width, height) = (px(PLAYER.0, scale), px(PLAYER.1, scale));
+    let width = width.min(free.width);
+    let bottom = free.y + free.height;
+    let top = if top + height > bottom {
+        (above - height).max(free.y)
+    } else {
+        top
+    };
+    let area = Rect {
+        x: (middle - width / 2)
+            .min(free.x + free.width - width)
+            .max(free.x),
+        y: top,
+        width,
+        height,
+    };
+    let side = px(36.0, scale);
+    let centre = area.x + width / 2;
+    let place = |offset: f32| Rect {
+        x: centre + px(offset, scale) - side / 2,
+        y: area.y + px(PLAYER_BUTTONS, scale),
+        width: side,
+        height: side,
+    };
+    Bar {
+        area,
+        buttons: vec![
+            (Button::Previous, place(-66.0)),
+            (Button::PlayPause, place(0.0)),
+            (Button::Next, place(66.0)),
+        ],
+        face: None,
+    }
 }
 
 fn buttons(kind: Kind, resume: bool, area: Rect, scale: f32) -> Vec<(Button, Rect)> {
@@ -456,6 +519,30 @@ mod tests {
             let short = notch(Some(Kind::Busy), 60.0, false, free, scale, None).area;
             let long = notch(Some(Kind::Busy), 100.0, false, free, scale, None).area;
             assert_eq!(long.width - short.width, 40);
+        }
+    }
+
+    #[test]
+    fn the_player_fits_the_screen_with_its_buttons_apart() {
+        let free = screen();
+        for scale in [1.0, 1.5, 2.0] {
+            for at in [(800, 300), (0, 0), (1800, 950)] {
+                let at = keep_inside(at, free, scale);
+                let player = bar(Kind::Player, 0.0, false, at, free, scale, Some(5));
+                assert!(inside(player.area, free), "{at:?} {scale}");
+                assert_eq!(player.buttons.len(), 3);
+                for (i, (_, a)) in player.buttons.iter().enumerate() {
+                    assert!(inside(*a, player.area));
+                    for (_, b) in &player.buttons[i + 1..] {
+                        assert!(!touching(*a, *b));
+                    }
+                }
+            }
+            let hung = notch(Some(Kind::Player), 0.0, false, free, scale, None);
+            assert_eq!(hung.area.y, free.y);
+            let face = hung.face.unwrap();
+            assert!(inside(face, hung.area));
+            assert!(hung.buttons.iter().all(|(_, b)| !touching(*b, face)));
         }
     }
 

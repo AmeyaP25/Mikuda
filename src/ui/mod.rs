@@ -35,7 +35,7 @@ use crate::{
     live,
     screen::{Monitor, Rect},
     settings,
-    system::{Piece, Stage, System, Touch, Typed},
+    system::{Media, Piece, Stage, System, Touch, Typed},
     voice::mouth::Mouth,
     window::story::{Story, Who},
 };
@@ -871,6 +871,25 @@ impl Ui {
     fn press(&mut self, button: Button, question: Option<u64>) {
         let now = self.system.now();
         match button {
+            // The song's player: only ever the user's own click (`touch`
+            // takes no other). It goes to the app that plays, not through
+            // the mouse or keyboard, so it waits for nothing here.
+            Button::Previous | Button::PlayPause | Button::Next => {
+                let key = match button {
+                    Button::Previous => Media::Previous,
+                    Button::Next => Media::Next,
+                    _ => Media::PlayPause,
+                };
+                let (system, sound) = (self.system.clone(), self.sound.clone());
+                let _ = std::thread::Builder::new()
+                    .name("player".into())
+                    .spawn(move || {
+                        system.media(key);
+                        // Then show what it does now.
+                        std::thread::sleep(Duration::from_millis(300));
+                        sound.look(&*system);
+                    });
+            }
             Button::Stop => {
                 self.stop_typing(false);
                 self.note = None;
@@ -1080,7 +1099,7 @@ impl Ui {
             typed: String::new(),
             resume: false,
             beat: (now.as_millis() % 1100 * 1000 / 1100) as u16,
-            cover: None,
+            song: None,
         };
         let at_work = matches!(snapshot.state, State::Running);
         // Where a small box goes, and the one that is there.
@@ -1146,11 +1165,19 @@ impl Ui {
                 }
                 Mood::Idle => match song {
                     // The song another app plays, while Mikuda dances to it.
-                    Some(song) => {
-                        words.kind = Kind::Music;
-                        words.main = song.title;
-                        words.cover = song.cover;
-                        words.beat = if song.paused {
+                    Some(mut song) => {
+                        // It opens into a player while the mouse is on it.
+                        words.kind = if self.over_bar || self.hover {
+                            Kind::Player
+                        } else {
+                            Kind::Music
+                        };
+                        words.main = song.title.clone();
+                        song.at = song.time(now);
+                        song.found = now;
+                        let paused = song.paused;
+                        words.song = Some(song);
+                        words.beat = if paused {
                             250
                         } else {
                             (now.as_millis() % 1600 * 1000 / 1600) as u16
@@ -1223,7 +1250,9 @@ impl Ui {
             }
         };
         // Only thinking moves the dots, so nothing else is redrawn for them.
-        if words.kind != Kind::Music && (mood != Mood::Thinking || words.kind != Kind::Busy) {
+        if !matches!(words.kind, Kind::Music | Kind::Player)
+            && (mood != Mood::Thinking || words.kind != Kind::Busy)
+        {
             words.beat = 0;
         }
         // In Background the bar always says where Mikuda is, and no cursor of
@@ -1446,7 +1475,7 @@ impl Ui {
                 typed: String::new(),
                 resume: false,
                 beat: 0,
-                cover: None,
+                song: None,
             };
             let words = view.words.as_ref().unwrap_or(&empty);
             self.notch_drawn = draw::bar(self.writer.as_mut(), words, &place, s)
@@ -1769,7 +1798,7 @@ impl Sound {
                 } else {
                     system.now_playing(true).unwrap_or(playing)
                 };
-                Song::new(playing, before.as_ref())
+                Song::new(playing, before.as_ref(), system.now())
             });
         *self.song.lock().unwrap_or_else(|e| e.into_inner()) = song;
     }

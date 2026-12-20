@@ -1,6 +1,6 @@
 //! The song another app plays, made ready to show: its name and a small,
 //! square cover. Only shown on this PC, never sent anywhere.
-use std::{fmt, sync::Arc};
+use std::{fmt, sync::Arc, time::Duration};
 
 use image::imageops::FilterType;
 use tiny_skia::{ColorU8, Pixmap};
@@ -33,12 +33,15 @@ pub struct Song {
     pub artist: String,
     pub cover: Option<Cover>,
     pub paused: bool,
+    /// Where it was and how long it is, and when that was found.
+    pub at: Option<(Duration, Duration)>,
+    pub found: Duration,
 }
 
 impl Song {
     /// From what the system said. `before` is the last song: its cover is
     /// kept when it is the same song, so the picture is read only once.
-    pub fn new(playing: Playing, before: Option<&Song>) -> Self {
+    pub fn new(playing: Playing, before: Option<&Song>, now: Duration) -> Self {
         let same = before.filter(|b| b.title == playing.title && b.artist == playing.artist);
         let cover = match (playing.cover.as_deref(), same) {
             (Some(bytes), _) => cover(bytes),
@@ -50,7 +53,20 @@ impl Song {
             artist: playing.artist,
             cover,
             paused: playing.paused,
+            at: playing.at,
+            found: now,
         }
+    }
+
+    /// Where it is `now`, and how long it is: it goes on while it plays.
+    pub fn time(&self, now: Duration) -> Option<(Duration, Duration)> {
+        let (at, length) = self.at?;
+        let gone = if self.paused {
+            Duration::ZERO
+        } else {
+            now.saturating_sub(self.found)
+        };
+        Some(((at + gone).min(length), length))
     }
 
     /// Whether this is the same song as `playing`, so its cover need not be
@@ -103,13 +119,31 @@ mod tests {
             artist: "Band".into(),
             cover: cover.then(|| png(64, 64)),
             paused: false,
+            at: Some((Duration::from_secs(84), Duration::from_secs(175))),
         };
-        let first = Song::new(playing("Paper Lanterns", true), None);
+        let first = Song::new(
+            playing("Paper Lanterns", true),
+            None,
+            Duration::from_secs(10),
+        );
         assert!(first.cover.is_some());
-        let again = Song::new(playing("Paper Lanterns", false), Some(&first));
+        let again = Song::new(
+            playing("Paper Lanterns", false),
+            Some(&first),
+            Duration::ZERO,
+        );
         assert_eq!(again.cover, first.cover);
-        let next = Song::new(playing("Another", false), Some(&first));
+        let next = Song::new(playing("Another", false), Some(&first), Duration::ZERO);
         assert!(next.cover.is_none());
         assert!(first.same("Paper Lanterns", "Band"));
+        // It goes on while it plays, and stops at its end.
+        let secs = Duration::from_secs;
+        assert_eq!(first.time(secs(16)), Some((secs(90), secs(175))));
+        assert_eq!(first.time(secs(999)), Some((secs(175), secs(175))));
+        let paused = Song {
+            paused: true,
+            ..first.clone()
+        };
+        assert_eq!(paused.time(secs(16)), Some((secs(84), secs(175))));
     }
 }

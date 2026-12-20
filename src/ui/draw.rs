@@ -13,7 +13,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::{
     layout::{self, Button, Kind},
-    song::Cover,
+    song::{Cover, Song},
     wording,
 };
 use crate::{
@@ -204,8 +204,8 @@ pub struct Words {
     pub resume: bool,
     /// Where the jumping dots or the sound bars are, in thousandths.
     pub beat: u16,
-    /// A song's cover, for music.
-    pub cover: Option<Cover>,
+    /// The song, for music and the player.
+    pub song: Option<Song>,
 }
 
 impl Words {
@@ -226,6 +226,9 @@ pub fn bar(
     bar: &layout::Bar,
     s: f32,
 ) -> Option<Pixmap> {
+    if words.kind == Kind::Player {
+        return player(writer, words, bar, s);
+    }
     let (w, h) = (bar.area.width as f32, bar.area.height as f32);
     let mut pixels = Pixmap::new(bar.area.width as u32, bar.area.height as u32)?;
     let corner = 22.0 * s;
@@ -253,8 +256,9 @@ pub fn bar(
         let radius = 14.0 * s;
         cover(
             &mut pixels,
-            words.cover.as_ref(),
+            words.song.as_ref().and_then(|song| song.cover.as_ref()),
             (left + radius - 4.0 * s, row),
+            radius,
             radius,
         );
         left += layout::COVER * s - 4.0 * s;
@@ -301,7 +305,7 @@ pub fn bar(
             Button::Resume => (CREAM, DARK, wording::RESUME),
             Button::Confirm => (CREAM, DARK, wording::CONFIRM),
             Button::Cancel => (RAISED, MAIN, wording::CANCEL),
-            Button::Close => continue,
+            Button::Close | Button::Previous | Button::PlayPause | Button::Next => continue,
         };
         fill(&mut pixels, round(x, y, bw, bh, 14.0 * s), back);
         if let Some(writer) = writer.as_deref_mut() {
@@ -408,9 +412,19 @@ pub fn notch_face(pixels: &mut Pixmap, bar: &layout::Bar, mood: Mood, face: Face
     character(pixels, centre, cloud, mood, face, small);
 }
 
-/// A song's cover in a circle, or a note on blue when there is none.
-fn cover(pixels: &mut Pixmap, cover: Option<&Cover>, middle: (f32, f32), radius: f32) {
-    let circle = PathBuilder::from_circle(middle.0, middle.1, radius);
+/// A song's cover, `radius` from its middle to its sides, with round corners
+/// (a circle when `corner` is `radius`), or a note on blue when there is none.
+fn cover(pixels: &mut Pixmap, cover: Option<&Cover>, middle: (f32, f32), radius: f32, corner: f32) {
+    let shape = || {
+        round(
+            middle.0 - radius,
+            middle.1 - radius,
+            2.0 * radius,
+            2.0 * radius,
+            corner,
+        )
+    };
+    let circle = shape();
     let Some(Cover(picture)) = cover else {
         fill(pixels, circle, BLUE);
         let mut note = PathBuilder::new();
@@ -448,12 +462,171 @@ fn cover(pixels: &mut Pixmap, cover: Option<&Cover>, middle: (f32, f32), radius:
         Transform::identity(),
         None,
     );
+    line(pixels, shape(), Color::rgba(255, 255, 255, 40), 1.0);
+}
+
+/// "1:24", or "1:02:05" for something long.
+fn clock(time: std::time::Duration) -> String {
+    let all = time.as_secs();
+    let (hours, minutes, seconds) = (all / 3600, all / 60 % 60, all % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// The song opened into a player: cover, name, artist, where it is, and back,
+/// play or pause, and next. In the notch the small face is in its corner.
+fn player(writer: Option<&mut Writer>, words: &Words, bar: &layout::Bar, s: f32) -> Option<Pixmap> {
+    let (w, h) = (bar.area.width as f32, bar.area.height as f32);
+    let mut pixels = Pixmap::new(bar.area.width as u32, bar.area.height as u32)?;
+    let corner = 26.0 * s;
+    let edge = 1.25 * s;
+    let shape = if bar.face.is_some() { hanging } else { round };
+    fill(&mut pixels, shape(0.0, 0.0, w, h, corner), GLASS);
     line(
-        pixels,
-        PathBuilder::from_circle(middle.0, middle.1, radius),
-        Color::rgba(255, 255, 255, 40),
-        1.0,
+        &mut pixels,
+        shape(edge / 2.0, edge / 2.0, w - edge, h - edge, corner - edge),
+        EDGE,
+        edge,
     );
+    let song = words.song.as_ref();
+    let pad = 16.0 * s;
+    let side = 64.0 * s;
+    cover(
+        &mut pixels,
+        song.and_then(|song| song.cover.as_ref()),
+        (pad + side / 2.0, pad + side / 2.0),
+        side / 2.0,
+        12.0 * s,
+    );
+    // The face, or else the moving bars, in the top right corner.
+    let corner_room = 48.0 * s;
+    if bar.face.is_none() {
+        sound_bars(&mut pixels, (w - pad, pad + 10.0 * s), words.beat, s);
+    }
+    let paused = song.is_some_and(|song| song.paused);
+    for (button, place) in &bar.buttons {
+        let (x, y) = ((place.x - bar.area.x) as f32, (place.y - bar.area.y) as f32);
+        let (bw, bh) = (place.width as f32, place.height as f32);
+        let middle = (x + bw / 2.0, y + bh / 2.0);
+        let triangle = |pixels: &mut Pixmap, tip: f32, back: f32, half: f32| {
+            let mut path = PathBuilder::new();
+            path.move_to(middle.0 + tip, middle.1);
+            path.line_to(middle.0 + back, middle.1 - half);
+            path.line_to(middle.0 + back, middle.1 + half);
+            path.close();
+            fill(pixels, path.finish(), MAIN);
+        };
+        let u = 5.0 * s;
+        match button {
+            Button::PlayPause => {
+                fill(
+                    &mut pixels,
+                    PathBuilder::from_circle(middle.0, middle.1, bw / 2.0),
+                    CREAM,
+                );
+                if paused {
+                    let mut path = PathBuilder::new();
+                    path.move_to(middle.0 + 1.6 * u, middle.1);
+                    path.line_to(middle.0 - 1.0 * u, middle.1 - 1.6 * u);
+                    path.line_to(middle.0 - 1.0 * u, middle.1 + 1.6 * u);
+                    path.close();
+                    fill(&mut pixels, path.finish(), DARK);
+                } else {
+                    for dx in [-0.75, 0.75] {
+                        let bar_x = middle.0 + dx * u - 0.4 * u;
+                        fill(
+                            &mut pixels,
+                            round(bar_x, middle.1 - 1.4 * u, 0.8 * u, 2.8 * u, 0.3 * u),
+                            DARK,
+                        );
+                    }
+                }
+            }
+            Button::Previous => {
+                triangle(&mut pixels, -1.8 * u, 0.0, 1.1 * u);
+                triangle(&mut pixels, 0.0, 1.8 * u, 1.1 * u);
+            }
+            Button::Next => {
+                triangle(&mut pixels, 1.8 * u, 0.0, 1.1 * u);
+                triangle(&mut pixels, 0.0, -1.8 * u, 1.1 * u);
+            }
+            _ => {}
+        }
+    }
+    // Where the song is.
+    let line_y = 92.0 * s;
+    let (from, to) = (pad + 40.0 * s, w - pad - 44.0 * s);
+    fill(
+        &mut pixels,
+        round(from, line_y - 2.0 * s, to - from, 4.0 * s, 2.0 * s),
+        RAISED,
+    );
+    let time = song.and_then(|song| song.at);
+    if let Some((at, length)) = time {
+        let part = (at.as_secs_f32() / length.as_secs_f32().max(1.0)).clamp(0.0, 1.0);
+        fill(
+            &mut pixels,
+            round(from, line_y - 2.0 * s, (to - from) * part, 4.0 * s, 2.0 * s),
+            QUIET,
+        );
+    }
+    let Some(writer) = writer else {
+        return Some(pixels);
+    };
+    let text_left = pad + side + 14.0 * s;
+    let room = w - text_left - corner_room;
+    writer.write(
+        &mut pixels,
+        &words.main,
+        (text_left, pad + 6.0 * s),
+        room,
+        1,
+        16.0 * s,
+        MAIN,
+        true,
+    );
+    if let Some(song) = song {
+        writer.write(
+            &mut pixels,
+            &song.artist,
+            (text_left, pad + 30.0 * s),
+            room,
+            1,
+            13.0 * s,
+            QUIET,
+            false,
+        );
+    }
+    if let Some((at, length)) = time {
+        let size = 12.0 * s;
+        let top = line_y - 8.5 * s;
+        writer.write(
+            &mut pixels,
+            &clock(at),
+            (pad, top),
+            40.0 * s,
+            1,
+            size,
+            QUIET,
+            false,
+        );
+        let left = format!("-{}", clock(length.saturating_sub(at)));
+        let wide = writer.width(&left, size, false);
+        writer.write(
+            &mut pixels,
+            &left,
+            (w - pad - wide, top),
+            wide + 2.0,
+            1,
+            size,
+            QUIET,
+            false,
+        );
+    }
+    Some(pixels)
 }
 
 /// Five bars that move like music, their right end at `end`.

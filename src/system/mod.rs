@@ -170,6 +170,16 @@ pub struct Playing {
     /// Its cover as the app gives it, PNG or JPEG.
     pub cover: Option<Vec<u8>>,
     pub paused: bool,
+    /// Where it is now, and how long it is.
+    pub at: Option<(Duration, Duration)>,
+}
+
+/// A button of the song's player. Only ever pressed by the user's own click.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Media {
+    Previous,
+    PlayPause,
+    Next,
 }
 
 /// What the user did in the text box.
@@ -382,6 +392,11 @@ pub trait System: Send + Sync {
     /// be told.
     fn now_playing(&self, _cover: bool) -> Option<Playing> {
         None
+    }
+    /// Press a button of the song's player. Only for the user's own click on
+    /// Mikuda's player. False where it cannot be done.
+    fn media(&self, _key: Media) -> bool {
+        false
     }
     /// Whether `hear_playing` is built here.
     fn can_hear_playing(&self) -> bool {
