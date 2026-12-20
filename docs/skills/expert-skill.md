@@ -68,7 +68,7 @@ Fonts: a wide extra-bold such as Syne or Unbounded for the title, Poppins for th
 **What makes it work:** one colour, a huge title, and a person who breaks the line between white and purple.
 **The original wrote `WE"RE`.** Write "WE'RE".
 
-## 6. Test banner 2: "Portfolio" (later, harder)
+## 6. Test banner 7: "Portfolio" (later, harder)
 
 For 1080 x 1920, white background.
 

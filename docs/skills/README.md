@@ -19,6 +19,7 @@ The user shows a banner and says "make one like this". Mikuda studies it, plans 
 |---|---|
 | [plugin.md](plugin.md) | The plugin: commands, connection, safety |
 | [expert-skill.md](expert-skill.md) | How to study a banner, the recipes, and both test banners |
+| [quality.md](quality.md) | The goal, the score, all 7 test banners in order, and natural-looking photos |
 | [install.md](install.md) | The new repo, the Skills tab, downloads and the Test button |
 
 Also read `docs/describe/safety.md` (12f), `docs/describe/skills.md`, and phase 12 in `docs/describe/plans/roadmap.md`. This is S6 there, made bigger.
@@ -29,7 +30,7 @@ Also read `docs/describe/safety.md` (12f), `docs/describe/skills.md`, and phase 
 2. **Our own plugin**, powerful, and ours to change at any time.
 3. **A separate repo, `mikuda-skills`.** The main Mikuda is for everyone; who needs a skill gets it from there.
 4. **In the Skills tab:** a Photoshop Expert button gets the skill; below it, a guide with a button for the plugin, step by step; at the end a Test button.
-5. The goal is to do what an expert Photoshop user can do, and to be early.
+5. The goal is to do what an expert Photoshop user can do, to be early, and to be the best there is, as **instructor and tool** ([quality.md](quality.md)).
 
 ## 4. Suggested, not yet confirmed by the user
 
@@ -38,6 +39,8 @@ Also read `docs/describe/safety.md` (12f), `docs/describe/skills.md`, and phase 
 - Downloads are signed and checked; only our own repo at first.
 - The small Photoshop guide stays in the main Mikuda. Expert replaces it when installed.
 - The folder is `mikuda-skills`, beside this one.
+- AI-made scenes when no photo fits, asking first each time.
+- The score and the test order in `quality.md`.
 
 ## 5. Build order
 
@@ -49,7 +52,7 @@ Do one step, show the user how to try it, update this table, stop.
 | P2 | Expert guide and the recipes for banner 1 | The plan for banner 1 reads right to the user | ⬜ |
 | P3 | Connection to Mikuda, and Test | Test shows a tick for every part; Stop works in the middle | ⬜ |
 | P4 | Make banner 1, timed | The user says it is good; times are in section 7 | ⬜ |
-| P5 | Banner 2, then 3D, gold, neon and glass text | The user says each is good | ⬜ |
+| P5 | The other test banners, in the order of `quality.md`, then 3D, gold, neon and glass text | The first three pass the score | ⬜ |
 | P6 | Get, Update and Remove in the Skills tab; the public repo | A fresh Mikuda gets it all with no terminal | ⬜ |
 
 **Ask the user before:** creating the GitHub repo, pushing, or publishing a release.
@@ -81,3 +84,4 @@ Say "faster" or "better" only after this is filled.
 | Day | What |
 |---|---|
 | 2026-12-20 | Idea, search and plan written. Nothing built. The Mac used has Photoshop 2025 |
+| 2026-12-20 | The user showed five more banners and set the goal: beat everyone. Added `quality.md` |
