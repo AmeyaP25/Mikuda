@@ -345,6 +345,10 @@ pub trait System: Send + Sync {
     fn free_area(&self, monitor: &Monitor) -> Rect {
         monitor.area
     }
+    /// The notch a MacBook's screen really has, where nothing can be seen.
+    fn notch(&self, _monitor: &Monitor) -> Option<Rect> {
+        None
+    }
     /// Where the thing at a place is, if the system knows it quickly.
     fn area_at(&self, _x: i32, _y: i32) -> Option<Rect> {
         None
@@ -512,6 +516,11 @@ pub trait System: Send + Sync {
     /// release names it. None where it is not built.
     fn video_tool(&self) -> Option<&'static str> {
         None
+    }
+    /// Let a program that was downloaded and checked be run. Only a Mac needs
+    /// this.
+    fn make_runnable(&self, _file: &Path) -> Result<(), String> {
+        Ok(())
     }
     /// A sound file as plain sound: one channel, and its rate.
     fn decode_sound(

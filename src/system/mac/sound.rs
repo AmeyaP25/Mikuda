@@ -15,8 +15,10 @@ use std::{
 
 use block2::RcBlock;
 use objc2::{class, msg_send, runtime::Bool};
+use objc2_core_foundation::CFString;
 use objc2_foundation::NSString;
 
+use super::devices;
 use crate::system::{Caught, HEAR_RATE, PIECE};
 
 pub type Queue = *mut c_void;
@@ -39,14 +41,27 @@ pub struct Format {
 impl Format {
     /// One channel of numbers with a point in them.
     pub fn plain(rate: u32) -> Self {
+        Self::floats(rate, 1)
+    }
+
+    pub fn rate(&self) -> u32 {
+        self.rate.round() as u32
+    }
+
+    pub fn channels(&self) -> u32 {
+        self.channels
+    }
+
+    /// The same with more channels, one after the other in each frame.
+    pub fn floats(rate: u32, channels: u32) -> Self {
         Self {
             rate: f64::from(rate),
             kind: four(b"lpcm"),
             flags: FLOAT_PACKED,
-            bytes_in_packet: SAMPLE,
+            bytes_in_packet: SAMPLE * channels,
             frames_in_packet: 1,
-            bytes_in_frame: SAMPLE,
-            channels: 1,
+            bytes_in_frame: SAMPLE * channels,
+            channels,
             bits: 32,
             reserved: 0,
         }
@@ -89,6 +104,7 @@ unsafe extern "C" {
         count: u32,
         packets: *const c_void,
     ) -> Status;
+    fn AudioQueueSetProperty(queue: Queue, what: u32, data: *const c_void, size: u32) -> Status;
     pub fn AudioQueueStart(queue: Queue, at: *const c_void) -> Status;
     pub fn AudioQueueDispose(queue: Queue, now: u8) -> Status;
 }
@@ -226,11 +242,13 @@ impl Drop for Microphone {
     }
 }
 
-pub fn microphone(out: SyncSender<Caught>) -> Box<dyn Send> {
+/// With `device`, the microphone with that id if it is there, else the usual one.
+pub fn microphone(device: Option<&str>, out: SyncSender<Caught>) -> Box<dyn Send> {
+    let device = device.map(str::to_owned);
     let closed = Arc::new(AtomicBool::new(false));
     let over = closed.clone();
     thread::spawn(move || {
-        if !listen(&out, &over) && !over.load(Ordering::Relaxed) {
+        if !listen(device.as_deref(), &out, &over) && !over.load(Ordering::Relaxed) {
             let _ = out.try_send(Caught::Gone);
         }
     });
@@ -249,7 +267,7 @@ struct State {
 }
 
 /// Until `over`. False when the microphone cannot be used.
-fn listen(out: &SyncSender<Caught>, over: &AtomicBool) -> bool {
+fn listen(device: Option<&str>, out: &SyncSender<Caught>, over: &AtomicBool) -> bool {
     if permission() == Permission::NotAsked {
         ask();
         while permission() == Permission::NotAsked {
@@ -270,7 +288,7 @@ fn listen(out: &SyncSender<Caught>, over: &AtomicBool) -> bool {
             last: Instant::now(),
         }),
     };
-    let Some(open) = Open::new(&ours) else {
+    let Some(open) = Open::new(device, &ours) else {
         return false;
     };
     let mut fine = true;
@@ -295,7 +313,7 @@ struct Open<'a> {
 }
 
 impl<'a> Open<'a> {
-    fn new(ours: &'a Ours) -> Option<Self> {
+    fn new(device: Option<&str>, ours: &'a Ours) -> Option<Self> {
         let format = Format::plain(HEAR_RATE);
         let mut queue = ptr::null_mut();
         // SAFETY: `ours` lives longer than the queue, which is ended in
@@ -315,6 +333,9 @@ impl<'a> Open<'a> {
             return None;
         }
         let open = Self { queue, _ours: ours };
+        if let Some(device) = device {
+            choose(queue, device);
+        }
         for _ in 0..BUFFERS {
             let mut buffer = ptr::null_mut();
             // SAFETY: the queue is live, and the buffer is its own.
@@ -337,6 +358,26 @@ impl Drop for Open<'_> {
         // frees the buffers.
         unsafe { AudioQueueDispose(self.queue, 1) };
     }
+}
+
+/// Use this microphone. One that is gone changes nothing: the queue stays on
+/// the usual one.
+fn choose(queue: Queue, device: &str) {
+    if !devices::microphones().iter().any(|(id, _)| id == device) {
+        return;
+    }
+    let device = CFString::from_str(device);
+    let device: *const CFString = &*device;
+    // SAFETY: the queue is live; the value is one text object, which lives
+    // through the call.
+    unsafe {
+        AudioQueueSetProperty(
+            queue,
+            four(b"aqcd"),
+            ptr::from_ref(&device).cast(),
+            size_of::<*const CFString>() as u32,
+        )
+    };
 }
 
 /// macOS filled a buffer.

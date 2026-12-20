@@ -62,6 +62,15 @@ Open windows, selected files, Trash, undo, clock times for reminders, talk key, 
 
 - **Downloads, the local AI engine and its models** are described for Windows and Mac together in [dependencies.md](dependencies.md).
 
-## 7. How to test
+## 7. Sound, songs, files and the notch
+
+- **The Mac's own sound** (`src/system/mac/hear.rs`): ScreenCaptureKit, with the Screen Recording permission. Never the microphone, and never Mikuda's own voice.
+- **Whether another app plays** (`devices.rs`): CoreAudio, macOS 14.2 or newer. It says that an app's sound runs, not how loud it is, so a silent video also counts.
+- **The song** (`song.rs`): macOS gives every app's song only to its own programs. So only **Music and Spotify** are asked, by fixed AppleScript. A song in a browser gets the headphones and the dance, but no name, cover or buttons. macOS asks once for each app, and only after the user clicks a button of the player; before that the bar shows only "Music" or "Spotify". Spotify's cover is only a web address, so it is not fetched.
+- **Watch mode** knows the file of the window in front from the app itself (`AXDocument`). An app that does not say it is noted as an app.
+- **Finding files** looks in the home folder, then on other disks, but not on network shares, USB sticks, opened .dmg files or Time Machine. macOS may ask to allow Desktop, Documents and Downloads.
+- **A real notch**: the face at its left, the words and Stop at its right. A long answer, the player, or words too wide hang below it. Buttons never move away from under the mouse.
+
+## 8. How to test
 
 GitHub can only show that it builds. Someone with a Mac must try: permissions from zero, two screens, takeover by key and mouse, Esc twice, Confirm, typing, voice.

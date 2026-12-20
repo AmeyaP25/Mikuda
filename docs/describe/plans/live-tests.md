@@ -378,3 +378,19 @@ On a computer with Linux. Run `mikuda` from a terminal. "X11" means the login sc
 | 240 | Notch style: ask something short | The answer slides down out of the notch. With Windows animations off it just appears | ⬜ |
 | 241 | Notch style: play a YouTube video full screen (F11 or the full screen button), then ask Mikuda something by its key | The notch is gone while the video fills the screen; it comes back to show the answer, and goes again when quiet. Leaving full screen brings it back | ⬜ |
 | 242 | With two screens: Settings, General, Notch screen, Mouse; move the mouse to the other screen | Within 2 seconds the notch moves to the top of that screen. "Main" keeps it on the main screen | ⬜ |
+
+### The Mac does what Windows does (2026-12-20)
+
+Do 149, 151 and 155 first: Mikuda must open, have its permissions, and pass the control test.
+
+| # | Do | Right when | Result |
+|---|---|---|---|
+| 243 | Mac with two microphones (headphones with one): Settings, Voice, choose the second; speak; take it away and speak; choose "The usual one" | The chosen one hears you; without it the usual one does | ⬜ |
+| 244 | Mac: play a song in Music for 15 s. Put the mouse on the bar and press pause, then Allow when macOS asks; then play, next, back | Headphones and dancing. Before Allow the bar says only "Music", and macOS asks nothing before your click. After it: cover, name, artist, time, and the buttons work | ⬜ |
+| 245 | Mac: the same with a song on YouTube in a browser | Headphones and dancing, but no song name or player, as macOS does not tell it | ⬜ |
+| 246 | Mac: 214 and 215 (a follow-up while a video plays, and while it is paused) | As there. Note how long after the pause the name is still needed | ⬜ |
+| 247 | Mac: 216, 217 and 220 (what is this reel saying). Run `cargo test real_mac_can_be_heard -- --ignored --nocapture` with a video playing first | About 50 pieces a second and "loudest" above 0; then as in those tests. Mikuda's own voice is never heard | ⬜ |
+| 248 | Mac: 193 and 195 with a TextEdit or Pages file, and a PDF in Preview | The file shows with its path, and "open my last project" opens it | ⬜ |
+| 249 | Mac: 197 and 198 (find files, open, delete, undo) | As there, with Finder and the Trash. macOS may ask to allow Desktop, Documents and Downloads | ⬜ |
+| 250 | Mac: 203 to 206 (get yt-dlp, transcript, sound, Esc twice) | As there. macOS lets yt-dlp run with no warning, and nothing is left in Activity Monitor | ⬜ |
+| 251 | MacBook with a real notch: 227 to 229, 234 and 238 in notch style | Nothing hides behind the notch: the face left, words and Stop right, big things below it. Buttons never move from under the mouse | ⬜ |

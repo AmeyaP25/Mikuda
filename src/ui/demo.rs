@@ -383,10 +383,10 @@ fn music_sheet(writer: &mut Writer) -> Option<Pixmap> {
 
 /// The notch in every state, at the top of a dark and a light screen, and
 /// idle with each fun face.
-fn notch_sheet(writer: &mut Writer) -> Option<Pixmap> {
+fn notch_sheet(writer: &mut Writer, real: bool) -> Option<Pixmap> {
     let s = 1.5;
     let px = |points: f32| (points * s) as i32;
-    let (width, height) = (px(720.0), px(70.0));
+    let (width, height) = (px(720.0), px(if real { 90.0 } else { 70.0 }));
     let funs: Vec<(Mood, Option<Fun>)> = STATES
         .iter()
         .map(|mood| (*mood, None))
@@ -409,7 +409,18 @@ fn notch_sheet(writer: &mut Writer) -> Option<Pixmap> {
                 writer.width(&words.main, draw::BAR_WORDS * s, true) + words.more() * s
             });
             let resume = words.as_ref().is_some_and(|words| words.resume);
-            let place = layout::notch(words.as_ref().map(|w| w.kind), wide, resume, free, s, None);
+            let kind = words.as_ref().map(|w| w.kind);
+            let place = if real {
+                let real = Rect {
+                    x: free.x + (width - px(186.0)) / 2,
+                    y: free.y,
+                    width: px(186.0),
+                    height: px(32.0),
+                };
+                layout::around(real, kind, wide, resume, free, s, None)
+            } else {
+                layout::notch(kind, wide, resume, free, s, None)
+            };
             let empty = Words {
                 kind: Kind::Message,
                 mood: *mood,
@@ -428,6 +439,15 @@ fn notch_sheet(writer: &mut Writer) -> Option<Pixmap> {
             };
             draw::notch_face(&mut bar, &place, *mood, face, s);
             put(&mut sheet, &bar, (place.area.x, place.area.y));
+            if real {
+                let mut black = Pixmap::new(px(186.0) as u32, px(32.0) as u32)?;
+                black.fill(Color::BLACK);
+                put(
+                    &mut sheet,
+                    &black,
+                    (free.x + (width - px(186.0)) / 2, free.y),
+                );
+            }
         }
     }
     Some(sheet)
@@ -664,7 +684,13 @@ pub fn pictures(system: &dyn System, folder: &str) -> Result<(), String> {
         .map_err(|_| failed())?;
     println!("Wrote {}", file.display());
     let file = Path::new(folder).join("mikuda-notch.png");
-    notch_sheet(&mut writer)
+    notch_sheet(&mut writer, false)
+        .ok_or_else(failed)?
+        .save_png(&file)
+        .map_err(|_| failed())?;
+    println!("Wrote {}", file.display());
+    let file = Path::new(folder).join("mikuda-real-notch.png");
+    notch_sheet(&mut writer, true)
         .ok_or_else(failed)?
         .save_png(&file)
         .map_err(|_| failed())?;

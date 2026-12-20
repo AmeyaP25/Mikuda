@@ -5,6 +5,7 @@
 use std::{
     collections::BTreeSet,
     ffi::c_void,
+    path::PathBuf,
     ptr::NonNull,
     sync::{Mutex, Once, OnceLock, mpsc},
     thread,
@@ -494,6 +495,27 @@ pub fn in_window(front: &Front) -> Option<Vec<Thing>> {
         reading.inside(&window, listed.area, 0);
         Some(reading.things)
     })
+}
+
+/// The file open in the window in front, as its app gives it. Only its
+/// address: nothing in it is read.
+pub fn open_file() -> Option<PathBuf> {
+    let id = screen::front()?.id;
+    ask(&LISTS, LIST_WAIT, move || {
+        let listed = listed(&id)?;
+        let app = app(listed.pid)?;
+        let window = window(&app, &listed)?;
+        file_at(&text(&*get(&window, "AXDocument")?)?)
+    })
+}
+
+/// The path of an address that begins with `file:`. A page has another one.
+fn file_at(address: &str) -> Option<PathBuf> {
+    if !address.starts_with("file:") {
+        return None;
+    }
+    let path = CFURL::from_string(None, &CFString::from_str(address), None)?.to_file_path()?;
+    path.is_absolute().then_some(path)
 }
 
 /// False if it could not be done.

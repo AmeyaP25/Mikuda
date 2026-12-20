@@ -92,7 +92,10 @@ pub fn download(system: Arc<dyn System>) -> Result<(), String> {
             .read_to_string(&mut list)
             .map_err(|_| "The download broke off. Try again.")?;
         let sum = sum_for(&list, name).ok_or("The release did not list this file.")?;
-        models::grab(&format!("{RELEASE}/{name}"), &to, 0, &sum, stop, tell)
+        models::grab(&format!("{RELEASE}/{name}"), &to, 0, &sum, stop, tell)?;
+        system.make_runnable(&to).inspect_err(|_| {
+            let _ = fs::remove_file(&to);
+        })
     })
 }
 

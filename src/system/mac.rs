@@ -5,7 +5,11 @@ mod allowed;
 mod app_window;
 mod apps;
 mod browser;
+mod decode;
+mod devices;
+mod disks;
 mod files;
+mod hear;
 mod input;
 mod keychain;
 mod library;
@@ -14,6 +18,7 @@ mod room;
 mod screen;
 mod seal;
 mod sign_in;
+mod song;
 mod sound;
 mod speaker;
 mod stage;
@@ -33,8 +38,8 @@ use std::{
 };
 
 use super::{
-    Abilities, Caught, CloseAsked, Files, Front, Launch, LocalEngine, OpenWindow, Shell, Speaker,
-    Stage, System, Thing, Touch, WindowAction, single_file,
+    Abilities, Caught, CloseAsked, Files, Front, Launch, LocalEngine, Media, OpenWindow, Playing,
+    Shell, Speaker, Stage, System, Thing, Touch, WindowAction, single_file,
 };
 use crate::{
     guard::Inbox,
@@ -169,6 +174,10 @@ impl System for Mac {
         screen::free_area(monitor)
     }
 
+    fn notch(&self, monitor: &Monitor) -> Option<Rect> {
+        screen::notch(monitor)
+    }
+
     fn animations(&self) -> bool {
         !objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
     }
@@ -269,9 +278,60 @@ impl System for Mac {
         together::keep(child);
     }
 
-    /// Always the usual microphone: choosing one is not built on a Mac yet.
-    fn microphone(&self, _: Option<&str>, out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
-        Some(sound::microphone(out))
+    fn microphones(&self) -> Vec<(String, String)> {
+        devices::microphones()
+    }
+
+    fn microphone(&self, device: Option<&str>, out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
+        Some(sound::microphone(device, out))
+    }
+
+    fn others_playing(&self) -> bool {
+        devices::others_playing()
+    }
+
+    fn now_playing(&self, cover: bool) -> Option<Playing> {
+        song::now_playing(cover)
+    }
+
+    fn media(&self, key: Media) -> bool {
+        song::press(key)
+    }
+
+    fn can_hear_playing(&self) -> bool {
+        true
+    }
+
+    fn hear_playing(&self, out: SyncSender<Caught>) -> Option<Box<dyn Send>> {
+        Some(hear::playing(out))
+    }
+
+    fn search_folders(&self) -> Vec<PathBuf> {
+        disks::folders()
+    }
+
+    /// The file of the window in front. macOS keeps no list that a program
+    /// may read, but the app itself says which file it has open.
+    fn recent_files(&self) -> Vec<PathBuf> {
+        names::open_file().into_iter().collect()
+    }
+
+    fn video_tool(&self) -> Option<&'static str> {
+        Some("yt-dlp_macos")
+    }
+
+    fn make_runnable(&self, file: &std::path::Path) -> Result<(), String> {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755))
+            .map_err(|_| "macOS did not let me make it a program.".into())
+    }
+
+    fn decode_sound(
+        &self,
+        file: &std::path::Path,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(Vec<f32>, u32), String> {
+        decode::decode(file, stop)
     }
 
     fn speaker(&self) -> Option<Arc<dyn Speaker>> {

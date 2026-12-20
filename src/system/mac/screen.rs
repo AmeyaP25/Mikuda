@@ -179,7 +179,7 @@ fn ready() -> MutexGuard<'static, Vec<Ready>> {
 }
 
 /// The monitor without Mikuda's own windows, and whether it was kept.
-fn filter(monitor: &Monitor) -> Result<(Retained<SCContentFilter>, bool), String> {
+pub fn filter(monitor: &Monitor) -> Result<(Retained<SCContentFilter>, bool), String> {
     {
         let mut ready = ready();
         ready.retain(|kept| kept.at.elapsed() < KEPT);
@@ -402,13 +402,20 @@ pub fn pointer() -> (i32, i32) {
 /// What the menu bar and Dock cover on each screen, in points: left, top,
 /// right, bottom. Only the first thread may ask AppKit, so it is kept here
 /// for the others.
-static GAPS: Mutex<Vec<(CGDirectDisplayID, [f64; 4])>> = Mutex::new(Vec::new());
+static GAPS: Mutex<Vec<Edges>> = Mutex::new(Vec::new());
 
-fn gaps() -> MutexGuard<'static, Vec<(CGDirectDisplayID, [f64; 4])>> {
+struct Edges {
+    id: CGDirectDisplayID,
+    gaps: [f64; 4],
+    /// The real notch: how far from the left, how wide and how high.
+    notch: Option<[f64; 3]>,
+}
+
+fn gaps() -> MutexGuard<'static, Vec<Edges>> {
     GAPS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn ask_gaps(mtm: objc2::MainThreadMarker) -> Vec<(CGDirectDisplayID, [f64; 4])> {
+fn ask_gaps(mtm: objc2::MainThreadMarker) -> Vec<Edges> {
     let key = NSString::from_str("NSScreenNumber");
     objc2_app_kit::NSScreen::screens(mtm)
         .iter()
@@ -427,7 +434,23 @@ fn ask_gaps(mtm: objc2::MainThreadMarker) -> Vec<(CGDirectDisplayID, [f64; 4])> 
                 (all.origin.x + all.size.width) - (free.origin.x + free.size.width),
                 free.origin.y - all.origin.y,
             ];
-            Some((id, gaps))
+            // The free places beside the notch are empty on a screen without one.
+            let (left, right) = (
+                screen.auxiliaryTopLeftArea(),
+                screen.auxiliaryTopRightArea(),
+            );
+            let from = left.origin.x + left.size.width;
+            let notch = [
+                from - all.origin.x,
+                right.origin.x - from,
+                screen.safeAreaInsets().top,
+            ];
+            let real = left.size.width > 0.0 && right.size.width > 0.0;
+            Some(Edges {
+                id,
+                gaps,
+                notch: (real && notch.iter().all(|n| *n > 0.0)).then_some(notch),
+            })
         })
         .collect()
 }
@@ -441,11 +464,24 @@ pub fn free_area(monitor: &Monitor) -> Rect {
     let found = monitor.id.parse::<CGDirectDisplayID>().ok().and_then(|id| {
         gaps()
             .iter()
-            .find(|(one, _)| *one == id)
-            .map(|(_, gaps)| *gaps)
+            .find(|edges| edges.id == id)
+            .map(|edges| edges.gaps)
     });
     match found {
         Some(gaps) => layout::inset(monitor.area, gaps, scale),
         None => monitor.area,
     }
+}
+
+/// Where the screen's real notch is. `free_area` asked macOS for it.
+pub fn notch(monitor: &Monitor) -> Option<Rect> {
+    let id: CGDirectDisplayID = monitor.id.parse().ok()?;
+    let [x, width, height] = gaps().iter().find(|edges| edges.id == id)?.notch?;
+    let real = |points: f64| (points * f64::from(monitor.dpi) / 96.0).round() as i32;
+    Some(Rect {
+        x: monitor.area.x + real(x),
+        y: monitor.area.y,
+        width: real(width),
+        height: real(height),
+    })
 }

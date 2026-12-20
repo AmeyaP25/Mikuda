@@ -233,6 +233,9 @@ pub fn bar(
     bar: &layout::Bar,
     s: f32,
 ) -> Option<Pixmap> {
+    if bar.drop > 0 {
+        return below(writer, words, bar, s);
+    }
     if words.kind == Kind::Player {
         return player(writer, words, bar, s);
     }
@@ -383,10 +386,38 @@ pub fn bar(
     Some(pixels)
 }
 
+/// The same below a real notch: black beside the notch, as it is, and the rest
+/// under it.
+fn below(writer: Option<&mut Writer>, words: &Words, bar: &layout::Bar, s: f32) -> Option<Pixmap> {
+    let mut lower = bar.clone();
+    lower.area.y += bar.drop;
+    lower.area.height -= bar.drop;
+    lower.drop = 0;
+    let card = self::bar(writer, words, &lower, s)?;
+    let mut pixels = Pixmap::new(bar.area.width as u32, bar.area.height as u32)?;
+    pixels.draw_pixmap(
+        0,
+        bar.drop,
+        card.as_ref(),
+        &tiny_skia::PixmapPaint::default(),
+        Transform::identity(),
+        None,
+    );
+    fill(
+        &mut pixels,
+        round(0.0, 0.0, bar.area.width as f32, bar.drop as f32, 0.0),
+        Color::rgb(0, 0, 0),
+    );
+    Some(pixels)
+}
+
 /// Where a bar's words may go, from its left: after the notch's face, and
 /// before the first button.
 pub fn text_room(bar: &layout::Bar, s: f32) -> (f32, f32) {
     let left = match bar.face {
+        _ if bar.words_from.is_some() => {
+            (bar.words_from.unwrap_or(0) - bar.area.x) as f32 + layout::NOTCH_GAP * s
+        }
         Some(face) => (face.x + face.width - bar.area.x) as f32 + layout::NOTCH_GAP * s,
         None => layout::EDGE * s,
     };

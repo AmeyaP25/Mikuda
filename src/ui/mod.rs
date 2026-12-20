@@ -409,6 +409,8 @@ pub struct Ui {
     at: (i32, i32),
     scale: f32,
     free: Rect,
+    /// The real notch of the screen Mikuda's notch is on.
+    real_notch: Option<Rect>,
     looked: Option<Duration>,
 
     start: Duration,
@@ -540,6 +542,7 @@ impl Ui {
             voice: 0,
             notch: false,
             notch_drawn: None,
+            real_notch: None,
             lines_drawn: Vec::new(),
             moments: Moments {
                 used: now,
@@ -632,6 +635,7 @@ impl Ui {
             if let Some(monitor) = chosen {
                 self.scale = monitor.dpi as f32 / 96.0;
                 self.free = self.system.free_area(monitor);
+                self.real_notch = self.system.notch(monitor);
                 // A film or a game fills the screen: the notch keeps out of it.
                 self.full_screen = self.system.front().is_some_and(|front| {
                     !front.app.eq_ignore_ascii_case("explorer")
@@ -703,9 +707,23 @@ impl Ui {
             .filter(|(old, _)| self.over_bar && old.kind != Kind::Stopped)
             .map(|(_, bar)| bar.area.x + bar.area.width);
         if self.notch {
-            layout::notch(Some(words.kind), wide, words.resume, self.free, s, held)
+            self.notch_place(Some(words.kind), wide, words.resume, held)
         } else {
             layout::bar(words.kind, wide, words.resume, self.at, self.free, s, held)
+        }
+    }
+
+    /// Where the notch goes: round the screen's real one, if it has one.
+    fn notch_place(
+        &self,
+        kind: Option<Kind>,
+        wide: f32,
+        resume: bool,
+        held: Option<i32>,
+    ) -> layout::Bar {
+        match self.real_notch {
+            Some(real) => layout::around(real, kind, wide, resume, self.free, self.scale, held),
+            None => layout::notch(kind, wide, resume, self.free, self.scale, held),
         }
     }
 
@@ -1584,7 +1602,7 @@ impl Ui {
             .map(|words| (words.clone(), self.bar(words)));
         let place = match &bar {
             Some((_, place)) => place.clone(),
-            None => layout::notch(None, 0.0, false, self.free, s, None),
+            None => self.notch_place(None, 0.0, false, None),
         };
         let same = self
             .notch_drawn

@@ -19,6 +19,8 @@ Write each result in `live-tests.md` (✅, ❌, ⏭) and what went wrong in the 
 
 ## 1. Missing on the Mac
 
+**2026-12-20: rows 1 to 8 are built on a real Mac, and the song reader (`now_playing`, `media`), which this list had forgotten. Their unit tests pass. None is done yet: live tests 243 to 251 are all ⬜.** What differs from Windows is in [mac.md](../mac.md), section 7.
+
 Each line is a `System` method in `src/system/mod.rs`. Build it in `src/system/mac.rs` (or a file in `src/system/mac/`). The shared code needs no change.
 
 | # | What the user gets | On the Mac now | Method(s) | A way to build it | Live tests |

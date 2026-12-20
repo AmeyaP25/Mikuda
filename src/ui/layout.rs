@@ -130,6 +130,10 @@ pub struct Bar {
     pub buttons: Vec<(Button, Rect)>,
     /// In the notch: where the small face is.
     pub face: Option<Rect>,
+    /// Round a real notch: where the words begin, after it.
+    pub words_from: Option<i32>,
+    /// Round a real notch: the black room on top, with the rest below it.
+    pub drop: i32,
 }
 
 /// One row, in the middle under the character, as wide as its words. `text`
@@ -192,6 +196,8 @@ pub fn bar(
         buttons: buttons(kind, resume, area, scale),
         area,
         face: None,
+        words_from: None,
+        drop: 0,
     }
 }
 
@@ -225,6 +231,8 @@ pub fn notch(
                 width: side,
                 height: side,
             }),
+            words_from: None,
+            drop: 0,
         };
     };
     if kind == Kind::Player {
@@ -256,6 +264,109 @@ pub fn notch(
         width: px(NOTCH_FACE, scale),
         height: px(NOTCH_FACE, scale),
     });
+    bar
+}
+
+/// The notch round a screen's `real` one, where nothing can be seen: the face
+/// at its left, the words and buttons at its right. What is too big for that,
+/// or would move the buttons away from under the user's hand, hangs below it.
+pub fn around(
+    real: Rect,
+    kind: Option<Kind>,
+    text: f32,
+    resume: bool,
+    free: Rect,
+    scale: f32,
+    held: Option<i32>,
+) -> Bar {
+    let wing = px(NOTCH_EDGE + NOTCH_FACE + NOTCH_GAP, scale);
+    let left = real.x - wing;
+    let after = real.x + real.width;
+    let below = real.y + real.height;
+    let free = Rect {
+        y: below,
+        height: free.y + free.height - below,
+        ..free
+    };
+    let mut bar = notch(kind, text, resume, free, scale, held);
+    let side = px(NOTCH_FACE, scale);
+    let edge = px(NOTCH_EDGE, scale);
+    let Some(kind) = kind else {
+        // Only the face, and as much at the other side.
+        bar.area = Rect {
+            x: left,
+            y: real.y,
+            width: real.width + 2 * wing,
+            height: real.height.max(px(NOTCH_IDLE.1, scale)),
+        };
+        let side = side.min(bar.area.height);
+        bar.face = Some(Rect {
+            x: left + edge,
+            y: real.y + (bar.area.height - side) / 2,
+            width: side,
+            height: side,
+        });
+        return bar;
+    };
+    // The same words and buttons, with the real notch between them and the face.
+    let width = bar.area.width + real.width + px(NOTCH_GAP, scale);
+    let right = left + width;
+    let beside = !matches!(kind, Kind::Player | Kind::Full(_))
+        && right <= free.x + free.width
+        && held.is_none_or(|held| right <= held);
+    if beside {
+        // Wider than its words, rather than moving what is under the mouse.
+        let right = held.unwrap_or(right);
+        let height = real.height.max(bar.area.height);
+        bar.area = Rect {
+            x: left,
+            y: real.y,
+            width: right - left,
+            height,
+        };
+        bar.buttons = buttons(kind, resume, bar.area, scale);
+        let down = (height - px(TALL, scale)) / 2;
+        for (_, place) in &mut bar.buttons {
+            place.y += down;
+        }
+        bar.face = Some(Rect {
+            x: left + edge,
+            y: real.y + (height - side) / 2,
+            width: side,
+            height: side,
+        });
+        bar.words_from = Some(after);
+        return bar;
+    }
+    // At least as far as the face's side, so the mouse stays on it.
+    let right = match kind {
+        Kind::Player => held.unwrap_or(0).max(left + px(PLAYER.0, scale)),
+        _ => bar.area.x + bar.area.width,
+    }
+    .min(free.x + free.width);
+    let start = match kind {
+        Kind::Player => left,
+        _ => bar.area.x.min(left),
+    };
+    let old = bar.area;
+    bar.area = Rect {
+        x: start,
+        y: real.y,
+        width: right - start,
+        height: old.height + real.height,
+    };
+    bar.drop = real.height;
+    if kind == Kind::Player {
+        let moved = (bar.area.x + bar.area.width / 2) - (old.x + old.width / 2);
+        for (_, place) in &mut bar.buttons {
+            place.x += moved;
+        }
+        if let Some(face) = &mut bar.face {
+            face.x = right - side - edge;
+        }
+    } else if let Some(face) = &mut bar.face {
+        face.x = start + edge;
+    }
     bar
 }
 
@@ -328,6 +439,8 @@ fn player(middle: i32, top: i32, above: i32, free: Rect, scale: f32) -> Bar {
             (Button::Next, place(66.0)),
         ],
         face: None,
+        words_from: None,
+        drop: 0,
     }
 }
 
@@ -584,6 +697,73 @@ mod tests {
             let face = hung.face.unwrap();
             assert!(inside(face, hung.area));
             assert!(hung.buttons.iter().all(|(_, b)| !touching(*b, face)));
+        }
+    }
+
+    #[test]
+    fn round_a_real_notch_nothing_is_behind_it_and_buttons_stay_under_the_hand() {
+        for scale in [1.0, 2.0] {
+            let px = |points: f32| px(points, scale);
+            let all = Rect {
+                x: 100,
+                y: 0,
+                width: px(1470.0),
+                height: px(956.0),
+            };
+            let real = Rect {
+                x: 100 + px(642.0),
+                y: 0,
+                width: px(186.0),
+                height: px(32.0),
+            };
+            let apart = |a: Rect| {
+                a.x + a.width <= real.x || a.x >= real.x + real.width || a.y >= real.y + real.height
+            };
+            let idle = around(real, None, 0.0, false, all, scale, None);
+            assert!(apart(idle.face.unwrap()));
+            for kind in [
+                Kind::Stopped,
+                Kind::Busy,
+                Kind::Paused,
+                Kind::Typing,
+                Kind::Message,
+                Kind::Asking,
+                Kind::Reply,
+                Kind::Music,
+                Kind::Player,
+                Kind::Full(4),
+            ] {
+                for text in [40.0, 5000.0] {
+                    for held in [None, Some(real.x + real.width + px(200.0))] {
+                        let bar = around(real, Some(kind), text, true, all, scale, held);
+                        let area = bar.area;
+                        assert_eq!(area.y, real.y, "{kind:?}");
+                        assert!(area.x >= all.x, "{kind:?}");
+                        assert!(area.x + area.width <= all.x + all.width, "{kind:?}");
+                        let face = bar.face.unwrap();
+                        assert!(apart(face), "{kind:?} {face:?}");
+                        for (button, place) in &bar.buttons {
+                            assert!(apart(*place), "{kind:?} {button:?}");
+                            assert!(
+                                place.x >= area.x
+                                    && place.x + place.width <= area.x + area.width
+                                    && place.y + place.height <= area.y + area.height,
+                                "{kind:?} {button:?}"
+                            );
+                        }
+                        assert!(bar.drop > 0 || bar.words_from == Some(real.x + real.width));
+                        if kind == Kind::Busy && text < 100.0 && held.is_none() {
+                            let (from, to) = crate::ui::draw::text_room(&bar, scale);
+                            assert!(to - from >= text, "the words are cut");
+                        }
+                        if let Some(held) = held
+                            && !matches!(kind, Kind::Stopped | Kind::Player)
+                        {
+                            assert_eq!(area.x + area.width, held, "{kind:?} {text}");
+                        }
+                    }
+                }
+            }
         }
     }
 
