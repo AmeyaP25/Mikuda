@@ -1,6 +1,6 @@
 # The expert skill: Mikuda as art director
 
-**Status:** not built. This is what the skill's own files must teach.
+**Status:** the guide and the first 7 recipes are in `mikuda-skills/photoshop-expert` (2026-12-20). This is what they must teach.
 
 ## 1. How to work
 
