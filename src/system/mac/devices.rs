@@ -37,7 +37,7 @@ const ANY: &[u8; 4] = b"glob";
 const INPUT: &[u8; 4] = b"inpt";
 const NUMBER: u32 = size_of::<u32>() as u32;
 /// Plays the Mac's own dings, which are not another app's sound.
-const DINGS: &str = "com.apple.systemsoundserverd";
+const DINGS: &str = "systemsoundserverd";
 
 fn address(what: &[u8; 4], scope: &[u8; 4]) -> Address {
     Address {
@@ -142,7 +142,7 @@ pub fn others_playing() -> bool {
     numbers(SYSTEM, b"prs#").into_iter().any(|process| {
         number(process, b"piro") == Some(1)
             && number(process, b"ppid").is_some_and(|pid| pid != own)
-            && text(process, b"pbid").as_deref() != Some(DINGS)
+            && !text(process, b"pbid").is_some_and(|id| id.ends_with(DINGS))
     })
 }
 
