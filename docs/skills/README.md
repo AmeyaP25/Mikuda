@@ -1,0 +1,83 @@
+# Photoshop Expert: start here
+
+Written 2026-12-20, so any new chat on any computer can go on from here. **Nothing is built yet.**
+
+## 1. In one minute
+
+The user shows a banner and says "make one like this". Mikuda studies it, plans its layers, finds similar free photos, and builds a new, editable design in Photoshop with the user's own words, logo and photos.
+
+| Part | Its job | Where it lives |
+|---|---|---|
+| **Brain** | Sees the banner, plans, checks the result | The AI the user connected (Claude, Codex, ...) |
+| **Expert skill** | Knows how designs are made: the art director | New repo `mikuda-skills`, text files |
+| **Plugin** | The hands: does each step in Photoshop exactly | New repo `mikuda-skills` |
+| **Mikuda** | Gets, connects and tests the skill, keeps it safe | This repo |
+
+## 2. Files
+
+| File | Read it for |
+|---|---|
+| [plugin.md](plugin.md) | The plugin: commands, connection, safety |
+| [expert-skill.md](expert-skill.md) | How to study a banner, the recipes, and both test banners |
+| [install.md](install.md) | The new repo, the Skills tab, downloads and the Test button |
+
+Also read `docs/describe/safety.md` (12f), `docs/describe/skills.md`, and phase 12 in `docs/describe/plans/roadmap.md`. This is S6 there, made bigger.
+
+## 3. Decided by the user
+
+1. **No trained AI model.** It must be small and run on any PC. "Training" means adding better recipes.
+2. **Our own plugin**, powerful, and ours to change at any time.
+3. **A separate repo, `mikuda-skills`.** The main Mikuda is for everyone; who needs a skill gets it from there.
+4. **In the Skills tab:** a Photoshop Expert button gets the skill; below it, a guide with a button for the plugin, step by step; at the end a Test button.
+5. The goal is to do what an expert Photoshop user can do, and to be early.
+
+## 4. Suggested, not yet confirmed by the user
+
+- The AI picks from fixed commands and never runs its own code in Photoshop.
+- About 25 strong commands first, not 150 weak ones.
+- Downloads are signed and checked; only our own repo at first.
+- The small Photoshop guide stays in the main Mikuda. Expert replaces it when installed.
+- The folder is `mikuda-skills`, beside this one.
+
+## 5. Build order
+
+Do one step, show the user how to try it, update this table, stop.
+
+| # | Step | Done when | Status |
+|---|---|---|---|
+| P1 | Plugin with the first commands and its own test page | Every command works on a blank document in real Photoshop | ⬜ |
+| P2 | Expert guide and the recipes for banner 1 | The plan for banner 1 reads right to the user | ⬜ |
+| P3 | Connection to Mikuda, and Test | Test shows a tick for every part; Stop works in the middle | ⬜ |
+| P4 | Make banner 1, timed | The user says it is good; times are in section 7 | ⬜ |
+| P5 | Banner 2, then 3D, gold, neon and glass text | The user says each is good | ⬜ |
+| P6 | Get, Update and Remove in the Skills tab; the public repo | A fresh Mikuda gets it all with no terminal | ⬜ |
+
+**Ask the user before:** creating the GitHub repo, pushing, or publishing a release.
+
+## 6. Who does this already (looked up 2026-12-20)
+
+Only their own pages were read. Nothing was run.
+
+- **AI controls Photoshop:** many projects, some with over 100 commands, such as [photoshop-mcp](https://github.com/alisaitteke/photoshop-mcp) (MIT), [Photoshop-MCP-IMT](https://github.com/Immersive-Media-Technologies/photoshop-mcp-imt) and [pslab](https://github.com/dcvappliedtechnologyllc/pslab). **Clean rule 2: copy no code from them.**
+- **Flat picture to layers:** tools such as [IntoLayers](https://intolayers.com/). They cut up the same picture.
+- **Adobe:** showed a local way for outside AIs to edit open files, [private beta in early 2027](https://news.adobe.com/news/2026/11/adobe-transforms-creative-cloud-tools). Check its state before P3. Keep the skill free of plugin details, so another connection could be used.
+- **Not found, in a short search:** anyone who studies a banner, finds similar photos and rebuilds it with new content.
+
+So we win with better banners and easier setup, not with more commands.
+
+## 7. Times (fill in at P4)
+
+| Banner 1 | Plan | Photos | Photoshop | Check and fixes | All | Good? |
+|---|---|---|---|---|---|---|
+| By hand | | | | | | |
+| Mouse and keys, small guide | | | | | | |
+| Plugin, no expert skill | | | | | | |
+| Plugin and expert skill | | | | | | |
+
+Say "faster" or "better" only after this is filled.
+
+## 8. Log
+
+| Day | What |
+|---|---|
+| 2026-12-20 | Idea, search and plan written. Nothing built. The Mac used has Photoshop 2025 |
