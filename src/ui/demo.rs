@@ -323,6 +323,7 @@ fn music_sheet(writer: &mut Writer) -> Option<Pixmap> {
         paused: false,
         at: Some((Duration::from_secs(84), Duration::from_secs(175))),
         found: Duration::ZERO,
+        only_name: false,
     });
     let words = Words {
         kind: Kind::Music,

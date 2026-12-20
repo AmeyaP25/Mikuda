@@ -387,7 +387,7 @@ Do 149, 151 and 155 first: Mikuda must open, have its permissions, and pass the 
 |---|---|---|---|
 | 243 | Mac with two microphones (headphones with one): Settings, Voice, choose the second; speak; take it away and speak; choose "The usual one" | The chosen one hears you; without it the usual one does | ⬜ |
 | 244 | Mac: play a song in Music for 15 s. Put the mouse on the bar and press pause, then Allow when macOS asks; then play, next, back | Headphones and dancing. Before Allow the bar says only "Music", and macOS asks nothing before your click. After it: cover, name, artist, time, and the buttons work | ⬜ |
-| 245 | Mac: the same with a song on YouTube in a browser | Headphones and dancing, but no song name or player, as macOS does not tell it | ⬜ |
+| 245 | Mac: the same with a song on YouTube in a browser | Headphones, dancing and the video's name while its tab shows; no cover, and no player opens under the mouse | ⬜ |
 | 246 | Mac: 214 and 215 (a follow-up while a video plays, and while it is paused) | As there. Note how long after the pause the name is still needed | ⬜ |
 | 247 | Mac: 216, 217 and 220 (what is this reel saying). Run `cargo test real_mac_can_be_heard -- --ignored --nocapture` with a video playing first | About 50 pieces a second and "loudest" above 0; then as in those tests. Mikuda's own voice is never heard | ⬜ |
 | 248 | Mac: 193 and 195 with a TextEdit or Pages file, and a PDF in Preview | The file shows with its path, and "open my last project" opens it | ⬜ |

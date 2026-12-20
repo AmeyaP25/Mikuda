@@ -28,6 +28,6 @@ body:
     id: setup
     attributes:
       label: System and Mikuda version
-      placeholder: "Windows 11, 0.5.0"
+      placeholder: "Windows 11, 0.5.1"
     validations:
       required: true

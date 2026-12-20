@@ -36,6 +36,8 @@ pub struct Song {
     /// Where it was and how long it is, and when that was found.
     pub at: Option<(Duration, Duration)>,
     pub found: Duration,
+    /// Only its name is known, so there is no player to open.
+    pub only_name: bool,
 }
 
 impl Song {
@@ -55,6 +57,7 @@ impl Song {
             paused: playing.paused,
             at: playing.at,
             found: now,
+            only_name: playing.only_name,
         }
     }
 
@@ -115,6 +118,7 @@ mod tests {
     #[test]
     fn the_same_song_keeps_its_cover_without_reading_it_again() {
         let playing = |title: &str, cover: bool| Playing {
+            only_name: false,
             title: title.into(),
             artist: "Band".into(),
             cover: cover.then(|| png(64, 64)),

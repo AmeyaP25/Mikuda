@@ -1,6 +1,6 @@
 [package]
 name = "mikuda"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 description = "A floating voice assistant for the desktop"
 license = "MIT"

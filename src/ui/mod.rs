@@ -1282,7 +1282,7 @@ impl Ui {
                     // The song another app plays, while Mikuda dances to it.
                     Some(mut song) => {
                         // It opens into a player while the mouse is on it.
-                        words.kind = if self.over_bar || self.hover {
+                        words.kind = if !song.only_name && (self.over_bar || self.hover) {
                             Kind::Player
                         } else {
                             Kind::Music

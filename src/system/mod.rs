@@ -172,6 +172,8 @@ pub struct Playing {
     pub paused: bool,
     /// Where it is now, and how long it is.
     pub at: Option<(Duration, Duration)>,
+    /// Only its name is known, and its buttons cannot be pressed.
+    pub only_name: bool,
 }
 
 /// A button of the song's player. Only ever pressed by the user's own click.

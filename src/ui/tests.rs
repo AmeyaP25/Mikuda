@@ -729,6 +729,7 @@ fn a_song_shows_on_the_bar_while_mikuda_dances_and_work_comes_first() {
         let mut world = rig.desk.world();
         world.others_playing = true;
         world.now_playing = Some(crate::system::Playing {
+            only_name: false,
             title: "Paper Lanterns".into(),
             artist: "Band".into(),
             cover: None,

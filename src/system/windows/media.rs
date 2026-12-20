@@ -49,6 +49,7 @@ pub fn now_playing(cover: bool) -> Option<Playing> {
             .unwrap_or_default(),
         cover: if cover { picture() } else { None },
         at: time(&session, paused),
+        only_name: false,
         paused,
     })
 }

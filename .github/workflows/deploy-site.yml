@@ -115,7 +115,7 @@ jobs:
           {
             echo "**Mikuda $version**, a free, open-source OpenAI Skydive alternative for Windows and Mac: a voice assistant that clicks and types for you, with Claude, Codex, Gemini or a local model."
             echo
-            echo "This is a beta. Windows 10 and 11 is the main target; the Mac version (macOS 14 or newer) is early."
+            echo "This is a beta. Windows 10 and 11 is the main target; the Mac version (macOS 14 or newer) is early. What was tried, and what not yet, is in docs/describe/plans/live-tests.md."
             echo
             echo "| File | For |"
             echo "|---|---|"

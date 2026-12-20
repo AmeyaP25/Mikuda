@@ -13,7 +13,7 @@ use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSRunningApplication;
 use objc2_foundation::NSString;
 
-use super::devices;
+use super::{devices, screen};
 use crate::system::{Media, Playing};
 
 /// A cover bigger than this is not read.
@@ -156,6 +156,7 @@ fn read(player: Player, answer: &str) -> Option<Playing> {
         cover: None,
         paused: state != "playing",
         at: time(),
+        only_name: false,
     })
 }
 
@@ -207,7 +208,59 @@ pub fn now_playing(with_cover: bool) -> Option<Playing> {
         }
         paused = Some(song);
     }
-    paused
+    on_youtube().or(paused)
+}
+
+/// Browsers as macOS names them, and whose sound theirs is.
+const BROWSERS: [(&str, &str); 8] = [
+    ("Google Chrome", "com.google.Chrome"),
+    ("Safari", "com.apple.WebKit"),
+    ("Microsoft Edge", "com.microsoft.edgemac"),
+    ("Brave Browser", "com.brave.Browser"),
+    ("Firefox", "org.mozilla"),
+    ("Arc", "company.thebrowser"),
+    ("Vivaldi", "com.vivaldi.Vivaldi"),
+    ("Opera", "com.operasoftware.Opera"),
+];
+
+/// The YouTube page that plays, by the title of its window: only while its
+/// tab is the one that shows. Nothing in the page is read.
+fn on_youtube() -> Option<Playing> {
+    let playing: Vec<&str> = BROWSERS
+        .iter()
+        .filter(|(_, sound)| devices::plays(sound))
+        .map(|(name, _)| *name)
+        .collect();
+    if playing.is_empty() {
+        return None;
+    }
+    screen::listed()
+        .iter()
+        .filter(|window| playing.contains(&window.app.as_str()))
+        .find_map(|window| youtube_title(&window.title))
+        .map(|title| Playing {
+            title,
+            only_name: true,
+            ..Playing::default()
+        })
+}
+
+/// The video's name out of "(3) Name - YouTube - Google Chrome".
+fn youtube_title(title: &str) -> Option<String> {
+    let end = [" - YouTube", " | YouTube Music"]
+        .iter()
+        .filter_map(|mark| title.rfind(mark))
+        .max()?;
+    let name = title[..end].trim();
+    // How many notices there are, not a part of the name.
+    let name = match name
+        .strip_prefix('(')
+        .and_then(|rest| rest.split_once(") "))
+    {
+        Some((count, rest)) if count.trim_end_matches('+').parse::<u32>().is_ok() => rest.trim(),
+        _ => name,
+    };
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// Only for the user's own click, so macOS may ask its question here.
@@ -271,6 +324,26 @@ mod tests {
         assert_eq!(song.unwrap().at, None);
         for strange in ["", "only a name", "\u{1f}\u{1f}playing\u{1f}1\u{1f}2"] {
             assert_eq!(read(Player::Music, strange), None);
+        }
+    }
+
+    #[test]
+    fn a_youtube_name_is_read_from_the_window() {
+        for (title, name) in [
+            ("Paper Lanterns - YouTube", Some("Paper Lanterns")),
+            (
+                "(3) A - B (Live) - YouTube - Google Chrome",
+                Some("A - B (Live)"),
+            ),
+            ("(99+) গান - YouTube", Some("গান")),
+            ("(Official) Song - YouTube", Some("(Official) Song")),
+            ("Song | YouTube Music", Some("Song")),
+            ("Song - YouTube Music", Some("Song")),
+            ("YouTube", None),
+            (" - YouTube", None),
+            ("Inbox - Mail", None),
+        ] {
+            assert_eq!(youtube_title(title).as_deref(), name, "{title}");
         }
     }
 
