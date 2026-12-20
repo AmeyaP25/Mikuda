@@ -48,7 +48,7 @@ Do one step, show the user how to try it, update this table, stop.
 
 | # | Step | Done when | Status |
 |---|---|---|---|
-| P1 | Plugin with the first commands and its own test page | Every command works on a blank document in real Photoshop | 🟨 built, not yet tried in real Photoshop |
+| P1 | Plugin with the first commands and its own test page | Every command works on a blank document in real Photoshop | 🟦 every command works in real Photoshop 2027; the panel itself was not loaded yet |
 | P2 | Expert guide and the recipes for banner 1 | The plan for banner 1 reads right to the user | ⬜ |
 | P3 | Connection to Mikuda, and Test | Test shows a tick for every part; Stop works in the middle | ⬜ |
 | P4 | Make banner 1, timed | The user says it is good; times are in section 7 | ⬜ |
@@ -86,3 +86,4 @@ Say "faster" or "better" only after this is filled.
 | 2026-12-20 | Idea, search and plan written. Nothing built. The Mac used has Photoshop 2025 |
 | 2026-12-20 | The user showed five more banners and set the goal: beat everyone. Added `quality.md` |
 | 2026-12-20 | P1: the plugin's 25 commands, plans with Stop, and the Test page are written. 12 unit tests pass with a pretend Photoshop. **Not tried in real Photoshop:** the script version (`node tools/live.js`) opened Photoshop 26.5, which showed a box and was closed before the test ran. The panel was not loaded either: the UXP Developer Tool is not on this Mac |
+| 2026-12-20 | P1 tried in **real Photoshop 2027 (28.0.1) on the Mac**, with `tools/try.sh`: all 25 commands work, the picture was looked at, and one undo takes back a plan (making the document is apart). **Found and fixed:** Photoshop puts the background in place of the empty first layer; it lets clipped layers go when the layer below is copied, so they are now put back after a copy, move, group or blur. **Not tested:** the panel with its Test and Stop buttons (needs the UXP Developer Tool), Stop in the real app, Photoshop older than 2027, Windows, a cutout of a real photo with hair, and writing such as Malayalam |

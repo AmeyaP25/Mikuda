@@ -1,12 +1,12 @@
 # The Photoshop plugin
 
-**Status:** the commands are written, not yet tried in real Photoshop. The connection is not built. Lines marked **[check]** are beliefs to test in real Photoshop first.
+**Status:** the commands work in Photoshop 2027 on a Mac (2026-12-20). The connection is not built. Lines marked **[check]** are beliefs to test in real Photoshop first.
 
 ## 1. What it is
 
 A UXP plugin, Adobe's way for modern plugins: `manifest.json`, JavaScript, and a small panel that shows "Connected to Mikuda" or what to do. One plugin for Windows and Mac. Most work goes through Photoshop's `batchPlay`.
 
-- Oldest Photoshop: 2025 (version 26), as the user's Mac has it. Lower it only after a test.
+- Oldest Photoshop: the manifest says 2025 (version 26), but only 2027 (28.0.1) was tried. The user's Mac has 2027.
 - No outside library unless needed.
 
 ## 2. The first 25 commands
@@ -43,7 +43,7 @@ The brain sends a whole plan in one message. This is where the speed comes from.
 ```
 
 - `as` names a thing, so later steps can use it.
-- A plan is one step in Photoshop's history, so one undo takes it back **[check]**.
+- A plan is one step in Photoshop's history, so one undo takes it back (tried). Making the document is apart.
 - If a step fails, the plan stops and says which step, why, and what is there now. Never repeat a step that may have been done.
 - Between steps it looks for Stop.
 
