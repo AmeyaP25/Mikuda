@@ -345,6 +345,11 @@ pub trait System: Send + Sync {
     fn free_area(&self, monitor: &Monitor) -> Rect {
         monitor.area
     }
+    /// Where Mikuda's own notch may hang: its top is the screen's top edge
+    /// where nothing of the system would be hidden by it.
+    fn notch_area(&self, monitor: &Monitor) -> Rect {
+        self.free_area(monitor)
+    }
     /// The notch a MacBook's screen really has, where nothing can be seen.
     fn notch(&self, _monitor: &Monitor) -> Option<Rect> {
         None

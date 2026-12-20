@@ -26,6 +26,10 @@ use crate::{
 };
 
 const GLASS: Color = Color::rgba(46, 47, 50, 242);
+/// The notch: as black as a real one.
+const NOTCH: Color = Color::rgb(0, 0, 0);
+/// Behind Stop in the notch.
+const NOTCH_BUTTON: Color = Color::rgb(44, 46, 51);
 const EDGE: Color = Color::rgba(190, 192, 196, 110);
 const MAIN: Color = Color::rgb(247, 248, 242);
 const QUIET: Color = Color::rgb(165, 170, 180);
@@ -233,8 +237,8 @@ pub fn bar(
     bar: &layout::Bar,
     s: f32,
 ) -> Option<Pixmap> {
-    if bar.drop > 0 {
-        return below(writer, words, bar, s);
+    if bar.ear > 0 || bar.drop > 0 {
+        return notch(writer, words, bar, s);
     }
     if words.kind == Kind::Player {
         return player(writer, words, bar, s);
@@ -243,15 +247,7 @@ pub fn bar(
     let mut pixels = Pixmap::new(bar.area.width as u32, bar.area.height as u32)?;
     let corner = 22.0 * s;
     let edge = 1.25 * s;
-    // The notch hangs from the top of the screen: flat on top.
-    let shape = if bar.face.is_some() { hanging } else { round };
-    fill(&mut pixels, shape(0.0, 0.0, w, h, corner), GLASS);
-    line(
-        &mut pixels,
-        shape(edge / 2.0, edge / 2.0, w - edge, h - edge, corner - edge),
-        EDGE,
-        edge,
-    );
+    back(&mut pixels, bar.face.is_some(), (w, h), corner, edge);
     let mut writer = writer;
     // A long answer in full starts on the top row, beside Stop.
     let row = match words.kind {
@@ -295,7 +291,11 @@ pub fn bar(
                 fill(
                     &mut pixels,
                     PathBuilder::from_circle(x + bw / 2.0, y + bh / 2.0, bw / 2.0),
-                    DARK,
+                    if bar.face.is_some() {
+                        NOTCH_BUTTON
+                    } else {
+                        DARK
+                    },
                 );
                 let side = 12.0 * s;
                 let square = round(
@@ -386,28 +386,46 @@ pub fn bar(
     Some(pixels)
 }
 
-/// The same below a real notch: black beside the notch, as it is, and the rest
-/// under it.
-fn below(writer: Option<&mut Writer>, words: &Words, bar: &layout::Bar, s: f32) -> Option<Pixmap> {
-    let mut lower = bar.clone();
-    lower.area.y += bar.drop;
-    lower.area.height -= bar.drop;
-    lower.drop = 0;
-    let card = self::bar(writer, words, &lower, s)?;
+/// The notch: the bar in black, with a soft curve at each side where it meets
+/// the screen's top edge. Round a real notch it may hang below it, with black
+/// above.
+fn notch(writer: Option<&mut Writer>, words: &Words, bar: &layout::Bar, s: f32) -> Option<Pixmap> {
+    let mut inner = bar.clone();
+    inner.area.x += bar.ear;
+    inner.area.width -= 2 * bar.ear;
+    inner.area.y += bar.drop;
+    inner.area.height -= bar.drop;
+    inner.ear = 0;
+    inner.drop = 0;
+    let body = self::bar(writer, words, &inner, s)?;
     let mut pixels = Pixmap::new(bar.area.width as u32, bar.area.height as u32)?;
     pixels.draw_pixmap(
-        0,
+        bar.ear,
         bar.drop,
-        card.as_ref(),
+        body.as_ref(),
         &tiny_skia::PixmapPaint::default(),
         Transform::identity(),
         None,
     );
-    fill(
-        &mut pixels,
-        round(0.0, 0.0, bar.area.width as f32, bar.drop as f32, 0.0),
-        Color::rgb(0, 0, 0),
-    );
+    let (ear, width) = (bar.ear as f32, bar.area.width as f32);
+    if bar.drop > 0 {
+        let above = round(ear, 0.0, width - 2.0 * ear, bar.drop as f32, 0.0);
+        fill(&mut pixels, above, NOTCH);
+    }
+    if ear > 0.0 {
+        // A quarter of a circle cut out of each corner.
+        let k = ear * 0.552_284_8;
+        for (side, way) in [(0.0, 1.0), (width, -1.0)] {
+            let x = |from_side: f32| side + way * from_side;
+            let mut path = PathBuilder::new();
+            path.move_to(x(0.0), 0.0);
+            path.line_to(x(ear), 0.0);
+            path.line_to(x(ear), ear);
+            path.cubic_to(x(ear), ear - k, x(k), 0.0, x(0.0), 0.0);
+            path.close();
+            fill(&mut pixels, path.finish(), NOTCH);
+        }
+    }
     Some(pixels)
 }
 
@@ -425,12 +443,28 @@ pub fn text_room(bar: &layout::Bar, s: f32) -> (f32, f32) {
         .buttons
         .iter()
         .map(|(_, r)| (r.x - bar.area.x) as f32)
-        .fold(bar.area.width as f32 - 8.0 * s, f32::min);
+        .fold((bar.area.width - bar.ear) as f32 - 8.0 * s, f32::min);
     (left, right - 8.0 * s)
 }
 
+/// What the words are on: glass with a line round it, or the plain black
+/// notch, which hangs from the top of the screen.
+fn back(pixels: &mut Pixmap, notch: bool, (w, h): (f32, f32), corner: f32, edge: f32) {
+    if notch {
+        fill(pixels, hanging(0.0, 0.0, w, h, corner), NOTCH);
+        return;
+    }
+    fill(pixels, round(0.0, 0.0, w, h, corner), GLASS);
+    line(
+        pixels,
+        round(edge / 2.0, edge / 2.0, w - edge, h - edge, corner - edge),
+        EDGE,
+        edge,
+    );
+}
+
 /// A box flat on top with round corners below, as a notch. Its top edge is
-/// pulled up out of sight, so the line round it shows only below.
+/// pulled up out of sight.
 fn hanging(x: f32, y: f32, width: f32, height: f32, corner: f32) -> Option<Path> {
     if width <= 0.0 || height <= 0.0 {
         return None;
@@ -459,7 +493,7 @@ pub fn notch_face(pixels: &mut Pixmap, bar: &layout::Bar, mood: Mood, face: Face
         (place.y - bar.area.y) as f32 + place.height as f32 / 2.0,
     );
     // Everything about it is smaller, its moves too.
-    let cloud = place.width.min(place.height) as f32 * 0.86;
+    let cloud = place.width.min(place.height) as f32 * 0.76;
     let small = s * cloud / (layout::CLOUD * s);
     character(pixels, centre, cloud, mood, face, small);
 }
@@ -529,14 +563,7 @@ pub fn live_line(
 ) -> Option<Pixmap> {
     let (w, h) = (size.0 as f32, size.1 as f32);
     let mut pixels = Pixmap::new(size.0 as u32, size.1 as u32)?;
-    fill(&mut pixels, round(0.0, 0.0, w, h, h / 2.0), GLASS);
-    let edge = 1.25 * s;
-    line(
-        &mut pixels,
-        round(edge / 2.0, edge / 2.0, w - edge, h - edge, (h - edge) / 2.0),
-        EDGE,
-        edge,
-    );
+    fill(&mut pixels, round(0.0, 0.0, w, h, h / 2.0), NOTCH);
     let row = h / 2.0;
     // A small clock.
     let clock_at = (14.0 * s, row);
@@ -606,14 +633,7 @@ fn player(writer: Option<&mut Writer>, words: &Words, bar: &layout::Bar, s: f32)
     let mut pixels = Pixmap::new(bar.area.width as u32, bar.area.height as u32)?;
     let corner = 26.0 * s;
     let edge = 1.25 * s;
-    let shape = if bar.face.is_some() { hanging } else { round };
-    fill(&mut pixels, shape(0.0, 0.0, w, h, corner), GLASS);
-    line(
-        &mut pixels,
-        shape(edge / 2.0, edge / 2.0, w - edge, h - edge, corner - edge),
-        EDGE,
-        edge,
-    );
+    back(&mut pixels, bar.face.is_some(), (w, h), corner, edge);
     let song = words.song.as_ref();
     let pad = 16.0 * s;
     let side = 64.0 * s;

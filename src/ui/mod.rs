@@ -634,7 +634,7 @@ impl Ui {
                 .or_else(|| monitors.first());
             if let Some(monitor) = chosen {
                 self.scale = monitor.dpi as f32 / 96.0;
-                self.free = self.system.free_area(monitor);
+                self.free = self.system.notch_area(monitor);
                 self.real_notch = self.system.notch(monitor);
                 // A film or a game fills the screen: the notch keeps out of it.
                 self.full_screen = self.system.front().is_some_and(|front| {

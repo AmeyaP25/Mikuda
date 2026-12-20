@@ -174,6 +174,16 @@ impl System for Mac {
         screen::free_area(monitor)
     }
 
+    /// From the very top: the middle of the menu bar is nearly always empty.
+    fn notch_area(&self, monitor: &Monitor) -> Rect {
+        let free = screen::free_area(monitor);
+        Rect {
+            y: monitor.area.y,
+            height: free.y + free.height - monitor.area.y,
+            ..free
+        }
+    }
+
     fn notch(&self, monitor: &Monitor) -> Option<Rect> {
         screen::notch(monitor)
     }

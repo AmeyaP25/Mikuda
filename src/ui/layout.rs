@@ -40,13 +40,15 @@ const PLAYER_BUTTONS: f32 = 108.0;
 const FIRST_DOWN: f32 = 12.0;
 
 /// The notch while idle: only the small face.
-const NOTCH_IDLE: (f32, f32) = (104.0, 38.0);
+const NOTCH_IDLE: (f32, f32) = (112.0, 36.0);
 /// The room for the small face at the left of the notch.
 const NOTCH_FACE: f32 = 40.0;
 /// Before the face.
-const NOTCH_EDGE: f32 = 8.0;
+const NOTCH_EDGE: f32 = 10.0;
 /// Between the face and the words.
-pub const NOTCH_GAP: f32 = 6.0;
+pub const NOTCH_GAP: f32 = 8.0;
+/// The soft curve at each side where the notch meets the screen's top edge.
+const NOTCH_EAR: f32 = 10.0;
 
 /// The small box beside a target or our cursor.
 pub const PILL: f32 = 34.0;
@@ -134,6 +136,8 @@ pub struct Bar {
     pub words_from: Option<i32>,
     /// Round a real notch: the black room on top, with the rest below it.
     pub drop: i32,
+    /// In the notch: how wide the curve at each side of its top is.
+    pub ear: i32,
 }
 
 /// One row, in the middle under the character, as wide as its words. `text`
@@ -198,6 +202,7 @@ pub fn bar(
         face: None,
         words_from: None,
         drop: 0,
+        ear: 0,
     }
 }
 
@@ -205,6 +210,39 @@ pub fn bar(
 /// at the left, the words, then the buttons, as on the bar. With no words it
 /// is small and shows only the face. `held` as for the bar.
 pub fn notch(
+    kind: Option<Kind>,
+    text: f32,
+    resume: bool,
+    free: Rect,
+    scale: f32,
+    held: Option<i32>,
+) -> Bar {
+    with_ears(free, scale, held, |free, held| {
+        notch_body(kind, text, resume, free, scale, held)
+    })
+}
+
+/// Leave room for the curves at both sides of what `body` makes.
+fn with_ears(
+    free: Rect,
+    scale: f32,
+    held: Option<i32>,
+    body: impl FnOnce(Rect, Option<i32>) -> Bar,
+) -> Bar {
+    let ear = px(NOTCH_EAR, scale);
+    let inner = Rect {
+        x: free.x + ear,
+        width: free.width - 2 * ear,
+        ..free
+    };
+    let mut bar = body(inner, held.map(|right| right - ear));
+    bar.area.x -= ear;
+    bar.area.width += 2 * ear;
+    bar.ear = ear;
+    bar
+}
+
+fn notch_body(
     kind: Option<Kind>,
     text: f32,
     resume: bool,
@@ -233,6 +271,7 @@ pub fn notch(
             }),
             words_from: None,
             drop: 0,
+            ear: 0,
         };
     };
     if kind == Kind::Player {
@@ -279,6 +318,20 @@ pub fn around(
     scale: f32,
     held: Option<i32>,
 ) -> Bar {
+    with_ears(free, scale, held, |free, held| {
+        around_body(real, kind, text, resume, free, scale, held)
+    })
+}
+
+fn around_body(
+    real: Rect,
+    kind: Option<Kind>,
+    text: f32,
+    resume: bool,
+    free: Rect,
+    scale: f32,
+    held: Option<i32>,
+) -> Bar {
     let wing = px(NOTCH_EDGE + NOTCH_FACE + NOTCH_GAP, scale);
     let left = real.x - wing;
     let after = real.x + real.width;
@@ -288,7 +341,7 @@ pub fn around(
         height: free.y + free.height - below,
         ..free
     };
-    let mut bar = notch(kind, text, resume, free, scale, held);
+    let mut bar = notch_body(kind, text, resume, free, scale, held);
     let side = px(NOTCH_FACE, scale);
     let edge = px(NOTCH_EDGE, scale);
     let Some(kind) = kind else {
@@ -441,6 +494,7 @@ fn player(middle: i32, top: i32, above: i32, free: Rect, scale: f32) -> Bar {
         face: None,
         words_from: None,
         drop: 0,
+        ear: 0,
     }
 }
 
