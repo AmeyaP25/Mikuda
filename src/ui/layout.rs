@@ -10,8 +10,10 @@ pub const CLOUD: f32 = 108.0;
 /// The bar starts this far below the top, tucked under the cloud. Low enough
 /// that the cloud does not cover the top of a button.
 pub const BAR_TOP: f32 = 106.0;
-/// The bar is always one row.
-const TALL: f32 = 44.0;
+/// The bar is one row, but for a long answer shown in full.
+pub const TALL: f32 = 44.0;
+/// Each more line of a long answer.
+pub const FULL_LINE: f32 = 20.0;
 /// As wide as its words, but never wider than this.
 const WIDEST: f32 = 370.0;
 /// The same for what the user must be able to read in full: a question on the
@@ -72,6 +74,8 @@ pub enum Kind {
     Music,
     /// The same song opened into a player, while the mouse is on it.
     Player,
+    /// A long answer in full, on this many lines, while the mouse is on it.
+    Full(u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -147,7 +151,7 @@ pub fn bar(
     }
     let widest = match kind {
         Kind::Asking => WIDEST_ASKING,
-        Kind::Message => WIDEST_MESSAGE,
+        Kind::Message | Kind::Full(_) => WIDEST_MESSAGE,
         _ => WIDEST,
     };
     // What the buttons need, from the right.
@@ -159,7 +163,7 @@ pub fn bar(
         _ => 38.0 + GAP,
     };
     let widest = px(widest, scale).min(free.width);
-    let width = if kind == Kind::Typing {
+    let width = if matches!(kind, Kind::Typing | Kind::Full(_)) {
         widest
     } else {
         (text.ceil() as i32 + 2 + px(EDGE + after, scale)).min(widest)
@@ -179,7 +183,10 @@ pub fn bar(
         x: left,
         y: at.1 + px(BAR_TOP, scale),
         width,
-        height: px(TALL, scale),
+        height: match kind {
+            Kind::Full(lines) => px(TALL + f32::from(lines.max(1) - 1) * FULL_LINE, scale),
+            _ => px(TALL, scale),
+        },
     };
     Bar {
         buttons: buttons(kind, resume, area, scale),
@@ -245,7 +252,7 @@ pub fn notch(
     );
     bar.face = Some(Rect {
         x: bar.area.x + px(NOTCH_EDGE, scale),
-        y: bar.area.y + (bar.area.height - px(NOTCH_FACE, scale)) / 2,
+        y: bar.area.y + (px(TALL, scale) - px(NOTCH_FACE, scale)) / 2,
         width: px(NOTCH_FACE, scale),
         height: px(NOTCH_FACE, scale),
     });
@@ -593,6 +600,21 @@ mod tests {
                     assert!(!touching(*line, *other));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_long_answer_in_full_grows_down_and_keeps_stop_at_the_top() {
+        for scale in [1.0, 1.5, 2.0] {
+            let at = (800, 300);
+            let one = bar(Kind::Reply, 900.0, false, at, screen(), scale, None);
+            let full = bar(Kind::Full(4), 900.0, false, at, screen(), scale, None);
+            assert_eq!(full.area.y, one.area.y);
+            assert_eq!(full.area.height, px(TALL + 3.0 * FULL_LINE, scale));
+            assert_eq!(full.buttons[0].1.y, one.buttons[0].1.y, "Stop stays up");
+            let hung = notch(Some(Kind::Full(4)), 900.0, false, screen(), scale, None);
+            assert!(inside(hung.face.unwrap(), hung.area));
+            assert!(hung.face.unwrap().y < hung.area.y + px(TALL, scale));
         }
     }
 

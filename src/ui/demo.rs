@@ -433,6 +433,56 @@ fn notch_sheet(writer: &mut Writer) -> Option<Pixmap> {
     Some(sheet)
 }
 
+/// A long answer shown in full: in the notch, and on the floating bar.
+fn full_sheet(writer: &mut Writer) -> Option<Pixmap> {
+    let s = 1.5;
+    let px = |points: f32| (points * s) as i32;
+    let (width, height) = (px(720.0), px(170.0));
+    let mut sheet = Pixmap::new(width as u32 * 2, height as u32)?;
+    sheet.fill(Color::from_rgba8(236, 238, 242, 255));
+    let text = "The shop opens at nine in the morning and closes at six. On Fridays it \
+                closes early, at four, and it is shut on Sundays. The nearest one with \
+                longer hours is on the main road, ten minutes away.";
+    let size = draw::BAR_WORDS * s;
+    for column in 0..2 {
+        let free = Rect {
+            x: column * width,
+            y: 0,
+            width,
+            height,
+        };
+        let mut words = Words {
+            kind: Kind::Full(2),
+            mood: Mood::Idle,
+            main: text.into(),
+            ring: 0,
+            typed: String::new(),
+            resume: false,
+            beat: 0,
+            song: None,
+        };
+        let wide = writer.width(text, size, true);
+        let place = |kind| match column {
+            0 => layout::notch(Some(kind), wide, false, free, s, None),
+            _ => layout::bar(kind, wide, false, (free.x + px(40.0), 0), free, s, None),
+        };
+        let (left, right) = draw::text_room(&place(Kind::Full(2)), s);
+        let lines = writer.lines(text, size, true, right - left).clamp(2, 8);
+        words.kind = Kind::Full(lines as u8);
+        let place = place(words.kind);
+        let mut bar = draw::bar(Some(writer), &words, &place, s)?;
+        if column == 0 {
+            let face = Face {
+                beat: 130,
+                ..Face::default()
+            };
+            draw::notch_face(&mut bar, &place, Mood::Idle, face, s);
+        }
+        put(&mut sheet, &bar, (place.area.x, place.area.y));
+    }
+    Some(sheet)
+}
+
 /// An answer on the bar, and every kind of drawing.
 fn answer(writer: &mut Writer) -> Option<Pixmap> {
     let s = 1.5;
@@ -603,6 +653,12 @@ pub fn pictures(system: &dyn System, folder: &str) -> Result<(), String> {
     println!("Wrote {}", file.display());
     let file = Path::new(folder).join("mikuda-lines.png");
     lines_sheet(&mut writer)
+        .ok_or_else(failed)?
+        .save_png(&file)
+        .map_err(|_| failed())?;
+    println!("Wrote {}", file.display());
+    let file = Path::new(folder).join("mikuda-full.png");
+    full_sheet(&mut writer)
         .ok_or_else(failed)?
         .save_png(&file)
         .map_err(|_| failed())?;

@@ -861,3 +861,89 @@ fn timers_count_down_under_the_notch_and_x_cancels_one() {
             .contains(&Piece::Character)
     );
 }
+
+#[test]
+fn in_the_notch_a_long_answer_opens_in_full_and_a_full_screen_app_hides_it() {
+    let mut rig = rig();
+    let dir = tempfile::tempdir().unwrap();
+    rig.desk.world().folder = Some(dir.path().to_owned());
+    settings::set(&*rig.desk, &[("style", Some("notch".into()))]).unwrap();
+    rig.ui.looked = None;
+    rig.pass(ms(1));
+    let kind = |rig: &Rig| rig.ui.drawn_bar.as_ref().map(|(words, _)| words.kind);
+
+    let ticket = rig.guard.begin_talking().unwrap();
+    rig.panel
+        .say(&"The shop opens at nine and closes at six. ".repeat(6));
+    rig.guard.finish(ticket);
+    rig.pass(ms(1));
+    assert_eq!(kind(&rig), Some(Kind::Reply));
+    let one = rig.ui.home();
+
+    // The mouse on it opens it in full, and keeps it there.
+    rig.desk.world().pointer = one.middle();
+    rig.pass(ms(1));
+    rig.pass(ms(1));
+    assert!(matches!(kind(&rig), Some(Kind::Full(lines)) if lines >= 2));
+    let full = rig.ui.home();
+    assert_eq!(full.y, one.y);
+    assert!(full.height > one.height);
+    rig.pass(Duration::from_secs(60));
+    assert!(
+        matches!(kind(&rig), Some(Kind::Full(_))),
+        "kept while hovered"
+    );
+
+    // Its words open the quick panel.
+    rig.click_at((full.x + full.width / 2, full.y + 10), Whose::User);
+    assert!(rig.ui.take_quick());
+    assert_ne!(rig.guard.state(), State::Typing);
+
+    // Away from it, it goes.
+    rig.desk.world().pointer = (5, 600);
+    rig.pass(Duration::from_secs(60));
+    rig.pass(ms(1));
+    assert_eq!(kind(&rig), None);
+
+    // A film fills the screen: the quiet notch keeps out of its way.
+    let screen = rig.desk.world().monitors[0].area;
+    rig.desk.world().front = Some(crate::system::Front {
+        area: screen,
+        ..crate::pretend::front("2", "player")
+    });
+    rig.ui.looked = None;
+    rig.pass(ms(1));
+    assert!(rig.ui.notch_drawn.is_none());
+    assert!(!rig.record.lock().unwrap().visible.contains(&Piece::Bar));
+
+    // Something to say brings it back.
+    let ticket = rig.guard.begin_talking().unwrap();
+    rig.panel.say("Done.");
+    rig.guard.finish(ticket);
+    rig.pass(ms(1));
+    assert!(rig.record.lock().unwrap().visible.contains(&Piece::Bar));
+}
+
+#[test]
+fn the_notch_can_follow_the_mouse_to_another_screen() {
+    let mut rig = rig();
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut world = rig.desk.world();
+        world.folder = Some(dir.path().to_owned());
+        world
+            .monitors
+            .push(crate::pretend::monitor("two", 1280, 0, 1920, 1080, 96));
+        world.pointer = (2000, 500);
+    }
+    settings::set(&*rig.desk, &[("style", Some("notch".into()))]).unwrap();
+    rig.ui.looked = None;
+    rig.pass(ms(1));
+    assert!(rig.ui.home().x < 1280, "the main screen first");
+
+    settings::set(&*rig.desk, &[("notch_screen", Some("mouse".into()))]).unwrap();
+    rig.ui.looked = None;
+    rig.pass(ms(1));
+    let home = rig.ui.home();
+    assert!(home.x > 1280 && home.x + home.width < 1280 + 1920);
+}

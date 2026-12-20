@@ -416,6 +416,7 @@ fn history_saved_steps_and_switches_need_a_real_press() {
         ("answer-only", "on"),
         ("theme", "dark"),
         ("style", "notch"),
+        ("notch-screen", "mouse"),
     ] {
         assert_eq!(window.answer(&post(&at(what), body)).status, 403, "{what}");
     }
@@ -439,6 +440,17 @@ fn history_saved_steps_and_switches_need_a_real_press() {
     assert_eq!(window.answer(&post(&at("style"), "notch")).status, 200);
     let state: Value = serde_json::from_slice(&window.answer(&get(&at("state"))).body).unwrap();
     assert_eq!(state["style"], "notch");
+    assert_eq!(state["notchScreen"], "main");
+    assert_eq!(
+        window.answer(&post(&at("notch-screen"), "left")).status,
+        404
+    );
+    assert_eq!(
+        window.answer(&post(&at("notch-screen"), "mouse")).status,
+        200
+    );
+    let state: Value = serde_json::from_slice(&window.answer(&get(&at("state"))).body).unwrap();
+    assert_eq!(state["notchScreen"], "mouse");
     assert_eq!(window.answer(&post(&at("history-clear"), "")).status, 200);
     assert_eq!(window.parts.history.count(), 0);
     assert_eq!(

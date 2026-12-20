@@ -373,3 +373,8 @@ On a computer with Linux. Run `mikuda` from a terminal. "X11" means the login sc
 | 235 | In the player press pause, then play, then next, then back | The song pauses and plays, goes to the next and back, in Spotify and on YouTube; the button and the name follow within a second | ⬜ |
 | 236 | Notch style: say "set a timer for 2 minutes" and "remind me in 10 minutes to call mom" | Two lines hang under the notch: "Timer 1:59" and "call mom 9:59", counting down each second, the soonest on top. When the 2 minutes end, it rings as before and its line goes | ⬜ |
 | 237 | Press ✕ on the "call mom" line | Only that reminder is gone; it never rings | ⬜ |
+| 238 | Ask something with a long answer ("tell me about the moon"), then put the mouse on the answer, in both styles | The bar grows down and shows the whole answer; it stays while the mouse is on it, and goes a few seconds after the mouse leaves | ⬜ |
+| 239 | Notch style: click the answer's words, then click the small face | The words open the quick panel; the face starts typing | ⬜ |
+| 240 | Notch style: ask something short | The answer slides down out of the notch. With Windows animations off it just appears | ⬜ |
+| 241 | Notch style: play a YouTube video full screen (F11 or the full screen button), then ask Mikuda something by its key | The notch is gone while the video fills the screen; it comes back to show the answer, and goes again when quiet. Leaving full screen brings it back | ⬜ |
+| 242 | With two screens: Settings, General, Notch screen, Mouse; move the mouse to the other screen | Within 2 seconds the notch moves to the top of that screen. "Main" keeps it on the main screen | ⬜ |

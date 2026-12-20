@@ -47,6 +47,10 @@ use song::Song;
 /// Working turns back into thinking this long after the last click or key.
 const WORKING: Duration = Duration::from_millis(700);
 const DONE: Duration = Duration::from_millis(1500);
+/// A long answer shown in full has at most this many lines.
+const FULL_MOST: u8 = 8;
+/// How long an answer takes to slide out of the notch.
+const SLIDE: Duration = Duration::from_millis(220);
 /// How long Mikuda's windows let a click through after aiming at them.
 const AIM: Duration = Duration::from_millis(700);
 const NOTE: Duration = Duration::from_secs(4);
@@ -448,6 +452,12 @@ pub struct Ui {
     clicked: Option<Duration>,
     /// A double click on the character asked for the quick panel.
     quick: bool,
+    /// The last answer measured for showing in full, and its lines.
+    full: Option<((String, bool, u32), Option<u8>)>,
+    /// When an answer began to slide out of the notch.
+    slide: Option<Duration>,
+    /// The front app fills the notch's screen.
+    full_screen: bool,
     /// Whether anybody answers requests.
     pub answers: bool,
     /// How loud the user speaks, for the head.
@@ -523,6 +533,9 @@ impl Ui {
             asked: None,
             clicked: None,
             quick: false,
+            full: None,
+            slide: None,
+            full_screen: false,
             answers: false,
             voice: 0,
             notch: false,
@@ -605,16 +618,26 @@ impl Ui {
             self.lines_drawn.clear();
             self.placed = None;
         }
+        self.full_screen = false;
         if self.notch {
-            // The notch is on the main monitor, and never moves.
+            // The notch is on the main monitor, or on the one the mouse is on,
+            // and never moves.
             let monitors = self.system.monitors().unwrap_or_default();
-            let main = monitors
+            let mouse = settings::get(&*self.system, "notch_screen").as_deref() == Some("mouse");
+            let (x, y) = if mouse { self.system.pointer() } else { (0, 0) };
+            let chosen = monitors
                 .iter()
-                .find(|m| m.area.contains(0, 0))
+                .find(|m| m.area.contains(x, y))
                 .or_else(|| monitors.first());
-            if let Some(monitor) = main {
+            if let Some(monitor) = chosen {
                 self.scale = monitor.dpi as f32 / 96.0;
                 self.free = self.system.free_area(monitor);
+                // A film or a game fills the screen: the notch keeps out of it.
+                self.full_screen = self.system.front().is_some_and(|front| {
+                    !front.app.eq_ignore_ascii_case("explorer")
+                        && !front.app.eq_ignore_ascii_case("mikuda")
+                        && covers(front.area, monitor.area)
+                });
             }
         } else if let Some(monitor) = self.monitor(self.at) {
             self.scale = monitor.dpi as f32 / 96.0;
@@ -686,10 +709,47 @@ impl Ui {
         }
     }
 
+    /// How many lines a long answer needs to show in full; `None` when it
+    /// fits on one.
+    fn full_lines(&mut self, words: &Words) -> Option<u8> {
+        let s = self.scale;
+        let key = (words.main.clone(), self.notch, s.to_bits());
+        if let Some((last, lines)) = &self.full
+            && *last == key
+        {
+            return *lines;
+        }
+        let mut full = words.clone();
+        full.kind = Kind::Full(2);
+        let bar = self.bar(&full);
+        let (left, right) = draw::text_room(&bar, s);
+        let room = right - left;
+        let size = draw::BAR_WORDS * s;
+        let count = match &mut self.writer {
+            Some(writer) => writer.lines(&words.main, size, true, room),
+            None => (self.measure(&words.main, size) / room).ceil() as usize,
+        };
+        let lines = (count > 1).then(|| count.min(usize::from(FULL_MOST)) as u8);
+        self.full = Some((key, lines));
+        lines
+    }
+
+    /// Whether the mouse is on the words: on the bar, or on the notch.
+    fn on_words(&self) -> bool {
+        self.over_bar || (self.notch && self.hover)
+    }
+
     /// Where Mikuda itself is: the character's room, or the notch.
     fn home(&self) -> Rect {
         match &self.notch_drawn {
             Some((place, _)) if self.notch => place.area,
+            // The notch is hidden.
+            None if self.notch => Rect {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+            },
             _ => layout::room(self.at, self.scale),
         }
     }
@@ -862,6 +922,11 @@ impl Ui {
                     {
                         timers.cancel(line.due, &line.message);
                     }
+                }
+                // In the notch the words open the quick panel; the face types.
+                Spot::Words if self.notch => {
+                    self.stop_typing(false);
+                    self.quick = true;
                 }
                 Spot::Words if !self.just_confirmed() => self.start_typing(),
                 Spot::Words => {}
@@ -1044,8 +1109,9 @@ impl Ui {
         let talking = self.panel.mouth.get().is_some_and(|mouth| mouth.busy());
         let (question, mut problem, aim, said, hearing, told, pointed, site, title) = {
             let mut shared = self.panel.lock();
-            // The words stay at least as long as they are spoken.
-            if talking
+            // The words stay at least as long as they are spoken, and while
+            // the mouse is on them.
+            if (talking || self.on_words())
                 && let Some(Said {
                     until: Some(until), ..
                 }) = &mut shared.said
@@ -1292,6 +1358,13 @@ impl Ui {
             let site = site.as_deref().unwrap_or(wording::BEHIND);
             words.main = format!("{site} · {}", words.main);
         }
+        // A long answer opens in full while the mouse is on it.
+        if words.kind == Kind::Reply
+            && self.on_words()
+            && let Some(lines) = self.full_lines(&words)
+        {
+            words.kind = Kind::Full(lines);
+        }
         let cursor = if snapshot.behind {
             self.spot = None;
             None
@@ -1474,6 +1547,11 @@ impl Ui {
 
         let face = self.face(view.mood, view.fun, now, elapsed);
         if self.notch {
+            if self.full_screen && quiet(view) {
+                self.hide_notch();
+                self.render_rest(view, now);
+                return;
+            }
             self.render_notch(view, face);
             let notch = self.home();
             self.render_lines(notch);
@@ -1481,6 +1559,19 @@ impl Ui {
             self.render_floating(view, face);
         }
         self.render_rest(view, now);
+    }
+
+    /// Out of the way of a full screen app, until there is something to say.
+    fn hide_notch(&mut self) {
+        if self.notch_drawn.is_none() && self.lines_drawn.is_empty() {
+            return;
+        }
+        self.stage.hide(Piece::Bar);
+        self.stage.hide(Piece::Character);
+        self.notch_drawn = None;
+        self.drawn_bar = None;
+        self.drawn_face = None;
+        self.lines_drawn.clear();
     }
 
     /// The notch: the bar with the small face in it, at the top of the screen.
@@ -1500,6 +1591,16 @@ impl Ui {
             .as_ref()
             .is_some_and(|(drawn, _)| *drawn == place);
         if bar != self.drawn_bar || !same {
+            // An answer slides down out of the notch.
+            let answer = |words: Option<&Words>| {
+                words.is_some_and(|w| matches!(w.kind, Kind::Reply | Kind::Message | Kind::Full(_)))
+            };
+            if answer(bar.as_ref().map(|(w, _)| w))
+                && !answer(self.drawn_bar.as_ref().map(|(w, _)| w))
+                && self.system.animations()
+            {
+                self.slide = Some(self.system.now());
+            }
             let empty = Words {
                 kind: Kind::Message,
                 mood: view.mood,
@@ -1516,7 +1617,16 @@ impl Ui {
             self.drawn_bar = bar;
             self.drawn_face = None;
         }
-        let at = (place.area.x, place.area.y);
+        let mut at = (place.area.x, place.area.y);
+        if let Some(start) = self.slide {
+            let done = self.system.now().saturating_sub(start).as_secs_f32() / SLIDE.as_secs_f32();
+            if done >= 1.0 {
+                self.slide = None;
+            } else {
+                let eased = 1.0 - (1.0 - done).powi(3);
+                at.1 -= ((1.0 - eased) * place.area.height as f32) as i32;
+            }
+        }
         let key = (face, view.mood, at, false);
         if self.drawn_face.as_ref() != Some(&key)
             && let Some((place, base)) = &self.notch_drawn
@@ -1891,6 +2001,25 @@ fn timer_label(message: &str) -> String {
 
 /// How often to look whether other apps play sound.
 const SOUND_LOOK: Duration = Duration::from_secs(2);
+
+/// Whether a window covers the whole of a screen.
+fn covers(window: Rect, screen: Rect) -> bool {
+    window.x <= screen.x
+        && window.y <= screen.y
+        && window.x + window.width >= screen.x + screen.width
+        && window.y + window.height >= screen.y + screen.height
+}
+
+/// Nothing to say or show but the song: the notch may hide.
+fn quiet(view: &View) -> bool {
+    view.pill.is_none()
+        && view.cursor.is_none()
+        && view.mood == Mood::Idle
+        && view
+            .words
+            .as_ref()
+            .is_none_or(|words| matches!(words.kind, Kind::Music | Kind::Player))
+}
 
 /// Whether other apps play sound, found beside the window thread.
 #[derive(Default)]

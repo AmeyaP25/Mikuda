@@ -159,6 +159,13 @@ impl Writer {
         );
     }
 
+    /// How many lines words need when they wrap at `width`.
+    pub fn lines(&mut self, text: &str, size: f32, bold: bool, width: f32) -> usize {
+        self.set(&text.replace('\n', " "), size, bold, Some(width))
+            .layout_runs()
+            .count()
+    }
+
     /// The end of the text that fits in `width`, for the text box.
     fn tail(&mut self, text: &str, width: f32, size: f32) -> String {
         let letters: Vec<&str> = text.graphemes(true).collect();
@@ -243,11 +250,12 @@ pub fn bar(
         edge,
     );
     let mut writer = writer;
-    let row = h / 2.0;
-    let mut left = match bar.face {
-        Some(face) => (face.x + face.width - bar.area.x) as f32 + layout::NOTCH_GAP * s,
-        None => layout::EDGE * s,
+    // A long answer in full starts on the top row, beside Stop.
+    let row = match words.kind {
+        Kind::Full(_) => layout::TALL * s / 2.0,
+        _ => h / 2.0,
     };
+    let (mut left, right) = text_room(bar, s);
     if words.kind == Kind::Asking {
         ring(&mut pixels, (left + 8.0 * s, row), words.ring, AMBER, s);
         left += layout::RING * s;
@@ -266,12 +274,7 @@ pub fn bar(
         sound_bars(&mut pixels, (end, row), words.beat, s);
     }
     let dots = words.kind == Kind::Busy && words.mood == Mood::Thinking;
-    // Words stop before the first button.
-    let right = bar
-        .buttons
-        .iter()
-        .map(|(_, r)| (r.x - bar.area.x) as f32)
-        .fold(w - 8.0 * s, f32::min);
+    let right = right + 8.0 * s;
     // A song's name stops before its sound bars.
     let right = if words.kind == Kind::Music {
         right.min(w - (layout::SOUND_BARS + 18.0) * s)
@@ -356,7 +359,10 @@ pub fn bar(
                 &words.main,
                 (left, top),
                 room,
-                1,
+                match words.kind {
+                    Kind::Full(lines) => usize::from(lines),
+                    _ => 1,
+                },
                 size,
                 MAIN,
                 true,
@@ -375,6 +381,21 @@ pub fn bar(
         }
     }
     Some(pixels)
+}
+
+/// Where a bar's words may go, from its left: after the notch's face, and
+/// before the first button.
+pub fn text_room(bar: &layout::Bar, s: f32) -> (f32, f32) {
+    let left = match bar.face {
+        Some(face) => (face.x + face.width - bar.area.x) as f32 + layout::NOTCH_GAP * s,
+        None => layout::EDGE * s,
+    };
+    let right = bar
+        .buttons
+        .iter()
+        .map(|(_, r)| (r.x - bar.area.x) as f32)
+        .fold(bar.area.width as f32 - 8.0 * s, f32::min);
+    (left, right - 8.0 * s)
 }
 
 /// A box flat on top with round corners below, as a notch. Its top edge is

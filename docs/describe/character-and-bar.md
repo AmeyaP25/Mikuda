@@ -5,11 +5,12 @@ Phase N3. Colours, sizes and pictures are in [look.md](look.md). This file says 
 ## 1. What the user sees
 
 - The head on its blue cloud floats above other windows, at the top in the middle at first, where a notch would be.
+- A long answer is cut short on one line. With the mouse on it, the bar grows down and shows all of it, up to 8 lines, and it stays while the mouse is there.
 - Below it, a glass bar of **one row** shows what Mikuda is doing, as a short title such as "Playing 2048" or "Drafting the Excalidraw sketch". It is only as wide as its words. The bar is hidden when there is nothing to say.
 - **A small black box** says what the user must see right where they look: a question beside what will be clicked ("Tab to send"), or a question or problem beside our cursor ("What comes after Design?"). If it cannot be shown there, it is on the bar.
 - The user can drag the character anywhere. It remembers its place.
 - A small X appears at the top left **only while the mouse is over it**. It closes Mikuda.
-- **Notch style** (Settings, General, Style; or "notch mode"): instead of the floating cloud, a bar hangs from the top edge of the main monitor, in the middle, flat on top and round below. It is the same bar, in the same colours: a small Mikuda at the left (moods and fun faces too), the words, then the buttons. Idle it is small and shows only the face. It cannot be dragged and has no X: Quit is in Settings. A click on it starts typing, a double click on the face opens the quick panel. "Floating mode" brings the cloud back.
+- **Notch style** (Settings, General, Style; or "notch mode"): instead of the floating cloud, a bar hangs from the top edge of the main monitor, in the middle, flat on top and round below. It is the same bar, in the same colours: a small Mikuda at the left (moods and fun faces too), the words, then the buttons. Idle it is small and shows only the face. It cannot be dragged and has no X: Quit is in Settings. A click on the face starts typing; a click on the words opens the quick panel. Answers slide down out of it. While another app fills the screen (a film, a game) and Mikuda has nothing to say, the notch hides. Settings, General, Notch screen puts it on the main screen or on the one the mouse is on. "Floating mode" brings the cloud back.
 
 ## 2. When each mood shows
 
