@@ -465,8 +465,79 @@ fn cover(pixels: &mut Pixmap, cover: Option<&Cover>, middle: (f32, f32), radius:
     line(pixels, shape(), Color::rgba(255, 255, 255, 40), 1.0);
 }
 
+/// One live line under the notch: an orange clock, what it is for, the time
+/// left in orange, and ✕. `close` is where ✕ is, from the line's top left.
+pub fn live_line(
+    writer: Option<&mut Writer>,
+    label: &str,
+    left: &str,
+    size: (i32, i32),
+    close: (i32, i32, i32),
+    s: f32,
+) -> Option<Pixmap> {
+    let (w, h) = (size.0 as f32, size.1 as f32);
+    let mut pixels = Pixmap::new(size.0 as u32, size.1 as u32)?;
+    fill(&mut pixels, round(0.0, 0.0, w, h, h / 2.0), GLASS);
+    let edge = 1.25 * s;
+    line(
+        &mut pixels,
+        round(edge / 2.0, edge / 2.0, w - edge, h - edge, (h - edge) / 2.0),
+        EDGE,
+        edge,
+    );
+    let row = h / 2.0;
+    // A small clock.
+    let clock_at = (14.0 * s, row);
+    line(
+        &mut pixels,
+        PathBuilder::from_circle(clock_at.0, clock_at.1, 6.5 * s),
+        AMBER,
+        2.0 * s,
+    );
+    let mut hands = PathBuilder::new();
+    hands.move_to(clock_at.0, clock_at.1 - 3.5 * s);
+    hands.line_to(clock_at.0, clock_at.1);
+    hands.line_to(clock_at.0 + 2.5 * s, clock_at.1 + 1.5 * s);
+    line(&mut pixels, hands.finish(), AMBER, 1.6 * s);
+    let (cx, cy, side) = (close.0 as f32, close.1 as f32, close.2 as f32);
+    let middle = (cx + side / 2.0, cy + side / 2.0);
+    fill(
+        &mut pixels,
+        PathBuilder::from_circle(middle.0, middle.1, side / 2.0),
+        RAISED,
+    );
+    let arm = 3.5 * s;
+    for (dx, dy) in [(1.0, 1.0), (1.0, -1.0)] {
+        let mut cross = PathBuilder::new();
+        cross.move_to(middle.0 - arm * dx, middle.1 - arm * dy);
+        cross.line_to(middle.0 + arm * dx, middle.1 + arm * dy);
+        line(&mut pixels, cross.finish(), MAIN, 1.6 * s);
+    }
+    let Some(writer) = writer else {
+        return Some(pixels);
+    };
+    let size = 13.0 * s;
+    let top = row - 9.0 * s;
+    let wide = writer.width(left, size, true);
+    let time_x = cx - 8.0 * s - wide;
+    writer.write(
+        &mut pixels,
+        left,
+        (time_x, top),
+        wide + 2.0,
+        1,
+        size,
+        AMBER,
+        true,
+    );
+    let from = 28.0 * s;
+    let room = time_x - from - 8.0 * s;
+    writer.write(&mut pixels, label, (from, top), room, 1, size, MAIN, false);
+    Some(pixels)
+}
+
 /// "1:24", or "1:02:05" for something long.
-fn clock(time: std::time::Duration) -> String {
+pub fn clock(time: std::time::Duration) -> String {
     let all = time.as_secs();
     let (hours, minutes, seconds) = (all / 3600, all / 60 % 60, all % 60);
     if hours > 0 {

@@ -792,3 +792,72 @@ fn a_song_shows_on_the_bar_while_mikuda_dances_and_work_comes_first() {
     assert_ne!(words.kind, Kind::Music);
     assert_eq!(rig.ui.fun, None);
 }
+
+#[test]
+fn timers_count_down_under_the_notch_and_x_cancels_one() {
+    use crate::instant::timers::{Ask, Timers};
+    let mut rig = rig();
+    let dir = tempfile::tempdir().unwrap();
+    rig.desk.world().folder = Some(dir.path().to_owned());
+    let timers = Arc::new(Timers::new(rig.desk.clone()));
+    rig.panel.timers_with(timers.clone());
+    timers.handle(Ask::Set {
+        after: Duration::from_secs(25 * 60),
+        about: "call mom".into(),
+    });
+    timers.handle(Ask::Set {
+        after: Duration::from_secs(90),
+        about: String::new(),
+    });
+    // Floating: no lines.
+    rig.pass(ms(1));
+    assert!(rig.ui.lines_drawn.is_empty());
+
+    settings::set(&*rig.desk, &[("style", Some("notch".into()))]).unwrap();
+    rig.ui.looked = None;
+    rig.pass(ms(1));
+    let lines = rig.ui.lines_drawn.clone();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(
+        (lines[0].label.as_str(), lines[0].left.as_str()),
+        ("Timer", "1:30")
+    );
+    assert_eq!(
+        (lines[1].label.as_str(), lines[1].left.as_str()),
+        ("call mom", "25:00")
+    );
+    assert!(
+        rig.record
+            .lock()
+            .unwrap()
+            .visible
+            .contains(&Piece::Character)
+    );
+    let notch = rig.ui.home();
+    assert!(lines.iter().all(|l| l.area.y > notch.y + notch.height));
+
+    // A second later it says so.
+    rig.desk.world().calendar += 1;
+    rig.pass(ms(1));
+    assert_eq!(rig.ui.lines_drawn[0].left, "1:29");
+
+    // ✕ cancels that one only, and a program's click does nothing.
+    let close = rig.ui.lines_drawn[0].close.middle();
+    rig.click_at(close, Whose::Program);
+    assert_eq!(timers.waiting().len(), 2);
+    rig.click_at(close, Whose::User);
+    rig.pass(ms(1));
+    assert_eq!(timers.waiting().len(), 1);
+    assert_eq!(rig.ui.lines_drawn.len(), 1);
+    assert_eq!(rig.ui.lines_drawn[0].label, "call mom");
+    rig.click_at(rig.ui.lines_drawn[0].close.middle(), Whose::User);
+    rig.pass(ms(1));
+    assert!(rig.ui.lines_drawn.is_empty());
+    assert!(
+        !rig.record
+            .lock()
+            .unwrap()
+            .visible
+            .contains(&Piece::Character)
+    );
+}

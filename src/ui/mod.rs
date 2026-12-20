@@ -32,6 +32,7 @@ use crate::{
         motion::{fun_motion, motion, turned},
     },
     guard::{Asked, Display, Drawing, Guard, Press, READ_FIRST, Snapshot, State, Whose},
+    instant::timers::Timers,
     live,
     screen::{Monitor, Rect},
     settings,
@@ -127,6 +128,8 @@ pub struct Panel {
     shared: Arc<Mutex<Shared>>,
     mouth: Arc<OnceLock<Arc<Mouth>>>,
     story: Arc<Story>,
+    /// Timers, shown counting down under the notch.
+    timers: Arc<OnceLock<Arc<Timers>>>,
 }
 
 impl Panel {
@@ -136,7 +139,13 @@ impl Panel {
             shared: Arc::default(),
             mouth: Arc::default(),
             story: Arc::default(),
+            timers: Arc::default(),
         }
+    }
+
+    /// From now on the notch shows these timers.
+    pub fn timers_with(&self, timers: Arc<Timers>) {
+        let _ = self.timers.set(timers);
     }
 
     fn lock(&self) -> MutexGuard<'_, Shared> {
@@ -338,6 +347,8 @@ enum Spot {
     Button(Button),
     Cloud,
     Words,
+    /// The ✕ of a live line under the notch.
+    Line(usize),
 }
 
 struct Down {
@@ -445,6 +456,9 @@ pub struct Ui {
     /// picture without the face.
     notch: bool,
     notch_drawn: Option<(layout::Bar, Pixmap)>,
+    /// The live lines under the notch: where each and its ✕ are, the timer
+    /// it is, and what it said when drawn.
+    lines_drawn: Vec<LiveLine>,
     /// What chooses a fun face, and the one shown.
     moments: Moments,
     fun: Option<Fun>,
@@ -513,6 +527,7 @@ impl Ui {
             voice: 0,
             notch: false,
             notch_drawn: None,
+            lines_drawn: Vec::new(),
             moments: Moments {
                 used: now,
                 ..Moments::default()
@@ -587,6 +602,7 @@ impl Ui {
             self.drawn_face = None;
             self.drawn_bar = None;
             self.notch_drawn = None;
+            self.lines_drawn.clear();
             self.placed = None;
         }
         if self.notch {
@@ -742,6 +758,13 @@ impl Ui {
             return Some(Spot::Button(Button::Confirm));
         }
         if self.notch {
+            if let Some(i) = self
+                .lines_drawn
+                .iter()
+                .position(|line| line.close.contains(x, y))
+            {
+                return Some(Spot::Line(i));
+            }
             let (place, _) = self.notch_drawn.as_ref()?;
             if let Some((button, _)) = place.buttons.iter().find(|(_, r)| r.contains(x, y)) {
                 return Some(Spot::Button(*button));
@@ -830,6 +853,14 @@ impl Ui {
                         self.quick = true;
                     } else {
                         self.start_typing();
+                    }
+                }
+                // ✕ on a timer's line cancels that timer.
+                Spot::Line(i) => {
+                    if let (Some(line), Some(timers)) =
+                        (self.lines_drawn.get(i), self.panel.timers.get())
+                    {
+                        timers.cancel(line.due, &line.message);
                     }
                 }
                 Spot::Words if !self.just_confirmed() => self.start_typing(),
@@ -1444,6 +1475,8 @@ impl Ui {
         let face = self.face(view.mood, view.fun, now, elapsed);
         if self.notch {
             self.render_notch(view, face);
+            let notch = self.home();
+            self.render_lines(notch);
         } else {
             self.render_floating(view, face);
         }
@@ -1493,6 +1526,80 @@ impl Ui {
             self.stage.show(Piece::Bar, at, &draw::picture(pixels));
             self.drawn_face = Some(key);
         }
+    }
+
+    /// The timers under the notch, counting down, in the cloud's own window,
+    /// which the notch does not use. Drawn again only when a time changes.
+    fn render_lines(&mut self, notch: Rect) {
+        let s = self.scale;
+        let now = self.system.calendar();
+        let waiting = self
+            .panel
+            .timers
+            .get()
+            .map(|timers| timers.waiting())
+            .unwrap_or_default();
+        let places = layout::live_lines(notch, waiting.len(), self.free, s);
+        let lines: Vec<LiveLine> = waiting
+            .into_iter()
+            .zip(places)
+            .map(|((due, message), (area, close))| LiveLine {
+                label: timer_label(&message),
+                left: draw::clock(Duration::from_secs(due.saturating_sub(now))),
+                due,
+                message,
+                area,
+                close,
+            })
+            .collect();
+        if lines == self.lines_drawn {
+            return;
+        }
+        let Some(first) = lines.first() else {
+            self.stage.hide(Piece::Character);
+            self.lines_drawn = lines;
+            return;
+        };
+        let top = first.area.y;
+        let bottom = lines
+            .iter()
+            .map(|l| l.area.y + l.area.height)
+            .max()
+            .unwrap_or(top);
+        let Some(mut pixels) = Pixmap::new(first.area.width as u32, (bottom - top) as u32) else {
+            return;
+        };
+        for line in &lines {
+            let close = (
+                line.close.x - line.area.x,
+                line.close.y - line.area.y,
+                line.close.width,
+            );
+            let size = (line.area.width, line.area.height);
+            if let Some(one) = draw::live_line(
+                self.writer.as_mut(),
+                &line.label,
+                &line.left,
+                size,
+                close,
+                s,
+            ) {
+                pixels.draw_pixmap(
+                    0,
+                    line.area.y - top,
+                    one.as_ref(),
+                    &tiny_skia::PixmapPaint::default(),
+                    tiny_skia::Transform::identity(),
+                    None,
+                );
+            }
+        }
+        self.stage.show(
+            Piece::Character,
+            (first.area.x, top),
+            &draw::picture(pixels),
+        );
+        self.lines_drawn = lines;
     }
 
     fn render_floating(&mut self, view: &View, face: Face) {
@@ -1762,6 +1869,25 @@ fn arrow_room(tip: (i32, i32), s: f32) -> Rect {
 }
 
 const TAU_3: f32 = std::f32::consts::TAU * 3.0;
+
+/// One timer under the notch.
+#[derive(Clone, Debug, PartialEq)]
+struct LiveLine {
+    label: String,
+    left: String,
+    due: u64,
+    message: String,
+    area: Rect,
+    close: Rect,
+}
+
+/// What a timer is for, short: "call mom" for a reminder, else "Timer".
+fn timer_label(message: &str) -> String {
+    message
+        .strip_prefix("Reminder: ")
+        .map(|about| about.trim_end_matches('.').to_owned())
+        .unwrap_or_else(|| "Timer".into())
+}
 
 /// How often to look whether other apps play sound.
 const SOUND_LOOK: Duration = Duration::from_secs(2);

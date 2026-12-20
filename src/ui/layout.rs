@@ -252,6 +252,40 @@ pub fn notch(
     bar
 }
 
+/// A live line under the notch: its size, the room between lines, and how
+/// many there are at most.
+const LINE: (f32, f32) = (240.0, 32.0);
+const LINE_GAP: f32 = 6.0;
+pub const LINES_AT_MOST: usize = 3;
+
+/// The live lines under the notch, each with its ✕ at the right, inside
+/// `free`.
+pub fn live_lines(notch: Rect, count: usize, free: Rect, scale: f32) -> Vec<(Rect, Rect)> {
+    let (width, height, gap) = (px(LINE.0, scale), px(LINE.1, scale), px(LINE_GAP, scale));
+    let width = width.min(free.width);
+    let x = (notch.x + notch.width / 2 - width / 2)
+        .min(free.x + free.width - width)
+        .max(free.x);
+    let side = px(24.0, scale);
+    (0..count.min(LINES_AT_MOST))
+        .map(|i| {
+            let line = Rect {
+                x,
+                y: notch.y + notch.height + gap + i as i32 * (height + gap),
+                width,
+                height,
+            };
+            let close = Rect {
+                x: line.x + width - side - px(4.0, scale),
+                y: line.y + (height - side) / 2,
+                width: side,
+                height: side,
+            };
+            (line, close)
+        })
+        .collect()
+}
+
 /// The player, in the middle at `middle`, its top at `top`. If it does not
 /// fit below, it goes above `above`.
 fn player(middle: i32, top: i32, above: i32, free: Rect, scale: f32) -> Bar {
@@ -543,6 +577,22 @@ mod tests {
             let face = hung.face.unwrap();
             assert!(inside(face, hung.area));
             assert!(hung.buttons.iter().all(|(_, b)| !touching(*b, face)));
+        }
+    }
+
+    #[test]
+    fn live_lines_hang_under_the_notch_apart_and_on_the_screen() {
+        for scale in [1.0, 1.5, 2.0] {
+            let notch = notch(None, 0.0, false, screen(), scale, None).area;
+            let lines = live_lines(notch, 9, screen(), scale);
+            assert_eq!(lines.len(), LINES_AT_MOST);
+            for (i, (line, close)) in lines.iter().enumerate() {
+                assert!(inside(*line, screen()) && inside(*close, *line));
+                assert!(line.y > notch.y + notch.height);
+                for (other, _) in &lines[i + 1..] {
+                    assert!(!touching(*line, *other));
+                }
+            }
         }
     }
 

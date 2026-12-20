@@ -381,6 +381,31 @@ impl Timers {
         list.save();
     }
 
+    /// The timers still to ring, the soonest first: when, and their message.
+    pub fn waiting(&self) -> Vec<(u64, String)> {
+        let mut waiting: Vec<(u64, String)> = self
+            .lock()
+            .timers
+            .iter()
+            .map(|t| (t.due, t.message.clone()))
+            .collect();
+        waiting.sort();
+        waiting
+    }
+
+    /// Cancel one timer. False if it is not there any more.
+    pub fn cancel(&self, due: u64, message: &str) -> bool {
+        let mut list = self.lock();
+        let before = list.timers.len();
+        list.timers
+            .retain(|t| !(t.due == due && t.message == message));
+        let gone = list.timers.len() < before;
+        if gone {
+            list.save();
+        }
+        gone
+    }
+
     /// Do what was asked and say what happened.
     pub fn handle(&self, ask: Ask) -> String {
         match ask {

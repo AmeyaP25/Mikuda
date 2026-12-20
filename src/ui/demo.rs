@@ -246,6 +246,51 @@ fn cell(writer: &mut Writer, mood: Mood, shade: (u8, u8, u8), s: f32) -> Option<
     Some(cell)
 }
 
+/// The idle notch with two timers under it.
+fn lines_sheet(writer: &mut Writer) -> Option<Pixmap> {
+    let s = 1.5;
+    let free = Rect {
+        x: 0,
+        y: 0,
+        width: (520.0 * s) as i32,
+        height: (170.0 * s) as i32,
+    };
+    let mut sheet = Pixmap::new(free.width as u32, free.height as u32)?;
+    sheet.fill(Color::from_rgba8(236, 238, 242, 255));
+    let place = layout::notch(None, 0.0, false, free, s, None);
+    let empty = view(Mood::Idle, (0, 0), s, Duration::ZERO).words;
+    let words = empty.unwrap_or(Words {
+        kind: Kind::Message,
+        mood: Mood::Idle,
+        main: String::new(),
+        ring: 0,
+        typed: String::new(),
+        resume: false,
+        beat: 0,
+        song: None,
+    });
+    let mut bar = draw::bar(Some(writer), &words, &place, s)?;
+    draw::notch_face(&mut bar, &place, Mood::Idle, Face::default(), s);
+    put(&mut sheet, &bar, (place.area.x, place.area.y));
+    let lines = layout::live_lines(place.area, 2, free, s);
+    for ((area, close), (label, left)) in lines
+        .iter()
+        .zip([("Focus", "24:52"), ("Stay awake", "41:53")])
+    {
+        let close = (close.x - area.x, close.y - area.y, close.width);
+        let one = draw::live_line(
+            Some(writer),
+            label,
+            left,
+            (area.width, area.height),
+            close,
+            s,
+        )?;
+        put(&mut sheet, &one, (area.x, area.y));
+    }
+    Some(sheet)
+}
+
 /// A song playing: floating, then in the notch, on a dark and a light screen.
 fn music_sheet(writer: &mut Writer) -> Option<Pixmap> {
     let s = 1.5;
@@ -552,6 +597,12 @@ pub fn pictures(system: &dyn System, folder: &str) -> Result<(), String> {
     }
     let file = Path::new(folder).join("mikuda-music.png");
     music_sheet(&mut writer)
+        .ok_or_else(failed)?
+        .save_png(&file)
+        .map_err(|_| failed())?;
+    println!("Wrote {}", file.display());
+    let file = Path::new(folder).join("mikuda-lines.png");
+    lines_sheet(&mut writer)
         .ok_or_else(failed)?
         .save_png(&file)
         .map_err(|_| failed())?;

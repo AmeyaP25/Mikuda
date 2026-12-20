@@ -371,3 +371,5 @@ On a computer with Linux. Run `mikuda` from a terminal. "X11" means the login sc
 | 233 | Run `cargo test real_song -- --ignored --nocapture` with a song playing; then pause the song for 10 s | It prints the song, the artist and the cover's size. When paused, the bars stop moving and after about 8 s of quiet the song and headphones go | ⬜ |
 | 234 | During 231 (floating) and 232 (notch), put the mouse on the song's bar | It opens into a player: cover, name, artist, the time going on, back, pause, next. Away from it, it closes again | ⬜ |
 | 235 | In the player press pause, then play, then next, then back | The song pauses and plays, goes to the next and back, in Spotify and on YouTube; the button and the name follow within a second | ⬜ |
+| 236 | Notch style: say "set a timer for 2 minutes" and "remind me in 10 minutes to call mom" | Two lines hang under the notch: "Timer 1:59" and "call mom 9:59", counting down each second, the soonest on top. When the 2 minutes end, it rings as before and its line goes | ⬜ |
+| 237 | Press ✕ on the "call mom" line | Only that reminder is gone; it never rings | ⬜ |

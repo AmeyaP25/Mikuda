@@ -219,6 +219,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     if mode.works() {
         ui.answers = true;
         let timers = Arc::new(Timers::new(system.clone()));
+        panel.timers_with(timers.clone());
         let instant = Arc::new(
             Instant::new(guard.clone(), system.clone(), timers.clone())
                 .with_trail(trail.clone())
