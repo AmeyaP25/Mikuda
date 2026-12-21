@@ -574,27 +574,17 @@ impl Ui {
             .cloned()
     }
 
-    /// The saved place, or the bottom right.
+    /// Start at the top center of the monitor where Glimpse was last placed.
     fn first_place(&mut self) {
         let saved = settings::get(&*self.system, "place").and_then(|text| {
             let mut parts = text.split_whitespace().map(|p| p.parse::<i32>().ok());
             Some((parts.next()??, parts.next()??))
         });
-        let gone = saved.is_none_or(|at| {
-            self.system.monitors().is_ok_and(|monitors| {
-                let (x, y) = (at.0.saturating_add(60), at.1.saturating_add(60));
-                !monitors.iter().any(|m| m.area.contains(x, y))
-            })
-        });
-        self.at = saved.filter(|_| !gone).unwrap_or((0, 0));
-        if let Some(monitor) = self.monitor(self.at) {
+        if let Some(monitor) = self.monitor(saved.unwrap_or((0, 0))) {
             self.scale = monitor.dpi as f32 / 96.0;
             self.free = self.system.free_area(&monitor);
-            if gone {
-                self.at = layout::first_place(self.free, self.scale);
-            }
         }
-        self.at = layout::keep_inside(self.at, self.free, self.scale);
+        self.at = layout::first_place(self.free, self.scale);
     }
 
     fn save_place(&self) {
@@ -1736,7 +1726,7 @@ impl Ui {
         if self.drawn_face.as_ref() != Some(&key) {
             let room = layout::room(self.at, s);
             if let Some(mut pixels) = Pixmap::new(room.width as u32, room.height as u32) {
-                let centre = (layout::CENTRE.0 * s, layout::CENTRE.1 * s);
+                let centre = ((layout::CENTRE.0 * s).round(), layout::CENTRE.1 * s);
                 character(
                     &mut pixels,
                     centre,

@@ -116,7 +116,7 @@ pub fn room(at: (i32, i32), scale: f32) -> Rect {
 /// The first place on a monitor whose free area is `free`.
 pub fn first_place(free: Rect, scale: f32) -> (i32, i32) {
     let at = (
-        free.x + (free.width - px(ROOM.0, scale)) / 2,
+        free.x + free.width / 2 - px(CENTRE.0, scale),
         free.y + px(FIRST_DOWN, scale),
     );
     keep_inside(at, free, scale)
@@ -899,8 +899,18 @@ mod tests {
 
     #[test]
     fn the_first_place_is_in_the_middle_at_the_top() {
-        let at = first_place(screen(), 1.0);
-        assert_eq!(at, ((1920 - 44) / 2, 12));
+        let secondary = Rect {
+            x: -1920,
+            y: 80,
+            ..screen()
+        };
+        for free in [screen(), secondary] {
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                let at = first_place(free, scale);
+                assert_eq!(at.0 + px(CENTRE.0, scale), free.x + free.width / 2);
+                assert_eq!(at.1, free.y + px(FIRST_DOWN, scale));
+            }
+        }
     }
 
     #[test]
