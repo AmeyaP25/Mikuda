@@ -3,13 +3,17 @@
 use crate::screen::Rect;
 
 /// Room for the character, in points.
-pub const ROOM: (f32, f32) = (124.0, 120.0);
+pub const ROOM: (f32, f32) = (44.0, 42.0);
 /// The middle of the cloud in that room.
-pub const CENTRE: (f32, f32) = (62.0, 58.0);
-pub const CLOUD: f32 = 108.0;
+pub const CENTRE: (f32, f32) = (23.0, 22.0);
+pub const CLOUD: f32 = 34.0;
+/// Scale the character details and movement with its smaller artwork.
+pub const CLOUD_DETAIL: f32 = CLOUD / 108.0;
+/// Keep the hover control at the upper-left corner of the mini character.
+pub const CLOSE_SCALE: f32 = 0.65;
 /// The bar starts this far below the top, tucked under the cloud. Low enough
 /// that the cloud does not cover the top of a button.
-pub const BAR_TOP: f32 = 106.0;
+pub const BAR_TOP: f32 = 40.0;
 /// The bar is one row, but for a long answer shown in full.
 pub const TALL: f32 = 44.0;
 /// Each more line of a long answer.
@@ -174,6 +178,14 @@ pub fn bar(
         _ => 38.0 + GAP,
     };
     let widest = px(widest, scale).min(free.width);
+    // If a longer status would cross the left edge, shorten its text
+    // before moving a button the user is already pointing at.
+    let widest = match held {
+        Some(right) if kind != Kind::Stopped && right - free.x >= px(EDGE + after, scale) + 2 => {
+            widest.min(right - free.x)
+        }
+        _ => widest,
+    };
     let width = if matches!(kind, Kind::Typing | Kind::Full(_)) {
         widest
     } else {
@@ -611,8 +623,8 @@ pub fn close(at: (i32, i32), scale: f32) -> Rect {
     Rect {
         x: at.0,
         y: at.1,
-        width: px(28.0, scale),
-        height: px(28.0, scale),
+        width: px(28.0 * CLOSE_SCALE, scale),
+        height: px(28.0 * CLOSE_SCALE, scale),
     }
 }
 
@@ -888,7 +900,7 @@ mod tests {
     #[test]
     fn the_first_place_is_in_the_middle_at_the_top() {
         let at = first_place(screen(), 1.0);
-        assert_eq!(at, ((1920 - 124) / 2, 12));
+        assert_eq!(at, ((1920 - 44) / 2, 12));
     }
 
     #[test]

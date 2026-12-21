@@ -1650,7 +1650,7 @@ impl Ui {
             && let Some((place, base)) = &self.notch_drawn
         {
             let mut pixels = base.clone();
-            draw::notch_face(&mut pixels, place, view.mood, face, s);
+            draw::notch_face(&mut pixels, place, view.mood, face);
             self.stage.show(Piece::Bar, at, &draw::picture(pixels));
             self.drawn_face = Some(key);
         }
@@ -1737,9 +1737,16 @@ impl Ui {
             let room = layout::room(self.at, s);
             if let Some(mut pixels) = Pixmap::new(room.width as u32, room.height as u32) {
                 let centre = (layout::CENTRE.0 * s, layout::CENTRE.1 * s);
-                character(&mut pixels, centre, layout::CLOUD * s, view.mood, face, s);
+                character(
+                    &mut pixels,
+                    centre,
+                    layout::CLOUD * s,
+                    view.mood,
+                    face,
+                    layout::CLOUD_DETAIL * s,
+                );
                 if self.hover {
-                    draw::close(&mut pixels, s);
+                    draw::close(&mut pixels, layout::CLOSE_SCALE * s);
                 }
                 self.stage
                     .show(Piece::Character, self.at, &draw::picture(pixels));

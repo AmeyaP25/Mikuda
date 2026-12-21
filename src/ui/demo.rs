@@ -224,7 +224,14 @@ fn cell(writer: &mut Writer, mood: Mood, shade: (u8, u8, u8), s: f32) -> Option<
         beat: 130,
         ..Face::default()
     };
-    character(&mut body, centre, layout::CLOUD * s, mood, face, s);
+    character(
+        &mut body,
+        centre,
+        layout::CLOUD * s,
+        mood,
+        face,
+        layout::CLOUD_DETAIL * s,
+    );
     put(&mut cell, &body, at);
     if let Some(cursor) = &shown.cursor {
         if let Some(area) = cursor.outline {
@@ -270,7 +277,7 @@ fn lines_sheet(writer: &mut Writer) -> Option<Pixmap> {
         song: None,
     });
     let mut bar = draw::bar(Some(writer), &words, &place, s)?;
-    draw::notch_face(&mut bar, &place, Mood::Idle, Face::default(), s);
+    draw::notch_face(&mut bar, &place, Mood::Idle, Face::default());
     put(&mut sheet, &bar, (place.area.x, place.area.y));
     let lines = layout::live_lines(place.area, 2, free, s);
     for ((area, close), (label, left)) in lines
@@ -369,12 +376,19 @@ fn music_sheet(writer: &mut Writer) -> Option<Pixmap> {
                 let room = layout::room(at, s);
                 let mut body = Pixmap::new(room.width as u32, room.height as u32)?;
                 let centre = (layout::CENTRE.0 * s, layout::CENTRE.1 * s);
-                character(&mut body, centre, layout::CLOUD * s, Mood::Idle, face, s);
+                character(
+                    &mut body,
+                    centre,
+                    layout::CLOUD * s,
+                    Mood::Idle,
+                    face,
+                    layout::CLOUD_DETAIL * s,
+                );
                 put(&mut sheet, &body, at);
             } else {
                 let place = layout::notch(Some(kind), wide, false, free, s, None);
                 let mut bar = draw::bar(Some(writer), &words, &place, s)?;
-                draw::notch_face(&mut bar, &place, Mood::Idle, face, s);
+                draw::notch_face(&mut bar, &place, Mood::Idle, face);
                 put(&mut sheet, &bar, (place.area.x, place.area.y));
             }
         }
@@ -438,7 +452,7 @@ fn notch_sheet(writer: &mut Writer, real: bool) -> Option<Pixmap> {
                 fun: *fun,
                 ..Face::default()
             };
-            draw::notch_face(&mut bar, &place, *mood, face, s);
+            draw::notch_face(&mut bar, &place, *mood, face);
             put(&mut sheet, &bar, (place.area.x, place.area.y));
             if real {
                 let mut black = Pixmap::new(px(186.0) as u32, px(32.0) as u32)?;
@@ -497,7 +511,7 @@ fn full_sheet(writer: &mut Writer) -> Option<Pixmap> {
                 beat: 130,
                 ..Face::default()
             };
-            draw::notch_face(&mut bar, &place, Mood::Idle, face, s);
+            draw::notch_face(&mut bar, &place, Mood::Idle, face);
         }
         put(&mut sheet, &bar, (place.area.x, place.area.y));
     }

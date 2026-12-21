@@ -484,7 +484,7 @@ fn hanging(x: f32, y: f32, width: f32, height: f32, corner: f32) -> Option<Path>
 }
 
 /// Mikuda, small, in the notch. `pixels` is the notch's picture.
-pub fn notch_face(pixels: &mut Pixmap, bar: &layout::Bar, mood: Mood, face: Face, s: f32) {
+pub fn notch_face(pixels: &mut Pixmap, bar: &layout::Bar, mood: Mood, face: Face) {
     let Some(place) = bar.face else {
         return;
     };
@@ -494,7 +494,7 @@ pub fn notch_face(pixels: &mut Pixmap, bar: &layout::Bar, mood: Mood, face: Face
     );
     // Everything about it is smaller, its moves too.
     let cloud = place.width.min(place.height) as f32 * 0.76;
-    let small = s * cloud / (layout::CLOUD * s);
+    let small = cloud / 108.0;
     character(pixels, centre, cloud, mood, face, small);
 }
 
