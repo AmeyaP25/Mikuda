@@ -307,9 +307,14 @@ fn title_case(name: &str) -> String {
 
 /// Switch to it if it is open, and start it if it is not.
 fn open(name: &str, apps: &[(String, Launch)], windows: &[OpenWindow]) -> Option<Command> {
+    let site_name = match name {
+        "you tube" | "you-tube" => "youtube",
+        "g mail" | "g-mail" => "gmail",
+        _ => name,
+    };
     let site = SITES
         .iter()
-        .find(|(site, _)| *site == name)
+        .find(|(site, _)| *site == site_name)
         .map(|(_, url)| (*url).to_owned())
         .or_else(|| website(name));
     let known = |name: &str| {
@@ -355,7 +360,7 @@ fn unspell(text: &str) -> String {
 
 /// "Can you open Figma from the taskbar, please" is "open figma".
 fn bare_request(words: &str) -> &str {
-    const BEFORE: [&str; 24] = [
+    const BEFORE: [&str; 25] = [
         "hey ",
         "ok ",
         "okay ",
@@ -363,6 +368,7 @@ fn bare_request(words: &str) -> &str {
         "now ",
         "and ",
         "mikuda ",
+        "glimpse ",
         "please ",
         "can you ",
         "could you ",
@@ -780,6 +786,8 @@ mod tests {
             ("Open Notepad", "Microsoft.WindowsNotepad_x!App"),
             ("open calc", "Calculator"),
             ("open youtube", "https://youtube.com"),
+            ("Hey Glimpse, can you go to You Tube, please?", "https://youtube.com"),
+            ("open G-mail", "https://mail.google.com"),
             ("go to wikipedia.org", "https://wikipedia.org"),
         ] {
             assert_eq!(opened(parse(text)), target, "{text}");
