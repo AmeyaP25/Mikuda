@@ -40,7 +40,10 @@ const PLAYER_BUTTONS: f32 = 108.0;
 const FIRST_DOWN: f32 = 12.0;
 
 /// The notch while idle: only the small face.
-const NOTCH_IDLE: (f32, f32) = (112.0, 36.0);
+const NOTCH_IDLE: (f32, f32) = (42.0, 24.0);
+/// A single status row, with room for the existing Stop target.
+const NOTCH_STATUS_HEIGHT: f32 = 36.0;
+const NOTCH_STATUS_TEXT: f32 = 128.0;
 /// The room for the small face at the left of the notch.
 const NOTCH_FACE: f32 = 40.0;
 /// Before the face.
@@ -218,7 +221,27 @@ pub fn notch(
     held: Option<i32>,
 ) -> Bar {
     with_ears(free, scale, held, |free, held| {
-        notch_body(kind, text, resume, free, scale, held)
+        let compact = matches!(kind, Some(Kind::Busy | Kind::Stopped | Kind::Reply));
+        let text = if compact {
+            text.min(px(NOTCH_STATUS_TEXT, scale) as f32)
+        } else {
+            text
+        };
+        let mut bar = notch_body(kind, text, resume, free, scale, held);
+        if compact {
+            let height = px(NOTCH_STATUS_HEIGHT, scale);
+            let shift = (bar.area.height - height) / 2;
+            bar.area.height = height;
+            for (_, button) in &mut bar.buttons {
+                button.y -= shift;
+            }
+            if let Some(face) = &mut bar.face {
+                face.width = face.width.min(height);
+                face.height = face.height.min(height);
+                face.y = bar.area.y + (height - face.height) / 2;
+            }
+        }
+        bar
     })
 }
 
@@ -350,7 +373,7 @@ fn around_body(
             x: left,
             y: real.y,
             width: real.width + 2 * wing,
-            height: real.height.max(px(NOTCH_IDLE.1, scale)),
+            height: real.height.max(px(36.0, scale)),
         };
         let side = side.min(bar.area.height);
         bar.face = Some(Rect {
@@ -705,6 +728,16 @@ mod tests {
             assert_eq!(idle.area.y, free.y, "on the top edge");
             assert!((idle.area.x + idle.area.width / 2 - middle).abs() <= 1);
             assert!(idle.buttons.is_empty());
+            assert_eq!(idle.area.height, px(NOTCH_IDLE.1, scale));
+            assert_eq!(
+                idle.area.width,
+                px(NOTCH_IDLE.0, scale) + 2 * px(NOTCH_EAR, scale)
+            );
+            let busy = notch(Some(Kind::Busy), 999.0, false, free, scale, None);
+            assert_eq!(busy.area.height, px(NOTCH_STATUS_HEIGHT, scale));
+            assert!(busy.area.width <= px(260.0, scale));
+            assert!(busy.area.width > idle.area.width);
+            assert!(busy.buttons.iter().any(|(button, _)| *button == Button::Stop));
             assert!(inside(idle.face.unwrap(), idle.area));
             for (kind, text) in KINDS.iter().flat_map(|k| TEXTS.map(|t| (*k, t))) {
                 for resume in [false, true] {
