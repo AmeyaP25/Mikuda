@@ -21,7 +21,7 @@ struct Pace {
 }
 
 const NORMAL: Pace = Pace {
-    glide: Duration::from_millis(180),
+    glide: Duration::from_millis(100),
     drag_gap: Duration::from_millis(16),
 };
 /// For a step the next one follows at once: the user asked for speed.
