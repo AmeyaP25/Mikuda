@@ -998,11 +998,14 @@ impl Worker {
             kept.choice = saved;
         }
         while let Ok(mut request) = requests.recv() {
-            // Only the newest counts.
-            while let Ok(newer) = requests.try_recv() {
+            // Keep an already submitted voice navigation ahead of its continuation.
+            while !request.starts_with(crate::voice::SPOKEN_OPEN)
+                && let Ok(newer) = requests.try_recv()
+            {
                 request = newer;
             }
-            self.one(&mut kept, &request);
+            let text = request.strip_prefix(crate::voice::SPOKEN_OPEN).unwrap_or(&request);
+            self.one(&mut kept, text);
         }
     }
 

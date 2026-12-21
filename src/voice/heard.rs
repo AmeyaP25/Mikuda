@@ -150,7 +150,7 @@ fn after_name(text: &str) -> Option<&str> {
     )
 }
 
-fn is_stop(text: &str) -> bool {
+pub(super) fn is_stop(text: &str) -> bool {
     let words: Vec<String> = text.split_whitespace().map(bare).collect();
     ["stop", "stop it", "stop that", "stop stop"].contains(&words.join(" ").as_str())
 }
@@ -270,6 +270,8 @@ pub fn cut_in(text: &str, own: &str) -> Option<Cut> {
 pub struct How {
     /// The talk key was used, so no name is needed.
     pub held: bool,
+    /// The first clause was sent while the talk key was still listening.
+    pub started_site: Option<&'static str>,
     /// It began while a follow-up needed no name.
     pub follow: bool,
     /// A follow-up was open, but another app played sound, so the name was

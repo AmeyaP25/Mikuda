@@ -214,9 +214,7 @@ fn a_tap_listens_until_the_user_is_quiet() {
     assert_eq!(rig.guard.state(), State::Ready);
 }
 
-#[test]
-fn a_tap_transcribes_pauses_but_only_submits_the_finished_request() {
-    let mut rig = rig(false);
+fn local_whisper(rig: &Rig) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     rig.desk.world().folder = Some(dir.path().to_owned());
     rig.desk.world().knows_voices = true;
@@ -224,7 +222,13 @@ fn a_tap_transcribes_pauses_but_only_submits_the_finished_request() {
     let file = models::file(&*rig.desk, &model).unwrap();
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(file, b"lmgg").unwrap();
+    dir
+}
 
+#[test]
+fn a_tap_transcribes_pauses_but_only_submits_the_finished_request() {
+    let mut rig = rig(false);
+    let _model = local_whisper(&rig);
     tap(&mut rig);
     rig.hears = "Open YouTube";
     rig.sound(SPEECH, 30);
@@ -241,6 +245,26 @@ fn a_tap_transcribes_pauses_but_only_submits_the_finished_request() {
     rig.sound(QUIET, 40);
     assert_eq!(rig.asked, 2, "reuse the completed transcription");
     assert_eq!(rig.requests.try_recv().unwrap(), rig.hears);
+}
+
+#[test]
+fn an_explicit_website_step_is_submitted_while_speech_continues() {
+    let mut rig = rig(false);
+    let _model = local_whisper(&rig);
+    tap(&mut rig);
+    rig.hears = "Open YouTube and then search";
+    rig.sound(SPEECH, 110);
+    assert_eq!(
+        rig.requests.try_recv().unwrap(),
+        format!("{SPOKEN_OPEN}open youtube")
+    );
+    assert!(rig.open(), "still recording the rest of the command");
+
+    rig.hears = "Open YouTube and then search for Jazz Piano.";
+    rig.sound(SPEECH, 35);
+    rig.sound(QUIET, 65);
+    assert_eq!(rig.requests.try_recv().unwrap(), "search youtube for Jazz Piano");
+    assert!(rig.requests.try_recv().is_err());
 }
 
 #[test]

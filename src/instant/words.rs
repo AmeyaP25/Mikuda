@@ -577,6 +577,26 @@ pub fn words(text: &str) -> String {
     bare_request(spoken.trim_end()).to_owned()
 }
 
+/// A complete website-opening clause followed by a spoken transition.
+pub fn spoken_site(text: &str) -> Option<(&'static str, &str)> {
+    let text = text.trim();
+    let lower = text.to_ascii_lowercase();
+    let (at, joint) = [" and then", " then"]
+        .into_iter()
+        .filter_map(|joint| lower.find(joint).map(|at| (at, joint)))
+        .min_by_key(|(at, _)| *at)?;
+    let rest = &text[at + joint.len()..];
+    if !rest.is_empty() && !rest.starts_with([' ', '.', ',', ':']) {
+        return None;
+    }
+    let first = words(&text[..at]);
+    let name = first
+        .strip_prefix("open ")
+        .or_else(|| first.strip_prefix("go to "))?;
+    let (site, _) = SITES.iter().find(|(site, _)| *site == name)?;
+    Some((site, rest.trim_start_matches([' ', '.', ',', ':'])))
+}
+
 /// The app in "open calculator and type 2": opened at once, while the brain
 /// gets the rest. Only an app with exactly that name, never a website.
 pub fn first_app(text: &str, around: &Around) -> Option<(Action, String)> {

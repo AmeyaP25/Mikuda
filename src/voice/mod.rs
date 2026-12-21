@@ -207,7 +207,12 @@ struct Held {
     tapped: Option<Duration>,
     splitter: Splitter,
     early: Option<(u64, Option<String>)>,
+    started_site: Option<&'static str>,
+    probe: Option<u64>,
+    next_probe: usize,
 }
+
+pub(crate) const SPOKEN_OPEN: &str = "\u{1e}voice-open ";
 
 /// Something being said without the key.
 struct Speaking {
@@ -483,6 +488,12 @@ impl Voice {
         if matches!(state, State::Running | State::Asking) {
             self.asked = None;
         }
+        if self.held.as_ref().is_some_and(|held| held.started_site.is_some())
+            && matches!(state, State::Stopped | State::Paused | State::Typing)
+        {
+            self.forget();
+            self.held = None;
+        }
         if self.listening && state != State::Listening {
             self.listening = false;
             self.switches.id.cancel(NOT_CHANGED);
@@ -550,6 +561,9 @@ impl Voice {
             tapped: None,
             splitter: Splitter::default(),
             early: None,
+            started_site: None,
+            probe: None,
+            next_probe: HEAR_RATE as usize * 2,
         });
         // The key is worth another try at once.
         self.again = now;
@@ -628,14 +642,26 @@ impl Voice {
             {
                 self.unwanted.lock().unwrap_or_else(|e| e.into_inner()).push(id);
             }
-            if step == Some(Step::Pause)
+            let pause = step == Some(Step::Pause) && held.early.is_none();
+            let probing = held.started_site.is_none()
+                && held.probe.is_none()
                 && held.early.is_none()
+                && held.until.is_none()
+                && held.splitter.talking()
+                && held.sound.len() >= held.next_probe;
+            if (pause || probing)
                 && matches!(models::ear(&*self.system), Ok(models::Ear::Whisper { .. }))
             {
                 let sound = held.sound.clone();
+                let next = held.sound.len() + HEAR_RATE as usize * 2;
                 let id = self.write(sound);
                 if let Some(held) = &mut self.held {
-                    held.early = Some((id, None));
+                    held.next_probe = next;
+                    if pause {
+                        held.early = Some((id, None));
+                    } else {
+                        held.probe = Some(id);
+                    }
                 }
             }
             return;
@@ -651,6 +677,7 @@ impl Voice {
         if step == Some(Step::Began) {
             let how = How {
                 held: false,
+                started_site: None,
                 follow: self.follow.is_some() && !self.active(audible) && !self.others_play(now),
                 drowned: self.follow.is_some() && self.others_play(now),
                 over: audible,
@@ -768,6 +795,7 @@ impl Voice {
         }
         let how = How {
             held: true,
+            started_site: held.started_site,
             began: now,
             ..How::default()
         };
@@ -791,12 +819,26 @@ impl Voice {
             let (_, how) = self.waiting.remove(at);
             self.heard(text, how, id, now);
         } else if let Some(held) = &mut self.held
-            && held.early.as_ref().is_some_and(|(other, _)| *other == id)
+            && (held.probe == Some(id) || held.early.as_ref().is_some_and(|(other, _)| *other == id))
         {
-            held.early = text
-                .ok()
-                .filter(|text| !text.trim().is_empty())
-                .map(|text| (id, Some(text)));
+            let text = text.ok().filter(|text| !text.trim().is_empty());
+            let site = text
+                .as_deref()
+                .and_then(crate::instant::words::spoken_site)
+                .map(|(site, _)| site);
+            if held.probe == Some(id) {
+                held.probe = None;
+            } else {
+                held.early = text.map(|text| (id, Some(text)));
+            }
+            if let Some(site) = site
+                && held.started_site.is_none()
+                && held.until.is_none()
+                && matches!(self.guard.state(), State::Listening | State::Ready)
+            {
+                held.started_site = Some(site);
+                self.request(format!("{SPOKEN_OPEN}open {site}"), now);
+            }
         } else if let Some(Speaking {
             early: Some((other, early)),
             ..
@@ -815,6 +857,32 @@ impl Voice {
             Ok(text) => text,
             Err(why) => return self.panel.tell(why),
         };
+        if let Some(started) = how.started_site {
+            if matches!(self.guard.state(), State::Stopped | State::Paused | State::Typing) {
+                return;
+            }
+            match crate::instant::words::spoken_site(&text) {
+                Some((site, rest)) if site == started => {
+                    let rest = rest.trim_end_matches('.').trim_end();
+                    if heard::is_stop(rest) {
+                        self.stop(self.stoppable());
+                    } else if !rest.is_empty() {
+                        let continuation = if started == "youtube"
+                            && rest.to_ascii_lowercase().starts_with("search for ")
+                        {
+                            format!("search youtube for {}", &rest["search for ".len()..])
+                        } else {
+                            rest.to_owned()
+                        };
+                        let _ = self.ask.send(continuation);
+                    }
+                }
+                _ => self.panel.tell(
+                    "I started opening the site, but the request changed. Please say the next step again.",
+                ),
+            }
+            return;
+        }
         let busy = self.stoppable();
         let own = self.mouth.as_ref().map(|mouth| mouth.own());
         let own = own.unwrap_or_default();
