@@ -513,7 +513,7 @@ fn windows() -> Result<(HWND, HWND, HICON), String> {
         CreateWindowExW(
             0,
             main_class.as_ptr(),
-            wide("Mikuda").as_ptr(),
+            wide("Glimpse").as_ptr(),
             WS_OVERLAPPEDWINDOW,
             x,
             y,
@@ -530,7 +530,7 @@ fn windows() -> Result<(HWND, HWND, HICON), String> {
         CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
             quick_class.as_ptr(),
-            wide("Mikuda quick panel").as_ptr(),
+            wide("Glimpse quick panel").as_ptr(),
             WS_POPUP | WS_BORDER,
             0,
             0,
@@ -567,7 +567,7 @@ fn tray(add: bool) {
     data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     data.uCallbackMessage = TRAY;
     data.hIcon = icon;
-    for (to, from) in data.szTip.iter_mut().zip("Mikuda".encode_utf16()) {
+    for (to, from) in data.szTip.iter_mut().zip("Glimpse".encode_utf16()) {
         *to = from;
     }
     // SAFETY: a filled struct for our window.
@@ -676,10 +676,10 @@ fn menu(main: HWND) {
             return;
         }
         for (id, name) in [
-            (MENU_OPEN, "Open Mikuda"),
+            (MENU_OPEN, "Open Glimpse"),
             (MENU_QUICK, "Quick panel"),
             (MENU_STOP, "Stop"),
-            (MENU_QUIT, "Quit Mikuda"),
+            (MENU_QUIT, "Quit Glimpse"),
         ] {
             if id == MENU_QUIT {
                 AppendMenuW(menu, MF_SEPARATOR, 0, null());

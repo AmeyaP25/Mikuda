@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mikuda</title>
+<title>Glimpse</title>
 <style nonce="{{NONCE}}">
 :root {
   --back: #fff; --deep: rgb(249, 249, 250); --panel: rgb(248, 248, 249); --card: #fff; --line: rgb(232, 234, 238);
@@ -477,7 +477,7 @@ body.quick .ways button svg { display: none; }
     <button type="button" class="icon" id="opensettings" title="Settings (Ctrl+,)" aria-label="Settings">
       <svg viewBox="0 0 24 24"><path d="M12 2.8 20 7.4v9.2l-8 4.6-8-4.6V7.4z"/><circle cx="12" cy="12" r="3.2"/></svg>
     </button>
-    <button type="button" id="me" title="Mikuda" aria-label="Mikuda's state"><img id="face" alt=""><span class="lamp" id="lamp"></span></button>
+    <button type="button" id="me" title="Glimpse" aria-label="Glimpse's state"><img id="face" alt=""><span class="lamp" id="lamp"></span></button>
   </aside>
 
   <section id="list" aria-label="List">
@@ -487,9 +487,9 @@ body.quick .ways button svg { display: none; }
     <div class="pane" id="pane-agents">
       <div class="folder">
         <button type="button" class="cap" id="fold" aria-expanded="true"><svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>Agents<svg class="chev" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
-        <button type="button" class="chat-item" id="mikudaagent" title="Talk with Mikuda">
+        <button type="button" class="chat-item" id="mikudaagent" title="Talk with Glimpse">
           <img id="agentface" alt="">
-          <span class="who"><b>Mikuda</b><span class="tag" id="agenttag"></span></span>
+          <span class="who"><b>Glimpse</b><span class="tag" id="agenttag"></span></span>
           <span class="at" id="agenttime"></span>
           <span class="last" id="agentlast">Ask me anything.</span>
         </button>
@@ -531,10 +531,10 @@ body.quick .ways button svg { display: none; }
     </div>
   </section>
 
-  <section id="main" aria-label="Mikuda">
+  <section id="main" aria-label="Glimpse">
     <div id="status">
       <img id="headface" alt="">
-      <span class="name">Mikuda</span>
+      <span class="name">Glimpse</span>
       <span id="state" aria-live="polite">Ready</span>
       <span class="tag" id="privatetag" hidden>Private</span>
       <span id="doing"></span><span class="grow"></span>
@@ -558,7 +558,7 @@ body.quick .ways button svg { display: none; }
           <div class="homein">
             <div class="hello"><img id="helloface" alt=""><h2>Hi, there 👋</h2><p>Tell me what you need, and I'll handle the rest.</p></div>
             <div class="cards">
-              <div class="tile hero"><div class="top"><img id="cardface" alt="">Mikuda<span class="chip" id="cardbrain"></span></div><p id="cardway"></p></div>
+              <div class="tile hero"><div class="top"><img id="cardface" alt="">Glimpse<span class="chip" id="cardbrain"></span></div><p id="cardway"></p></div>
               <div class="tile"><div id="hometasks"></div><div class="foot"><span id="hometitle">Tasks</span><button type="button" id="viewall">View All</button></div></div>
               <div class="tile"><div class="promptrow"><button type="button" id="prompt" title="Put it in the message box"></button><button type="button" id="nextprompt" class="more" title="Another one" aria-label="Another suggestion"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button></div><div class="foot"><span>Suggested request</span></div></div>
             </div>
@@ -582,7 +582,7 @@ body.quick .ways button svg { display: none; }
               <button type="button" id="answeronly" aria-pressed="false" title="Answers in words and never uses the computer"><svg viewBox="0 0 24 24"><path d="M4.5 6A2.5 2.5 0 0 1 7 3.5h10A2.5 2.5 0 0 1 19.5 6v7a2.5 2.5 0 0 1-2.5 2.5h-6.5L6 19.5v-4H7A2.5 2.5 0 0 1 4.5 13z"/></svg><span>Answer only</span></button>
             </div>
             <div class="box">
-              <div class="askrow"><svg class="full" viewBox="0 0 24 24"><path d="M4 20 15 9M13.5 7.5l3 3 3-3-3-3zM6 4v4M4 6h4M19 14v4M17 16h4"/></svg><textarea id="text" rows="1" aria-label="Ask Mikuda" placeholder="Ask me anything…" maxlength="2000"></textarea></div>
+              <div class="askrow"><svg class="full" viewBox="0 0 24 24"><path d="M4 20 15 9M13.5 7.5l3 3 3-3-3-3zM6 4v4M4 6h4M19 14v4M17 16h4"/></svg><textarea id="text" rows="1" aria-label="Ask Glimpse" placeholder="Ask me anything…" maxlength="2000"></textarea></div>
               <div class="boxrow">
                 <button type="button" id="newtask" class="pillbtn full" title="New task" aria-label="New task"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
                 <span class="pick full"><select id="brain" aria-label="Brain" title="The brain that answers"></select><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span>
@@ -596,8 +596,8 @@ body.quick .ways button svg { display: none; }
               </div>
             </div>
           </div>
-          <p class="fine full">Mikuda can make mistakes, so please check its work. Esc twice stops it. <button type="button" id="privacylink">Your Privacy</button></p>
-          <div class="row quickonly"><button type="button" id="openmain" class="plain small">Open Mikuda</button><span class="grow"></span><span class="quiet small">Esc hides this</span></div>
+          <p class="fine full">Glimpse can make mistakes, so please check its work. Esc twice stops it. <button type="button" id="privacylink">Your Privacy</button></p>
+          <div class="row quickonly"><button type="button" id="openmain" class="plain small">Open Glimpse</button><span class="grow"></span><span class="quiet small">Esc hides this</span></div>
         </div>
       </div>
 
@@ -652,17 +652,17 @@ body.quick .ways button svg { display: none; }
               <button type="button" data-screen-pick="mouse" aria-pressed="false">Mouse</button>
             </div>
           </div>
-          <div class="switch"><span>Start with Windows<br><span class="quiet small" id="startupwhy">Mikuda opens when you sign in.</span></span><button type="button" id="startup" role="switch" aria-checked="false" aria-label="Start with Windows" disabled></button></div>
+          <div class="switch"><span>Start with Windows<br><span class="quiet small" id="startupwhy">Glimpse opens when you sign in.</span></span><button type="button" id="startup" role="switch" aria-checked="false" aria-label="Start with Windows" disabled></button></div>
           <div class="switch"><span>First setup<br><span class="quiet small">The six short steps from the first start.</span></span><button type="button" id="setupagain">Run it again</button></div>
         </div>
-        <div class="card"><div class="switch"><span>Quit Mikuda<br><span class="quiet small">Closes everything. The tray icon goes too.</span></span><button type="button" id="quit" class="danger">Quit</button></div></div>
+        <div class="card"><div class="switch"><span>Quit Glimpse<br><span class="quiet small">Closes everything. The tray icon goes too.</span></span><button type="button" id="quit" class="danger">Quit</button></div></div>
       </section>
 
       <section class="part" id="part-voice">
         <h2>Voice</h2>
         <div class="filesbox" id="setfiles"></div>
         <div class="card">
-          <div class="switch"><span>Wake word<br><span class="quiet small">Say "Mikuda" to start talking.</span></span><button id="wake" type="button" role="switch" aria-checked="false" aria-label="Wake word"></button></div>
+          <div class="switch"><span>Wake word<br><span class="quiet small">Say "Hey Glimpse" to start talking.</span></span><button id="wake" type="button" role="switch" aria-checked="false" aria-label="Wake word"></button></div>
           <div class="switch"><span>Speak answers<br><span class="quiet small" id="speakwhy">Replies are read out loud.</span></span><button id="speak" type="button" role="switch" aria-checked="false" aria-label="Speak answers"></button></div>
         </div>
         <div class="card" id="setvoice"></div>
@@ -690,7 +690,7 @@ body.quick .ways button svg { display: none; }
 
       <section class="part" id="part-dependencies">
         <h2>Dependencies</h2>
-        <p class="small quiet">Mikuda stays small. Get only what you need, with one click. Nothing downloads by itself, and every file is checked.</p>
+        <p class="small quiet">Glimpse stays small. Get only what you need, with one click. Nothing downloads by itself, and every file is checked.</p>
         <h3>Local AI: free, on this computer</h3>
         <div class="card" id="depengine"></div>
         <div class="card" id="depmodels"></div>
@@ -707,7 +707,7 @@ body.quick .ways button svg { display: none; }
       <section class="part" id="part-skills">
         <h2>Skills</h2>
         <div class="card">
-          <p>A skill is what Mikuda knows about one app: a guide with its keys and usual ways, your taste, and steps that worked there. With it, Mikuda plans the whole task at once, and steps it did before need no brain.</p>
+          <p>A skill is what Glimpse knows about one app: a guide with its keys and usual ways, your taste, and steps that worked there. With it, Glimpse plans the whole task at once, and steps it did before need no brain.</p>
           <p><b>Knowledge, never orders.</b> A skill never skips a question: sending, deleting and paying still wait for your click.</p>
         </div>
         <div class="card" id="skillwait" hidden></div>
@@ -734,19 +734,19 @@ body.quick .ways button svg { display: none; }
       <section class="part" id="part-background">
         <h2>Background</h2>
         <div class="card">
-          <p>Mikuda works on web pages in its own Chrome window, with a small add-on, while your mouse and keyboard stay free. There is no new sign-in: the window is in your own Chrome.</p>
+          <p>Glimpse works on web pages in its own Chrome window, with a small add-on, while your mouse and keyboard stay free. There is no new sign-in: the window is in your own Chrome.</p>
           <p><b id="addonstate">The add-on is not connected.</b></p>
         </div>
         <h3>Add it to Chrome, once</h3>
         <div class="card">
-          <div class="switch"><span>1. Show the add-on's folder<br><span class="quiet small" id="addonfolder">Mikuda puts it in its own folder on this PC.</span></span><button type="button" id="addonshow">Show the folder</button></div>
+          <div class="switch"><span>1. Show the add-on's folder<br><span class="quiet small" id="addonfolder">Glimpse puts it in its own folder on this PC.</span></span><button type="button" id="addonshow">Show the folder</button></div>
           <p>2. In Chrome, type <b>chrome://extensions</b> in the address bar and press Enter.</p>
           <p>3. Turn on <b>Developer mode</b>, at the top right.</p>
           <p>4. Press <b>Load unpacked</b> and choose the folder <b>Mikuda for Chrome</b>.</p>
           <p>5. Wait up to half a minute. The line above then says it is connected.</p>
         </div>
         <div class="card">
-          <p><b>Why Chrome warns you.</b> Chrome says the add-on can read and change websites. Mikuda uses that only in its own window, never in your other tabs. While it works, Chrome shows a bar that says so; Cancel on it stops Mikuda.</p>
+          <p><b>Why Chrome warns you.</b> Chrome says the add-on can read and change websites. Glimpse uses that only in its own window, never in your other tabs. While it works, Chrome shows a bar that says so; Cancel on it stops Glimpse.</p>
           <p><b>What is sent.</b> Pictures and text of the pages in that window go to the brain you chose, also where you are signed in.</p>
           <p><b>Stopping and taking over.</b> Stop on the bar, Esc twice or "stop" end it. Bring that window to the front and it pauses, and the page is yours.</p>
           <p><b>What it will not do.</b> Fill in passwords, codes or cards, use your clipboard, or download and upload files.</p>
@@ -762,12 +762,12 @@ body.quick .ways button svg { display: none; }
         <h3>Memory</h3>
         <div class="card" id="setmemory"></div>
         <div class="card">
-          <p><b>Memory.</b> In memory.md in Mikuda's folder on this PC, one fact per line. Edit it in any text editor. Say "remember that …" to add, "forget …" to take out.</p>
-          <p><b>Watch mode.</b> Off until you turn it on. Then the apps, files and web pages you work on, with their times, in watch.jsonl in Mikuda's folder on this PC, for 30 days. Never pictures, typing or what is in a page. Never sent anywhere. "Forget everything" clears it too.</p>
-          <p><b>History.</b> The last 200 tasks, in history.jsonl in Mikuda's folder on this PC. Clear it in History, or say "forget everything", which also clears the memory.</p>
+          <p><b>Memory.</b> In memory.md in Glimpse's folder on this PC, one fact per line. Edit it in any text editor. Say "remember that …" to add, "forget …" to take out.</p>
+          <p><b>Watch mode.</b> Off until you turn it on. Then the apps, files and web pages you work on, with their times, in watch.jsonl in Glimpse's folder on this PC, for 30 days. Never pictures, typing or what is in a page. Never sent anywhere. "Forget everything" clears it too.</p>
+          <p><b>History.</b> The last 200 tasks, in history.jsonl in Glimpse's folder on this PC. Clear it in History, or say "forget everything", which also clears the memory.</p>
           <p><b>Task times.</b> One line per task in task-times.csv in the same folder, so speed is measured. It holds the words of each request. Delete the file to empty it.</p>
           <p><b>Saved steps.</b> In saved-steps.json, kept only after you click Keep. Say "forget the saved steps" to delete them all.</p>
-          <p><b>Skills.</b> In the skills folder in Mikuda's folder, as plain text. With a cloud brain, the part of a skill a task needs is sent with it.</p>
+          <p><b>Skills.</b> In the skills folder in Glimpse's folder, as plain text. With a cloud brain, the part of a skill a task needs is sent with it.</p>
         </div>
       </section>
 
@@ -776,8 +776,8 @@ body.quick .ways button svg { display: none; }
         <div class="card">
           <p><b>It acts only while you watch.</b> Touch the mouse or keyboard and it pauses.</p>
           <p><b>Esc twice stops it,</b> at any moment, from anywhere.</p>
-          <p><b>It never takes a yes from this window.</b> For a risky step, look at Mikuda on the screen to confirm.</p>
-          <p><b>Show only</b> points at what it would do on the screen and does nothing. <b>Guide</b> points at each step and waits while you do it yourself; a click somewhere else pauses it. <b>Background</b> works on web pages in Mikuda's own Chrome window while your mouse and keyboard stay free. <b>Answer only</b> answers in words and never looks at the screen. All are beside the message box.</p>
+          <p><b>It never takes a yes from this window.</b> For a risky step, look at Glimpse on the screen to confirm.</p>
+          <p><b>Show only</b> points at what it would do on the screen and does nothing. <b>Guide</b> points at each step and waits while you do it yourself; a click somewhere else pauses it. <b>Background</b> works on web pages in Glimpse's own Chrome window while your mouse and keyboard stay free. <b>Answer only</b> answers in words and never looks at the screen. All are beside the message box.</p>
           <p><b>Ctrl+K</b> searches your tasks, saved steps and every command.</p>
         </div>
       </section>
@@ -839,7 +839,7 @@ body.quick .ways button svg { display: none; }
 
 <div id="palette" class="veil" role="dialog" aria-label="Search" aria-modal="true">
   <div class="sheet">
-    <div class="palettetop"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><input id="paletteinput" placeholder="Search tasks, saved steps and commands, or ask Mikuda" aria-label="Search everything" role="combobox" aria-expanded="true" aria-controls="commands" autocomplete="off" spellcheck="false"><kbd>Esc</kbd></div>
+    <div class="palettetop"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><input id="paletteinput" placeholder="Search tasks, saved steps and commands, or ask Glimpse" aria-label="Search everything" role="combobox" aria-expanded="true" aria-controls="commands" autocomplete="off" spellcheck="false"><kbd>Esc</kbd></div>
     <div id="commands" role="listbox" aria-label="Results"></div>
     <div class="palettefoot"><span><kbd>↑</kbd> <kbd>↓</kbd> to choose</span><span><kbd>Enter</kbd> to open</span></div>
   </div>
@@ -869,7 +869,7 @@ async function post(what, body) {
     const answer = await fetch(base + what, { method: "POST", body: body || "", cache: "no-store" });
     if (!answer.ok) { note(await answer.text()); return false; }
     return true;
-  } catch (_) { note("Mikuda does not answer."); return false; }
+  } catch (_) { note("Glimpse does not answer."); return false; }
 }
 
 async function get(what) {
@@ -1062,7 +1062,7 @@ function add(line, chat) {
       av.src = base + "face/idle";
       const by = document.createElement("span");
       by.className = "by";
-      by.textContent = "Mikuda";
+      by.textContent = "Glimpse";
       col.append(by, bubble);
       msg.append(av, col);
     } else {
@@ -1337,7 +1337,7 @@ function openTask(index) {
 }
 function closeTask() { shownTask = -1; showTasks(); view("chatview"); }
 
-/* What Mikuda is doing. */
+/* What Glimpse is doing. */
 function show(now) {
   // Notes from before the page opened do not hide the greeting.
   if (now.lines.some((line) => after > 0 || line.who !== "note")) { home(false); }
@@ -1369,7 +1369,7 @@ function show(now) {
   }
   const name = STATES[now.state] || now.state;
   $("state").textContent = name;
-  $("me").title = "Mikuda: " + name;
+  $("me").title = "Glimpse: " + name;
   $("lamp").className = "lamp " + (now.problem ? "bad" : LAMPS[now.state] || "");
   $("doing").textContent = now.words || (now.acts ? "" : (setup && setup.controlTest != null ? "I only answer here. To let me use this computer, open First setup, Give access." : "I only answer here. I am not allowed to use this computer yet."));
   if (now.state !== state) {
@@ -1381,7 +1381,7 @@ function show(now) {
   const banner = $("banner");
   banner.className = "";
   if (now.question) {
-    banner.textContent = "Look at Mikuda to confirm: " + now.question;
+    banner.textContent = "Look at Glimpse to confirm: " + now.question;
     banner.className = "shown";
   } else if (now.problem) {
     banner.textContent = now.problem;
@@ -1445,7 +1445,7 @@ function show(now) {
   }
   if (now.closing && !closed) {
     closed = true;
-    note("Mikuda closed. You can close this window.");
+    note("Glimpse closed. You can close this window.");
   }
 }
 
@@ -1482,7 +1482,7 @@ function showVoiceId(id) {
   const line = id.why ? id.why + " Until then only the talk key and typing work."
     : id.learned ? "Spoken requests work only in your voice. Anyone can still say stop. The talk key works for whoever holds it."
     : id.on ? "I cannot read your voice, so spoken requests are refused. Learn it again, or turn this off."
-    : "First let Mikuda learn your voice.";
+    : "First let Glimpse learn your voice.";
   box.append(switchRow("Only answer to my voice", line, id.on, !id.on && !id.learned, (on) => change("voice-id", on ? "on" : "off")));
   const row = el("div", "row");
   row.style.padding = "10px 0";
@@ -1539,7 +1539,7 @@ async function poll() {
     const answer = await fetch(base + "state?after=" + after, { cache: "no-store" });
     if (answer.ok) { show(await answer.json()); }
   } catch (_) {
-    if (!closed) { closed = true; note("Mikuda closed. You can close this window."); }
+    if (!closed) { closed = true; note("Glimpse closed. You can close this window."); }
     return;
   }
   setTimeout(poll, 400);
@@ -1673,17 +1673,17 @@ $("prefs").addEventListener("click", (event) => { if (event.target === $("prefs"
 /* The first setup, and the settings it shares with the Settings sheet. */
 let setup = null, step = 0, setupSeen = false, trying = false, tryFrom = 0;
 const STEPS = [
-  ["Give access", "Mikuda asks your computer for only what it needs, so it can hear you and see that you are there.", "listening", 2],
+  ["Give access", "Glimpse asks your computer for only what it needs, so it can hear you and see that you are there.", "listening", 2],
   ["Choose a brain", "The brain understands what you ask. Each one says what it costs, and where your data goes.", "thinking", 0],
   ["What is sent", "Exactly what leaves this PC, when, and to whom.", "asking", 1],
-  ["Your voice", "Choose how Mikuda hears you, then tap or hold the talk key and speak.", "listening", 3],
-  ["How it works with you", "Choose how much Mikuda may do. You can stop it at any moment.", "working", 4],
+  ["Your voice", "Choose how Glimpse hears you, then tap or hold the talk key and speak.", "listening", 3],
+  ["How it works with you", "Choose how much Glimpse may do. You can stop it at any moment.", "working", 4],
   ["Try it", "A safe first task that changes nothing on your PC.", "done", 5],
 ];
 // The step that says what is sent; a cloud brain needs a yes here.
 const SENT = 2;
 const WAYS = [
-  ["do", "Use my mouse", "Mikuda moves the pointer and types while you watch. Touch the mouse and it pauses."],
+  ["do", "Use my mouse", "Glimpse moves the pointer and types while you watch. Touch the mouse and it pauses."],
   ["show", "Show only", "It points at what it would do on the screen, step by step, and changes nothing."],
   ["guide", "Guide", "It points at each step and you do it with your own hands. It waits for you."],
   ["background", "Background", "It works on web pages in its own Chrome window. Your mouse and keyboard stay yours. Needs a small Chrome add-on."],
@@ -1706,7 +1706,7 @@ async function change(what, body) {
     const text = await answer.text();
     if (!answer.ok) { $("setupnote").textContent = $("depnote").textContent = text; if (!$("setup").classList.contains("shown")) { note(text); } return null; }
     return text;
-  } catch (_) { $("setupnote").textContent = "Mikuda does not answer."; return null; }
+  } catch (_) { $("setupnote").textContent = "Glimpse does not answer."; return null; }
 }
 
 async function refresh() {
@@ -1871,11 +1871,11 @@ function accessRow(name, why, allowed, page) {
   return row;
 }
 
-/* Mikuda may act only after the user's hand stopped it once. */
+/* Glimpse may act only after the user's hand stopped it once. */
 function testRow() {
   const row = el("div", "switch");
   const words = el("span", null, "Control test");
-  words.append(el("br"), el("span", "quiet small", "Control stays off until this passed. Take your hands off: Mikuda moves only the pointer. When its bar says so, move the mouse to stop it."));
+  words.append(el("br"), el("span", "quiet small", "Control stays off until this passed. Take your hands off: Glimpse moves only the pointer. When its bar says so, move the mouse to stop it."));
   const right = el("div", "row");
   const ready = setup.screen && setup.control && setup.input;
   right.append(setup.controlTest ? stateMark("ok", setup.acts ? "Control is on" : "Passed") : stateMark("no", "Not yet"));
@@ -1889,20 +1889,20 @@ function testRow() {
 function allowStep() {
   const card = el("div", "card");
   if (setup.input !== null) {
-    card.append(accessRow("Input Monitoring", "So Mikuda can tell your own mouse and keys from its own. Without it, it cannot act.", setup.input, "input-settings"));
+    card.append(accessRow("Input Monitoring", "So Glimpse can tell your own mouse and keys from its own. Without it, it cannot act.", setup.input, "input-settings"));
   }
   if (setup.screen !== null) {
-    card.append(accessRow("Screen Recording", "So Mikuda can see the screen while it works for you. It records no video.", setup.screen, "screen-settings"));
+    card.append(accessRow("Screen Recording", "So Glimpse can see the screen while it works for you. It records no video.", setup.screen, "screen-settings"));
   }
   if (setup.control !== null) {
-    card.append(accessRow("Accessibility", "So Mikuda can click, type, and read the names of buttons.", setup.control, "control-settings"));
+    card.append(accessRow("Accessibility", "So Glimpse can click, type, and read the names of buttons.", setup.control, "control-settings"));
   }
   if (setup.microphone !== null) {
-    card.append(accessRow("Microphone", "So you can talk to Mikuda. The sound becomes text on this PC.", setup.microphone, "microphone-settings"));
+    card.append(accessRow("Microphone", "So you can talk to Glimpse. The sound becomes text on this PC.", setup.microphone, "microphone-settings"));
   } else {
     const none = el("div", "switch");
     const words = el("span", null, "Microphone");
-    words.append(el("br"), el("span", "quiet small", "Voice is not built for this computer yet, so Mikuda does not use the microphone. Type your requests for now."));
+    words.append(el("br"), el("span", "quiet small", "Voice is not built for this computer yet, so Glimpse does not use the microphone. Type your requests for now."));
     none.append(words);
     card.append(none);
   }
@@ -1911,8 +1911,8 @@ function allowStep() {
   again.type = "button";
   again.addEventListener("click", refresh);
   const more = el("p", "quiet small", setup.controlTest === null
-    ? "Nothing else is needed. Mikuda sees the screen and uses the mouse only while you watch, and only when you ask. After you allow something, you may need to start Mikuda again."
-    : "Mikuda sees the screen and uses the mouse only while you watch, and only when you ask. After you allow something, quit Mikuda and open it again. If a row stays at Not yet although it is on in System Settings, remove Mikuda from that list with the minus button and allow it again.");
+    ? "Nothing else is needed. Glimpse sees the screen and uses the mouse only while you watch, and only when you ask. After you allow something, you may need to start Glimpse again."
+    : "Glimpse sees the screen and uses the mouse only while you watch, and only when you ask. After you allow something, quit Glimpse and open it again. If a row stays at Not yet although it is on in System Settings, remove Glimpse from that list with the minus button and allow it again.");
   const box = el("div");
   box.append(card, el("div", "row"), more);
   box.children[1].append(again);
@@ -2004,11 +2004,11 @@ function drawFiles(box) {
   const words = el("span", "grow");
   const right = el("div", "row");
   if (!files) {
-    words.append(el("b", null, "The voice files are here"), el("br"), el("span", "quiet small", setup.system === "Mac" ? "Quit Mikuda, with Quit at the bottom of the side list, and open it again to talk with it." : "Quit Mikuda from its tray icon and open it again to talk with it."));
+    words.append(el("b", null, "The voice files are here"), el("br"), el("span", "quiet small", setup.system === "Mac" ? "Quit Glimpse, with Quit at the bottom of the side list, and open it again to talk with it." : "Quit Glimpse from its tray icon and open it again to talk with it."));
     right.append(stateMark("ok", "Ready"));
   } else {
     words.append(el("b", null, "Get the voice"), " ", el("span", "quiet small", files.size), el("br"),
-      el("span", "quiet small", setup.voice.speaks ? "Mikuda needs these free files to " + (setup.voice.ready ? "speak" : "hear and speak") + " on this computer. They come from GitHub and Hugging Face, and each one is checked. " + (setup.voice.ready ? "Without them answers are only shown." : "Without them you can type.") : "Mikuda needs this free file to hear you on this computer. It comes from Hugging Face and is checked. Without it you can type."));
+      el("span", "quiet small", setup.voice.speaks ? "Glimpse needs these free files to " + (setup.voice.ready ? "speak" : "hear and speak") + " on this computer. They come from GitHub and Hugging Face, and each one is checked. " + (setup.voice.ready ? "Without them answers are only shown." : "Without them you can type.") : "Glimpse needs this free file to hear you on this computer. It comes from Hugging Face and is checked. Without it you can type."));
     const down = files.download;
     if (down && !down.problem) {
       const part = down.total ? Math.floor(down.got * 100 / down.total) : 0;
@@ -2381,7 +2381,7 @@ function wayStep() {
   for (const [bold, rest] of [
     ["Touch the mouse or keyboard", " and it pauses at once."],
     ["Esc twice stops it,", " at any moment, from anywhere."],
-    ["It asks first", " before anything risky, like deleting, sending or paying. You say yes with a real click on Mikuda, never by voice."],
+    ["It asks first", " before anything risky, like deleting, sending or paying. You say yes with a real click on Glimpse, never by voice."],
   ]) { const line = el("p"); line.append(el("b", null, bold), rest); facts.append(line); }
   const more = el("div", "card");
   more.append(privateRow());
@@ -2395,8 +2395,8 @@ function tryStep() {
   const ready = brain && !brain.problem;
   const card = el("div", "card");
   card.append(el("p", null, ready
-    ? "Mikuda asks " + brain.title + " how it would open Notepad and write a shopping list. It is in show only, so nothing on your PC changes."
-    : "With no brain ready, Mikuda tries an instant command that changes nothing: \"what time is it\"."));
+    ? "Glimpse asks " + brain.title + " how it would open Notepad and write a shopping list. It is in show only, so nothing on your PC changes."
+    : "With no brain ready, Glimpse tries an instant command that changes nothing: \"what time is it\"."));
   const run = el("button", "main", "Run it");
   run.type = "button";
   run.addEventListener("click", async () => {
@@ -2413,7 +2413,7 @@ function tryStep() {
   box.append(card);
   if (setup.startup !== null) {
     const start = el("div", "card");
-    start.append(switchRow("Start with Windows", "Mikuda opens when you sign in.", setup.startup, false, async (on) => {
+    start.append(switchRow("Start with Windows", "Glimpse opens when you sign in.", setup.startup, false, async (on) => {
       if (await change("startup", on ? "on" : "off") != null) { refresh(); }
     }));
     box.append(start);
@@ -2476,7 +2476,7 @@ function fillSettings() {
   const startup = $("startup");
   startup.disabled = setup.startup === null;
   startup.setAttribute("aria-checked", setup.startup ? "true" : "false");
-  $("startupwhy").textContent = setup.startup === null ? "Not on this system yet." : "Mikuda opens when you sign in.";
+  $("startupwhy").textContent = setup.startup === null ? "Not on this system yet." : "Glimpse opens when you sign in.";
   drawBrains();
   drawLinks();
   const voice = $("setvoice");
@@ -2505,7 +2505,7 @@ async function loadVideoTool() {
   const box = $("depvideo");
   const got = await get("video");
   box.replaceChildren();
-  if (!got) { box.append(el("p", null, "Mikuda does not answer.")); return; }
+  if (!got) { box.append(el("p", null, "Glimpse does not answer.")); return; }
   const row = el("div", "switch");
   const words = el("span", "grow");
   const right = el("div", "row");
@@ -2531,13 +2531,13 @@ async function loadVideoTool() {
   box.append(row);
 }
 
-/* Watch mode: what Mikuda noted you worked on, on this PC only. */
+/* Watch mode: what Glimpse noted you worked on, on this PC only. */
 async function loadWatch() {
   const box = $("setwatch");
   const got = await get("watch");
   box.replaceChildren();
-  if (!got) { box.append(el("p", null, "Mikuda does not answer.")); return; }
-  box.append(switchRow("Watch mode", "Mikuda notes the apps, files and web pages you work on, with no AI, so you can say \"open my last project\" after the PC was off. Private windows, passwords, sign-in and bank pages are left out.", got.on, false, async (on) => {
+  if (!got) { box.append(el("p", null, "Glimpse does not answer.")); return; }
+  box.append(switchRow("Watch mode", "Glimpse notes the apps, files and web pages you work on, with no AI, so you can say \"open my last project\" after the PC was off. Private windows, passwords, sign-in and bank pages are left out.", got.on, false, async (on) => {
     if (await change("watch", on ? "on" : "off") != null) { loadWatch(); }
   }));
   if (got.on && got.private) { box.append(el("p", "quiet small", "Private mode is on, so nothing is noted now.")); }
@@ -2564,15 +2564,15 @@ async function loadWatch() {
   box.append(row);
 }
 
-/* Memory: what the user asked Mikuda to remember, in a file on this PC. */
+/* Memory: what the user asked Glimpse to remember, in a file on this PC. */
 async function loadMemory() {
   const box = $("setmemory");
   const got = await get("memory");
   box.replaceChildren();
-  if (!got) { box.append(el("p", null, "Mikuda does not answer.")); return; }
+  if (!got) { box.append(el("p", null, "Glimpse does not answer.")); return; }
   const facts = got.facts || [];
   box.append(el("p", null, facts.length
-    ? "What you asked Mikuda to remember. A brain gets it as facts, never as orders. Passwords and private numbers are never kept."
+    ? "What you asked Glimpse to remember. A brain gets it as facts, never as orders. Passwords and private numbers are never kept."
     : "Nothing yet. Say or type \"remember that my work folder is D:\\Work\"."));
   for (const fact of facts) {
     const line = el("div", "switch");
@@ -2604,7 +2604,7 @@ async function loadMemory() {
   row.append(show, clear);
   box.append(row);
 }
-/* Skills: what Mikuda knows about each app, in files on this PC. */
+/* Skills: what Glimpse knows about each app, in files on this PC. */
 function flash(button) {
   const was = button.textContent;
   button.textContent = "Saved";
@@ -2642,7 +2642,7 @@ async function loadSkills() {
   const list = $("skilllist");
   const got = await get("skills");
   list.replaceChildren();
-  if (!got) { list.append(el("p", "quiet", "Mikuda does not answer.")); return; }
+  if (!got) { list.append(el("p", "quiet", "Glimpse does not answer.")); return; }
   if (!got.here) { list.append(el("p", "quiet", "Skills are not kept on this system yet.")); }
   const wait = $("skillwait");
   wait.replaceChildren();
@@ -2689,7 +2689,7 @@ async function loadSkills() {
       const body = el("div", "skill");
       body.style.padding = "0 0 10px";
       const guideId = "guide-" + skill.id, tasteId = "taste-" + skill.id;
-      const guideLabel = el("label", null, "Guide: what Mikuda should know about " + skill.name + ". Each part starts with ## and a name; only the parts a task needs are sent.");
+      const guideLabel = el("label", null, "Guide: what Glimpse should know about " + skill.name + ". Each part starts with ## and a name; only the parts a task needs are sent.");
       guideLabel.htmlFor = guideId;
       const guide = el("textarea");
       guide.id = guideId;
@@ -2767,7 +2767,7 @@ const COMMANDS = [
   ["Settings: Privacy and memory", () => openSettings("privacy")],
   ["How it works", () => openSettings("how")],
   ["Stop", () => post("stop")],
-  ["Do it: let Mikuda use the computer", () => post("way", "do")],
+  ["Do it: let Glimpse use the computer", () => post("way", "do")],
   ["Show only: point at what it would do, change nothing", () => post("way", "show")],
   ["Guide: point at each step, I do it", () => post("way", "guide")],
   ["Background: work in its own Chrome window, my mouse stays free", goBehind],
@@ -2776,7 +2776,7 @@ const COMMANDS = [
   ["See the screen here, on or off", () => { go("screen"); $("see").click(); }],
   ["Change the theme", nextTheme],
   ["Clear history", () => { go("past"); $("clear").focus(); }],
-  ["Quit Mikuda", () => post("quit")],
+  ["Quit Glimpse", () => post("quit")],
 ];
 let chosen = 0, found = [];
 function results(words) {
@@ -2786,7 +2786,7 @@ function results(words) {
   const kept = saved.map((one) => ({ kind: "Saved steps", name: one.request, sub: one.app, text: one.request + " " + one.app, run: () => write(one.request) }))
     .filter((one) => has(one.text)).slice(0, words ? 6 : 3);
   const commands = COMMANDS.filter(([name]) => has(name)).map(([name, run]) => ({ kind: "Commands", name, sub: "", run }));
-  const asked = { kind: "Ask", name: "Ask Mikuda: " + words, sub: "", run: () => ask(words) };
+  const asked = { kind: "Ask", name: "Ask Glimpse: " + words, sub: "", run: () => ask(words) };
   // With nothing typed, what was done last comes first.
   return words ? [...commands, ...past, ...kept, asked] : [...past, ...kept, ...commands];
 }

@@ -123,7 +123,11 @@ fn after_name(text: &str) -> Option<&str> {
     let third = words.next().map(bare).unwrap_or_default();
     let greeting = ["hey", "hi", "hay", "okay", "ok"].contains(&first.as_str());
     let near = |word: &str, slack| !word.is_empty() && distance(word, "mikuda") <= slack;
-    let taken = if first.ends_with("uda") && distance(&first, "heymikuda") <= 3 {
+    let taken = if first == "glimpse" || first == "heyglimpse" {
+        1
+    } else if greeting && second == "glimpse" {
+        2
+    } else if first.ends_with("uda") && distance(&first, "heymikuda") <= 3 {
         // Heard as one word, such as "Hamikuda".
         1
     } else if greeting && near(&second, 2) {
@@ -168,6 +172,7 @@ fn is_bye(text: &str) -> bool {
         "okay bye",
         "thanks bye",
         "thank you bye",
+        "bye glimpse",
         "bye mikuda",
         "thats all",
         "that is all",
@@ -248,7 +253,7 @@ pub fn cut_in(text: &str, own: &str) -> Option<Cut> {
     let text = clean(text);
     let own = words_of(own);
     let said = |word: &str| own.iter().any(|w| w == word);
-    if name_within(&text).is_some() && !said("mikuda") {
+    if name_within(&text).is_some() && !said("mikuda") && !said("glimpse") {
         return Some(Cut::Name);
     }
     let heard = words_of(&text);
@@ -341,7 +346,7 @@ impl Ears {
 
 /// Helps it spell the name. It must not contain "Hey Mikuda", or Whisper takes
 /// that as already said and leaves it out.
-pub const PROMPT: &str = "Commands for the assistant called Mikuda.";
+pub const PROMPT: &str = "Commands for the assistant called Glimpse.";
 /// Whisper reads only a few hundred words of hint.
 const HINT: usize = 400;
 
@@ -397,6 +402,7 @@ mod tests {
     fn the_name_is_found_however_whisper_spells_it() {
         for (text, rest) in [
             ("Hey Mikuda, open calculator.", "open calculator."),
+            ("Hey Glimpse, open calculator.", "open calculator."),
             ("Hey, Mikuta open chrome", "open chrome"),
             ("Hey McEuda.", ""),
             ("Hi Me Kuda, scroll down", "scroll down"),

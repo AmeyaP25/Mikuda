@@ -47,7 +47,7 @@ impl TalkKey {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
-    /// Listen for "Hey Mikuda". The microphone is open all the time then.
+    /// Listen for "Hey Glimpse". The microphone is open all the time then.
     pub wake: bool,
     /// Say the answers aloud.
     pub speak: bool,
@@ -128,9 +128,9 @@ impl Settings {
 
     fn in_words(&self, speaks: bool) -> String {
         let wake = if self.wake {
-            "\"Hey Mikuda\" is on: the microphone is open while Mikuda runs."
+            "\"Hey Glimpse\" is on: the microphone is open while Glimpse runs."
         } else {
-            "\"Hey Mikuda\" is off: the microphone opens only when you tap or hold the key."
+            "\"Hey Glimpse\" is off: the microphone opens only when you tap or hold the key."
         };
         format!(
             "{wake}\nTalk key: {}. Tap it and speak, or hold it while you speak.\nAnswers are {}, with the {} voice.\n\
@@ -166,7 +166,7 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
     }
     settings.save(system)?;
     Ok(format!(
-        "{}\nIt counts from the next time Mikuda starts.",
+        "{}\nIt counts from the next time Glimpse starts.",
         settings.in_words(system.speaks())
     ))
 }

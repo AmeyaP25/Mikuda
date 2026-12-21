@@ -128,13 +128,13 @@ fn answer(words: &[String], system: &dyn system::System) -> Result<String, Strin
     let version = env!("CARGO_PKG_VERSION");
     match words {
         [] => Ok(format!(
-            "Mikuda {version} on {}. {}",
+            "Glimpse {version} on {}. {}",
             system.name(),
             system.abilities().in_words()
         )),
-        [word] if word == "--version" => Ok(format!("mikuda {version}")),
+        [word] if word == "--version" => Ok(format!("Glimpse {version}")),
         [word] if word == "--help" => Ok(HELP.to_string()),
-        _ => Err(format!("Mikuda does not know that command. {HELP}")),
+        _ => Err(format!("Glimpse does not know that command. {HELP}")),
     }
 }
 

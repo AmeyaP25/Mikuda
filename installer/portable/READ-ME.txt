@@ -1,11 +1,11 @@
-Mikuda, portable
+Glimpse, portable
 
 1. Unpack this whole folder somewhere you keep, for example Documents.
-2. Open "Start Mikuda.bat".
+2. Open "Start Glimpse.bat".
 3. If Windows says it protected your PC, choose More info, then Run anyway.
-   Mikuda is a beta and is not signed yet.
+   Glimpse is a beta and is not signed yet.
 
-Nothing is installed and no administrator is needed. To remove Mikuda, quit it
+Nothing is installed and no administrator is needed. To remove Glimpse, quit it
 from its icon near the clock, then delete this folder. Its voice files, settings
 and history are in %LOCALAPPDATA%\Mikuda and %APPDATA%\Mikuda: delete those too
 if you want them gone.

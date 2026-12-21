@@ -1,10 +1,10 @@
-# Mikuda: a free, open-source OpenAI Skydive alternative for Windows
+# Glimpse: a free, open-source OpenAI Skydive alternative for Windows
 
 [![Mikuda, a free desktop voice assistant for Windows: talk to your computer, and it does the work](site/img/share.png)](https://mikuda.ferdousmikdad.com)
 
-**Mikuda is a voice assistant that uses your computer for you.** Say it or type it, and this AI agent clicks and types in the apps you already have, while you watch. It is free, has the MIT license, is written in Rust, and works with the AI you choose: Claude, Codex (your ChatGPT plan), Gemini, or a local model.
+**Glimpse is a desktop voice assistant forked from [Mikuda](https://github.com/ferdousmikdad/Mikuda) by Ferdous Mikdad.** Say it or type it, and this AI agent clicks and types in the apps you already have, while you watch. It is free, has the MIT license, is written in Rust, and works with the AI you choose: Claude, Codex (your ChatGPT plan), Gemini, or a local model.
 
-**[Download for Windows](https://mikuda.ferdousmikdad.com/#download)** · [Docs](https://mikuda.ferdousmikdad.com/docs) · [Mikuda and Skydive compared](#mikuda-and-openai-skydive)
+**[Upstream Mikuda downloads](https://mikuda.ferdousmikdad.com/#download)** · [Docs](https://mikuda.ferdousmikdad.com/docs) · [Mikuda and Skydive compared](#mikuda-and-openai-skydive)
 
 > **This is a beta, for Windows 10 and 11.** Daily commands and work with Claude Code have been tried on a real computer. Many other parts are built but not tried enough: the [live tests](docs/describe/plans/live-tests.md) say which. **On a Mac** it is early: it can hear you, speak and use your screen, but that is new and not tried enough yet. **On Linux** it is very early: on an X11 desktop it can see and use the screen after its control test, but that is not tried on a real Linux desktop yet. On Wayland it cannot see the screen yet.
 

@@ -87,7 +87,7 @@ pub fn sign_in_words(home: &Path) -> String {
         "codex login",
     );
     format!(
-        "Codex needs its own sign-in for Mikuda, so it sees only Mikuda's tools. In a terminal, \
+        "Codex needs its own sign-in for Glimpse, so it sees only Glimpse's tools. In a terminal, \
          run once:\n    {typed}"
     )
 }
@@ -194,7 +194,7 @@ fn in_words(error: &str) -> String {
         "unauthorized",
         "sign in",
     ]) {
-        "Codex is not signed in for Mikuda. Choose it again with \"mikuda brain codex\" to see how."
+        "Codex is not signed in for Glimpse. Choose it again with \"mikuda brain codex\" to see how."
     } else if has(&["limit", "quota", "429"]) {
         "The limit of your Codex plan is reached. Try again later."
     } else if has(&["connection", "network", "internet", "dns", "timed out"]) {
@@ -287,7 +287,7 @@ impl Link {
             "initialize",
             json!({"clientInfo": {
                 "name": "mikuda",
-                "title": "Mikuda",
+                "title": "Glimpse",
                 "version": env!("CARGO_PKG_VERSION"),
             }}),
         )?;

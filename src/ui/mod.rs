@@ -228,7 +228,7 @@ impl Display for Panel {
     }
 
     fn ask(&self, number: u64, asked: &Asked) -> bool {
-        let note = format!("Look at Mikuda to confirm: {}", asked.what);
+        let note = format!("Look at Glimpse to confirm: {}", asked.what);
         self.story.add(Who::Note, &note, None);
         let mut shared = self.lock();
         if !asked.here {

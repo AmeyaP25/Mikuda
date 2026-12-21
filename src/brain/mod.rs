@@ -87,7 +87,7 @@ const SHOW_ONLY_WORDS: &str = "Show only is on: you cannot act. In a few short, 
                                request. Then stop.";
 /// Asked of the brain while "show only" is on.
 const SHOW_ONLY_ASK: &str = "Show only is on: nothing you do with the tools is really done. Each \
-                             action is only shown to the person, with Mikuda pointing at it on \
+                             action is only shown to the person, with Glimpse pointing at it on \
                              the screen, and the screen does not change. Plan the whole request \
                              in one act with steps, clicking things by name, with a short reason \
                              for each that the person reads. Then say in one short sentence what \
@@ -109,7 +109,7 @@ const BACKGROUND_CLICK: &str = "That needs a click: choose Background beside the
 const BACKGROUND_SETUP: &str = "Background needs my Chrome add-on first. I opened the steps in \
                                 Settings.";
 /// Asked of the brain while Background is on.
-const BACKGROUND_ASK: &str = "Background is on: the tools work only in Mikuda's own Chrome window, \
+const BACKGROUND_ASK: &str = "Background is on: the tools work only in Glimpse's own Chrome window, \
                               never on the person's screen, mouse or keyboard, as they are busy \
                               with something else. look shows that window's page. act can do \
                               website, click, scroll, move, keys, type, wait and steps there; \
@@ -120,7 +120,7 @@ const BACKGROUND_ASK: &str = "Background is on: the tools work only in Mikuda's 
                               card numbers. If it can only be done elsewhere on the computer, say \
                               so, and that they can choose \"Do it\".";
 /// Asked of the brain when it does the first round of a harder repeat.
-const REPEAT_ONCE_ASK: &str = "Do this one time only. Mikuda will then repeat the steps that \
+const REPEAT_ONCE_ASK: &str = "Do this one time only. Glimpse will then repeat the steps that \
                                worked by itself, with no brain, so use keys and clicks by name. \
                                Do not type text and do not click at a place: such steps cannot \
                                be repeated.";
@@ -139,7 +139,7 @@ pub fn program(name: &str) -> String {
 pub fn on_path(name: &str) -> Option<PathBuf> {
     let file = program(name);
     std::env::split_paths(&std::env::var_os("PATH")?)
-        // Never from the folder Mikuda happens to run in.
+        // Never from the folder Glimpse happens to run in.
         .filter(|folder| folder.is_absolute())
         .map(|folder| folder.join(&file))
         .find(|path| path.is_file())
@@ -206,7 +206,7 @@ impl Choice {
     pub fn cost(&self) -> &'static str {
         match self {
             Self::ClaudeCode => "Uses your Claude plan.",
-            Self::Codex => "Uses your ChatGPT plan, with a sign-in of its own for Mikuda.",
+            Self::Codex => "Uses your ChatGPT plan, with a sign-in of its own for Glimpse.",
             Self::Claude | Self::GeminiLive => "Billed to your own key.",
             Self::Local(_) => "Free.",
             Self::Linked(link) => link.cost(),
@@ -329,7 +329,7 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
     choice.save(system)?;
     let mut text = format!("Chosen: {}", choice.about());
     if choice == Choice::Claude && key(system).is_none() {
-        text += "\nIt needs a key: add one in Mikuda's settings, or set ANTHROPIC_API_KEY.";
+        text += "\nIt needs a key: add one in Glimpse's settings, or set ANTHROPIC_API_KEY.";
     }
     if choice == Choice::Codex {
         let home = codex::home(system)?;
@@ -339,7 +339,7 @@ pub fn choose(system: &dyn System, words: &[&str]) -> Result<String, String> {
         }
     }
     if choice == Choice::GeminiLive && gemini_key(system).is_none() {
-        text += "\nIt needs a key: add one in Mikuda's settings, or set GEMINI_API_KEY.";
+        text += "\nIt needs a key: add one in Glimpse's settings, or set GEMINI_API_KEY.";
     }
     Ok(text)
 }
@@ -467,7 +467,7 @@ pub struct Ending {
 /// `main` is the key for copy and paste here: "ctrl" or "cmd".
 fn about(acts: bool, main: &str) -> String {
     let mut text = String::from(
-        "You are Mikuda, a friendly helper on this person's own computer.\n\
+        "You are Glimpse, a friendly helper on this person's own computer.\n\
          - Your words are read out loud and shown on a small bar of one line. Answer like a \
          title, in at most 8 plain words: \"Game over, 1328 points.\", \"Opened your YouTube \
          tab.\" Say only the result: not how you did it, what else is open, or what you could do \
@@ -491,7 +491,7 @@ fn about(acts: bool, main: &str) -> String {
          can already plan into one act with steps, as each answer costs time. After the first \
          step, click a thing that has a name by its name alone; give each step that changes the page or window \
          an expect with a few words of the title or of something that should then show, so \
-         Mikuda checks it without asking you. Field contents are never read, so do not expect them.\n\
+         Glimpse checks it without asking you. Field contents are never read, so do not expect them.\n\
          - To copy a design or match one, measure it: look with measure gives exact colours, \
          sizes and how thick lines and letters are, for up to 40 places at once. Never guess \
          a colour or a thickness.\n\
@@ -515,7 +515,7 @@ fn about(acts: bool, main: &str) -> String {
          (Ctrl+Z brings it back): that asks the person nothing. Look again only to check the result, then fix \
          what is wrong in one more act. Do not click through layers one by one: select what \
          you need in one act.\n\
-         - Flat grey patches in a picture are Mikuda's own character and bar, painted over. \
+         - Flat grey patches in a picture are Glimpse's own character and bar, painted over. \
          Never click or describe them.\n\
          - Each picture comes with a list of the things in the front window from Windows, with \
          their exact places. Click at those places when the thing is listed; use the picture for \
@@ -526,7 +526,7 @@ fn about(acts: bool, main: &str) -> String {
          Ctrl+W closes the one in front. To close several tabs, send the keys in one act with \
          steps. The same action is done at most 3 times in a row; the 4th is refused.\n\
          - To open an app, use the action app with its Start menu name, such as Calculator. \
-         Never use the Run box or the Start menu's search for that. In steps, Mikuda waits for \
+         Never use the Run box or the Start menu's search for that. In steps, Glimpse waits for \
          the app's window before the next step.\n\
          - Short ways: open an address directly, such as https://sheets.new for a new Google Sheet, or \
          a search address such as https://www.youtube.com/results?search_query=cats. Links in \
@@ -611,9 +611,9 @@ pub struct Worker {
     pub showing: Arc<Showing>,
     /// Steps that worked before, for the same request in the same app.
     pub routines: Arc<Routines>,
-    /// What Mikuda knows about apps: guides and taste.
+    /// What Glimpse knows about apps: guides and taste.
     pub skills: Arc<Skills>,
-    /// What the user asked Mikuda to remember, kept on this PC.
+    /// What the user asked Glimpse to remember, kept on this PC.
     pub memory: Arc<Memory>,
     /// The voice switches, when the voice runs.
     pub controls: Option<Arc<Controls>>,
@@ -765,7 +765,7 @@ impl Worker {
             && !self.showing.behind.load(Ordering::Relaxed)
     }
 
-    /// Whether this request works in Mikuda's own Chrome window.
+    /// Whether this request works in Glimpse's own Chrome window.
     fn behind(&self) -> bool {
         self.showing.behind.load(Ordering::Relaxed)
             && self.guard.may_act()
@@ -803,7 +803,7 @@ impl Worker {
     }
 
     /// The user clicked Undo on a task in the history. It runs like a
-    /// spoken "undo": only while Mikuda may act, with every check and
+    /// spoken "undo": only while Glimpse may act, with every check and
     /// Confirm.
     fn undo_task(&self) {
         let display = self.service.display();
@@ -1221,13 +1221,13 @@ impl Worker {
             asked += REPEAT_ONCE_ASK;
             if let Some(why) = &kept.repeat_hint {
                 asked += &format!(
-                    "\n\nMikuda was repeating this, and the steps that worked before stopped \
+                    "\n\nGlimpse was repeating this, and the steps that worked before stopped \
                      working ({}). Look at the screen as it is now and do it once again.",
                     why.chars().take(300).collect::<String>()
                 );
             }
         }
-        // What Mikuda knows about the app in front. Not in Background, where
+        // What Glimpse knows about the app in front. Not in Background, where
         // the front window is not the one worked in.
         if screen
             && !behind
@@ -1275,7 +1275,7 @@ impl Worker {
             && let Ok(front) = hands.open_first(ticket, action)
         {
             asked += &format!(
-                "\n\nMikuda has already opened {name} for this request{}. Do not open it again: \
+                "\n\nGlimpse has already opened {name} for this request{}. Do not open it again: \
                  do only the rest.",
                 if front {
                     ", and it is in front"
@@ -2005,7 +2005,7 @@ impl Worker {
         let most = crate::video::HEARD_AT_MOST.as_secs();
         let tell = |seconds: u64| {
             display.step(&format!(
-                "Listening to the video… {seconds} s (at most {most} s). Say \"Mikuda, stop\" to \
+                "Listening to the video… {seconds} s (at most {most} s). Say \"Glimpse, stop\" to \
                  sum up what I heard"
             ));
         };
@@ -2332,7 +2332,7 @@ impl Worker {
             }
             Choice::Claude => {
                 let key = key(&*self.system)
-                    .ok_or("The Claude API needs a key. Add one in Mikuda's settings.")?;
+                    .ok_or("The Claude API needs a key. Add one in Glimpse's settings.")?;
                 let server = Server {
                     name: messages::CLAUDE,
                     talks: Talks::Messages,
@@ -2356,7 +2356,7 @@ impl Worker {
             }
             Choice::GeminiLive => {
                 let key = gemini_key(&*self.system)
-                    .ok_or("Gemini Live needs a key. Add one in Mikuda's settings.")?;
+                    .ok_or("Gemini Live needs a key. Add one in Glimpse's settings.")?;
                 let live = live::Live {
                     guard: &self.guard,
                     display: &**self.service.display(),

@@ -54,7 +54,7 @@ pub enum Mode {
     TryInstant,
     /// One request from the terminal, then close.
     Do(String),
-    /// Started by another assistant, with no other Mikuda open.
+    /// Started by another assistant, with no other Glimpse open.
     Tools,
 }
 
@@ -132,7 +132,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             Some(close_asked) => close_asked,
             None if toggle => return Ok(()),
             None if mode == Mode::App && system.show_running() => return Ok(()),
-            None => return Err("Mikuda is running already.".into()),
+            None => return Err("Glimpse is running already.".into()),
         }
     };
     if let Some(trouble) = settings::trouble(&*system) {
@@ -147,7 +147,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     });
     // The demo is for looking at, so it may be in screenshots.
     let stage = system.stage(mode != Mode::Demo)?;
-    // The watchers also report the clicks on Mikuda.
+    // The watchers also report the clicks on Glimpse.
     guard.start_watching()?;
     let writer = Writer::new(system.font());
     let mut ui = Ui::new(
@@ -183,7 +183,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
     {
         match crate::voice::start(&system, &guard, &panel, sender.clone()) {
             Ok(running) => voice = Some(running),
-            Err(why) => eprintln!("{why} Mikuda runs without it."),
+            Err(why) => eprintln!("{why} Glimpse runs without it."),
         }
     }
     let service = Service::new(guard.clone(), Arc::new(panel.clone()));
@@ -293,7 +293,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
         });
     }
     let mut window = None;
-    // Mikuda's own window, with the tray icon, stays until Mikuda closes.
+    // Glimpse's own window, with the tray icon, stays until Glimpse closes.
     let mut native = false;
     let (shell_tx, shell) = channel();
     if mode.window()
@@ -321,11 +321,11 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             Ok((ours, first)) => {
                 match system.app_window(&first, &ours.quick_address(), shell_tx.clone()) {
                     Ok(own) => native = own,
-                    Err(why) => eprintln!("{why} Mikuda runs without its window."),
+                    Err(why) => eprintln!("{why} Glimpse runs without its window."),
                 }
                 window = Some(ours);
             }
-            Err(why) => eprintln!("{why} Mikuda runs without its window."),
+            Err(why) => eprintln!("{why} Glimpse runs without its window."),
         }
     }
 
@@ -349,7 +349,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
             system.show_window(Shown::Quick);
         }
         if !native && window.as_ref().is_some_and(|window| window.gone()) {
-            println!("The app window was closed, so Mikuda closes too.");
+            println!("The app window was closed, so Glimpse closes too.");
             break;
         }
         if let Some(request) = ui.take_request()
@@ -418,7 +418,7 @@ pub fn run(mode: Mode, toggle: bool) -> Result<(), String> {
         for line in story.since(0) {
             match line.who {
                 Who::You => println!("You: {}", line.text),
-                Who::Mikuda => println!("Mikuda: {}", line.text),
+                Who::Mikuda => println!("Glimpse: {}", line.text),
                 Who::Note | Who::Keep => println!("({})", line.text),
             }
         }

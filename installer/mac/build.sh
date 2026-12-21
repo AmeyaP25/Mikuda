@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Mikuda.app and target/installer/Mikuda.dmg. Runs on a Mac.
+# Builds Glimpse.app and target/installer/Glimpse.dmg. Runs on a Mac.
 #
 # Signed ad hoc, not by Apple: macOS blocks the first start, and the user
 # allows it in System Settings, Privacy & Security, Open Anyway. A changed,
@@ -18,8 +18,8 @@ cargo build --release --target x86_64-apple-darwin
 sh installer/mac/whisper.sh
 
 out=target/installer
-app=$out/Mikuda.app
-rm -rf "$app" "$out/Mikuda.dmg"
+app=$out/Glimpse.app
+rm -rf "$app" "$out/Glimpse.dmg"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 lipo -create -output "$app/Contents/MacOS/mikuda" \
   target/aarch64-apple-darwin/release/mikuda target/x86_64-apple-darwin/release/mikuda
@@ -49,9 +49,9 @@ codesign --verify --deep --strict --verbose=2 "$app"
 mkdir "$work/disk"
 cp -R "$app" "$work/disk/"
 ln -s /Applications "$work/disk/Applications"
-hdiutil create -volname Mikuda -srcfolder "$work/disk" -ov -format UDZO "$out/Mikuda.dmg"
-hash=$(shasum -a 256 "$out/Mikuda.dmg" | cut -d ' ' -f 1)
-echo "$hash  Mikuda.dmg" > "$out/Mikuda.dmg.sha256"
-echo "$out/Mikuda.dmg"
-echo "$(wc -c < "$out/Mikuda.dmg") bytes"
+hdiutil create -volname Glimpse -srcfolder "$work/disk" -ov -format UDZO "$out/Glimpse.dmg"
+hash=$(shasum -a 256 "$out/Glimpse.dmg" | cut -d ' ' -f 1)
+echo "$hash  Glimpse.dmg" > "$out/Glimpse.dmg.sha256"
+echo "$out/Glimpse.dmg"
+echo "$(wc -c < "$out/Glimpse.dmg") bytes"
 echo "$hash"

@@ -135,6 +135,8 @@ fn plain(text: &str) -> String {
     let mut words: Vec<&str> = text.split_whitespace().collect();
     for start in [
         &["hey", "mikuda"][..],
+        &["hey", "glimpse"],
+        &["glimpse"],
         &["mikuda"],
         &["please"],
         &["can", "you"],
@@ -205,7 +207,7 @@ const SPEAK: [&str; 8] = [
     "reading answers out loud",
     "your voice",
 ];
-const WAKE: [&str; 3] = ["wake word", "wakeword", "hey mikuda"];
+const WAKE: [&str; 4] = ["wake word", "wakeword", "hey glimpse", "hey mikuda"];
 const VOICE_ID: [&str; 2] = ["voice id", "voice recognition"];
 const STARTUP: [&str; 9] = [
     "start with windows",

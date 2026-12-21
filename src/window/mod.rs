@@ -70,7 +70,7 @@ const THEMES: [&str; 3] = ["system", "light", "dark"];
 const STYLES: [&str; 2] = ["floating", "notch"];
 const NOTCH_SCREENS: [&str; 2] = ["main", "mouse"];
 /// Spoken when the user tries the voice in the setup.
-const VOICE_TEST: &str = "Hi, I am Mikuda. This is how I sound.";
+const VOICE_TEST: &str = "Hi, I am Glimpse. This is how I sound.";
 /// Told once, when Background is chosen for the first time.
 const FIRST_BACKGROUND: &str = "Background: I work in my own Chrome window. Your mouse stays \
                                 yours. Stop is always on the bar.";
@@ -967,7 +967,7 @@ impl Window {
                 if guard.heard_any() {
                     "Press a key or click in the window first."
                 } else {
-                    "Mikuda cannot see your mouse and keyboard. Allow it in System \
+                    "Glimpse cannot see your mouse and keyboard. Allow it in System \
                      Settings, Privacy & Security, Input Monitoring, then start it again."
                 },
             );
@@ -1101,7 +1101,7 @@ impl Window {
                 }
                 let ask = self.parts.ask.lock().unwrap_or_else(|e| e.into_inner());
                 let Some(ask) = &*ask else {
-                    return Answer::text(409, "Mikuda is closing.");
+                    return Answer::text(409, "Glimpse is closing.");
                 };
                 self.parts.history.want_undo(id);
                 let _ = ask.send(crate::history::UNDO_MARK.into());
@@ -1121,7 +1121,7 @@ impl Window {
                 }
                 let ask = self.parts.ask.lock().unwrap_or_else(|e| e.into_inner());
                 let Some(ask) = &*ask else {
-                    return Answer::text(409, "Mikuda is closing.");
+                    return Answer::text(409, "Glimpse is closing.");
                 };
                 // Confirm is still asked on the bar, with a real click.
                 let _ = ask.send(crate::job::RECYCLE_MARK.into());
