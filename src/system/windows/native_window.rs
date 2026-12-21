@@ -536,7 +536,7 @@ fn windows() -> Result<(HWND, HWND, HICON), String> {
     // SAFETY: our registered class.
     let main = unsafe {
         CreateWindowExW(
-            0,
+            WS_EX_APPWINDOW,
             main_class.as_ptr(),
             wide("Glimpse").as_ptr(),
             WS_OVERLAPPEDWINDOW,

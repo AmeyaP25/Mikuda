@@ -1,4 +1,4 @@
-//! Puts Mikuda's icon into the Windows program, and WebView2's loader beside
+//! Puts Glimpse's icon into the Windows program, and WebView2's loader beside
 //! it for the app window.
 use std::{
     env, fs,
@@ -9,12 +9,17 @@ use std::{
 fn main() {
     println!("cargo:rerun-if-changed=assets/mikuda.rc");
     println!("cargo:rerun-if-changed=assets/mikuda.ico");
+    println!("cargo:rerun-if-env-changed=WINDRES_PREPROCESSOR");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap_or_default());
     let object = out.join("icon.o");
-    let made = Command::new("windres")
+    let mut windres = Command::new("windres");
+    if let Some(preprocessor) = env::var_os("WINDRES_PREPROCESSOR") {
+        windres.arg("--preprocessor").arg(preprocessor);
+    }
+    let made = windres
         .args(["-I", "assets", "assets/mikuda.rc", "-O", "coff", "-o"])
         .arg(&object)
         .status();
