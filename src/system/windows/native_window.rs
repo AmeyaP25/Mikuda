@@ -465,12 +465,37 @@ fn instance() -> HINSTANCE {
     unsafe { GetModuleHandleW(null()) }
 }
 
-/// Both windows, hidden, and the program's icon.
+/// Load the blue character directly so it is available even without windres.
+fn character_icon(size: i32) -> Option<HICON> {
+    let ico = include_bytes!("../../../assets/mikuda.ico");
+    let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
+    let entry = ico.get(6..6 + 16 * count)?.chunks_exact(16).min_by_key(|entry| {
+        let width = if entry[0] == 0 { 256 } else { i32::from(entry[0]) };
+        (width.abs_diff(size), width < size)
+    })?;
+    let length = u32::from_le_bytes(entry[8..12].try_into().ok()?);
+    let offset = u32::from_le_bytes(entry[12..16].try_into().ok()?) as usize;
+    let data = ico.get(offset..offset.checked_add(length as usize)?)?;
+    let mut aligned = vec![0u32; data.len().div_ceil(4)];
+    let buffer = aligned.as_mut_ptr().cast::<u8>();
+    // SAFETY: the aligned buffer has room for the whole resource and lives through the call.
+    let icon = unsafe {
+        std::ptr::copy_nonoverlapping(data.as_ptr(), buffer, data.len());
+        CreateIconFromResourceEx(buffer, length, 1, 0x0003_0000, size, size, 0)
+    };
+    (!icon.is_null()).then_some(icon)
+}
+
+/// Both windows, hidden, and the small icon shared by the windows and tray.
 fn windows() -> Result<(HWND, HWND, HICON), String> {
     let instance = instance();
-    // SAFETY: resource 1 is the icon `windres` puts in; none is fine.
-    let icon = unsafe { LoadImageW(instance, 1 as _, IMAGE_ICON, 0, 0, LR_DEFAULTSIZE) };
-    let small = unsafe { LoadImageW(instance, 1 as _, IMAGE_ICON, 16, 16, 0) };
+    // SAFETY: GetSystemMetrics requires no handles or pointers.
+    let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16);
+    // SAFETY: resource 1 is the icon windres puts in if available.
+    let icon = character_icon(32).unwrap_or_else(|| unsafe {
+        LoadImageW(instance, 1 as _, IMAGE_ICON, 32, 32, 0)
+    });
+    let small = character_icon(size).unwrap_or(icon);
     let (main_class, quick_class) = (wide("MikudaWindow"), wide("MikudaQuick"));
     for (class, background) in [(&main_class, 0), (&quick_class, 0)] {
         let class = WNDCLASSEXW {
@@ -551,7 +576,7 @@ fn windows() -> Result<(HWND, HWND, HICON), String> {
     let on: i32 = dark().into();
     // SAFETY: the same.
     unsafe { DwmSetWindowAttribute(main, DARK_TITLE, (&raw const on).cast(), 4) };
-    Ok((main, quick, icon))
+    Ok((main, quick, small))
 }
 
 /// Put the tray icon in, or take it out.
@@ -802,4 +827,14 @@ unsafe extern "system" fn window_proc(
     }
     // SAFETY: the default for everything else.
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
+}
+
+#[cfg(test)]
+#[test]
+fn blue_character_loads_at_windows_icon_sizes() {
+    for size in [16, 20, 24, 32] {
+        let icon = character_icon(size).expect("bundled blue character");
+        // SAFETY: this test owns the icon returned by character_icon.
+        assert_ne!(unsafe { DestroyIcon(icon) }, 0);
+    }
 }
